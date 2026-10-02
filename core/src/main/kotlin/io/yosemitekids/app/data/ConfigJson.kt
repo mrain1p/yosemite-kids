@@ -452,6 +452,17 @@ object ConfigJson {
             l.budgetScope?.takeIf { it.isNotBlank() }?.let { put("budgetScope", it) }
         }
 
+        /**
+         * One kid's resolved rules in the form the enforcer keeps them —
+         * `SessionGuard`'s prefs mirror — which is the wire's own limits
+         * object, as [windowsToJson] is for windows. That is the whole of why
+         * the mirror is complete: a scalar that reaches the document reaches
+         * the player, with no second field list for the next rule to be left
+         * out of. The mirror was such a list once, and the daily cap walked
+         * straight past it (guard 79).
+         */
+        fun limitsMirror(l: Limits): String = limitsToJson(l).toString()
+
         /** Windows as a JSON array string — also the SharedPreferences form. */
         fun windowsToJson(windows: List<TimeWindow>): String =
             JSONArray().apply {
@@ -670,6 +681,21 @@ object ConfigJson {
                 budgetScope = lo.optString("budgetScope").ifEmpty { null }
             )
         }
+
+        /**
+         * [limitsMirror] read back. Null when nothing is stored or the text
+         * does not parse — never a partial Limits, because half a rule set
+         * read as the whole of one is a rule that silently stopped applying.
+         * What null means is `SessionGuard.limits`' decision, not this one's:
+         * it is the side that knows where the truth is kept.
+         *
+         * A key a newer build added is carried past, as the document's own
+         * reader carries it, so the mirror inherits the config's forward-only
+         * discipline rather than needing one of its own.
+         */
+        fun limitsFromMirror(text: String?): Limits? =
+            if (text.isNullOrBlank()) null
+            else runCatching { limitsFromJson(JSONObject(text)) }.getOrNull()
 
         fun fromJson(text: String): Whitelist {
             val root = JSONObject(text)

@@ -60,7 +60,8 @@ class ConfigSyncWorker(
             index = ChannelIndex(applicationContext),
             context = applicationContext
             // No onChanged: there is no UI to redraw. A config that landed here
-            // is on disk, and whatever opens next reads it.
+            // is on disk, and applyArrived has already rewritten every kid's
+            // enforcer mirror from it, so the player obeys it with no screen up.
         )
         // Always success. A failure here is a peer being asleep, which is the
         // normal case this worker exists for — retrying with backoff would

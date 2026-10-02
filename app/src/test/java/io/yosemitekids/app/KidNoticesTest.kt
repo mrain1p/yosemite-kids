@@ -3,8 +3,12 @@ package io.yosemitekids.app
 import io.yosemitekids.app.data.ALL_DAYS
 import io.yosemitekids.app.data.KidNotices
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
+import io.yosemitekids.app.data.SessionGuard
 import io.yosemitekids.app.data.TimeWindow
+import io.yosemitekids.app.ui.KidWords
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,8 +71,43 @@ class KidNoticesTest {
     @Test
     fun `pausing and resuming both announce themselves`() {
         val paused = rules.copy(pausedUntilMillis = now + 3_600_000)
-        assertEquals("A parent paused screen time for today 💛", change(rules, paused))
+        assertEquals(KidWords.refusal("paused"), change(rules, paused))
         assertEquals("Screen time is back on — 45 minutes left today 🎉", change(paused, rules))
+    }
+
+    @Test
+    fun `an open-ended pause is announced with no day in it`() {
+        // PAUSE_UNTIL_RESUMED ends when a grown-up says so. "For today" in the
+        // pill would be the app promising a child something nothing knows.
+        val open = rules.copy(pausedUntilMillis = PAUSE_UNTIL_RESUMED)
+        val said = change(rules, open)!!
+        assertEquals(KidWords.refusal("paused-open"), said)
+        assertFalse(said.contains("today"))
+        assertFalse(said.contains("tomorrow"))
+        assertEquals("Screen time is back on — 45 minutes left today 🎉", change(open, rules))
+    }
+
+    @Test
+    fun `a pause that changes kind is news, one that only moves is not`() {
+        val timed = rules.copy(pausedUntilMillis = now + 3_600_000)
+        val open = rules.copy(pausedUntilMillis = PAUSE_UNTIL_RESUMED)
+        // What the child will be told on the next press changed, so say it.
+        assertEquals(KidWords.refusal("paused-open"), change(timed, open))
+        assertEquals(KidWords.refusal("paused"), change(open, timed))
+        // Still a pause until tonight, ending at a different minute: nothing
+        // the child will hear is different.
+        assertNull(change(timed, rules.copy(pausedUntilMillis = now + 3 * 3_600_000)))
+    }
+
+    @Test
+    fun `the pill says what the player will say`() {
+        // One sentence per kind of pause, in one place. A third spelling here
+        // is how the pill once said "a parent" while the player said "a
+        // grown-up", about the same pause, to the same child.
+        listOf(now + 3_600_000, PAUSE_UNTIL_RESUMED).forEach { until ->
+            val p = rules.copy(pausedUntilMillis = until)
+            assertEquals(SessionGuard.pausedMessage(p), change(rules, p))
+        }
     }
 
     @Test
@@ -83,7 +122,7 @@ class KidNoticesTest {
     @Test
     fun `a pause pushed alongside a rules edit reports the pause`() {
         val after = rules.copy(sessionMinutes = 45, pausedUntilMillis = now + 3_600_000)
-        assertEquals("A parent paused screen time for today 💛", change(rules, after))
+        assertEquals(KidWords.refusal("paused"), change(rules, after))
     }
 
     @Test

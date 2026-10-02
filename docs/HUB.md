@@ -28,8 +28,9 @@ the hub's copy moves (only to an address the hub has been told, which it learns
 from the device's own calls — a television that has never called cannot be
 nudged); `ConfigSyncWorker` on a fifteen-minute floor whether or not anyone has
 opened the app; and the sweep in the app itself while it is open. In practice a
-rule set on the NAS lands on an awake television in seconds and on a sleeping
-one within a quarter of an hour of it waking.
+rule set on the NAS lands on an awake television in seconds, and is enforced
+from that moment, and on a sleeping one within a quarter of an hour of it
+waking.
 
 What is still true: while the app is closed the device is not *reachable*.
 `LanServer` is built by `MainActivity` and dies with the process, so the

@@ -54,6 +54,15 @@ object KidNotices {
      * Skip passes ("skip the next break", "skip tonight's bedtime") are
      * deliberately silent: they buy a reprieve the kid meets on their own, and
      * announcing one invites the argument the parent was avoiding.
+     *
+     * A pause is announced in the words the player will refuse with on the
+     * next press — `KidWords`, through [SessionGuard.pausedMessage], the one
+     * place that knows a pause until tonight from one with no end (see
+     * [PAUSE_UNTIL_RESUMED]). This said "for today" about both, in a parent's
+     * voice the player never uses, so a child paused until a grown-up said
+     * otherwise was promised a day the pill could not know about. A pause
+     * that changes kind is news for the same reason; one that only moves is
+     * not.
      */
     fun configChange(
         before: Limits,
@@ -70,7 +79,12 @@ object KidNotices {
             ?.let { " — $it ${if (it == 1) "minute" else "minutes"} left today" }
             .orEmpty()
         return when {
-            !wasPaused && isPaused -> "A parent paused screen time for today 💛"
+            // A new pause: the sentence the player will say, not a third one.
+            !wasPaused && isPaused -> SessionGuard.pausedMessage(after)
+            // Tonight became open-ended, or the other way round: what the
+            // child will be told has changed, so tell them now.
+            wasPaused && isPaused && before.pausedIndefinitely != after.pausedIndefinitely ->
+                SessionGuard.pausedMessage(after)
             wasPaused && !isPaused -> "Screen time is back on$left 🎉"
             before.rules() != after.rules() -> "Screen time updated$left ⏰"
             else -> null

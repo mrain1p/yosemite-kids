@@ -520,11 +520,28 @@ canary 79 "$STAMP" \
   "is not compared by ConfigStamp.sameRules" \
   'sed -i "/a[.]weekendMinutes == b[.]weekendMinutes/d" "$STAMP"'
 
+# The mirror half: the enforcer's copy written by something other than the
+# wire's own serialiser, which is the shape the daily cap slipped through.
+canary 79 "$GUARD" \
+  "the enforcer's mirror written by a hand list again" \
+  "SessionGuard.saveLimits no longer writes the mirror through ConfigJson.limitsMirror" \
+  'sed -i "s/ConfigJson[.]limitsMirror(l)/l.toString()/" "$GUARD"'
+
 
 canary 80 "$VM" \
   "the phone resolving its rules for no device in particular" \
   "resolves rules without saying which device it is" \
   'sed -i "s/sessionGuard.rulesFor(list, activeProfileId)/list.limitsFor(activeProfileId)/" "$VM"'
+
+canary 81 "$CONFIGSYNC" \
+  "a rule that lands with no screen up and never reaches the player" \
+  "applyArrived no longer rewrites the enforcer's mirror" \
+  'sed -i "s/guard[.]mirrorEveryKid()/guard.mirrorEveryKidCanary()/" "$CONFIGSYNC"'
+
+canary 81 "$GUARD" \
+  "a second writer of the mirror, around the one that reads fresh" \
+  "SessionGuard.saveLimits is no longer private" \
+  'sed -i "s/^    private fun saveLimits(/    fun saveLimits(/" "$GUARD"'
 
 echo
 if [ "$failed" -gt 0 ]; then

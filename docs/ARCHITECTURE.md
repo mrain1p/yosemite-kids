@@ -58,7 +58,9 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         never plaintext. Both legacy formats still verify
 │   ├── WhitelistRepository.kt  The form-managed config as the one source of truth
 │   ├── SessionGuard.kt       Screen-time enforcement (budget, sittings, breaks,
-│   │                         blocked windows, grants). Prefs-backed, per kid.
+│   │                         blocked windows, grants). Prefs-backed, per kid;
+│   │                         its rules mirror has one writer, mirrorEveryKid
+│   │                         (guard 81).
 │   ├── Pairing.kt            PairingStore (tokens, paired devices), LanServer (the
 │   │                         token-gated HTTP listener, bounded reads and a whole-
 │   │                         request deadline), LanClient (the phone side, replies
@@ -464,9 +466,10 @@ The sync has four triggers, and the in-app one is not role-gated:
   All four run `ConfigSync.reconcile`: between two sectioned peers
   `syncAction` answers only "nothing" or "merge" — it pushes a whole document
   only to a legacy peer with no `syncV`. A device that moved is re-found with
-  `LanClient.rediscover` on a doubling per-device backoff. Which of the four
-  also rewrites the enforcer's prefs mirror is the subject of
-  `docs/HOW-IT-WORKS.md` §4 and `docs/ROADMAP.md` §10.1.
+  `LanClient.rediscover` on a doubling per-device backoff. All four rewrite
+  every kid's enforcer mirror when they change this device's document: the
+  merge runs `ConfigSync.applyArrived` → `SessionGuard.mirrorEveryKid`
+  (guard 81). See `docs/HOW-IT-WORKS.md` §4 and §7.
 - `syncWatchState` — pull+merge each device's watch state and verdicts, push
   the merged result back, cache stats.
 - `syncIndex` — master only: diff per-source index hashes, push changed sources.
@@ -481,7 +484,7 @@ The sync has four triggers, and the in-app one is not role-gated:
 | `files/watchlist{sfx}.tsv`, `watchlater{sfx}.tsv` (+`_removed`) | Saved lists with tombstones | yes |
 | `files/queue{sfx}.tsv` | Up next | yes, device-local |
 | `files/video_cache/<source>.tsv`, `search-index/` | Feed pages, search index | no |
-| `prefs: limits{sfx}` | Rules + today's counters + 60-day history | yes |
+| `prefs: limits{sfx}` | Rules (one key, `l_json`: the wire's own limits object) + today's counters + 60-day history | yes |
 | `prefs: watch_history{sfx}` | url → position/duration/lastWatchedAt | yes |
 | `prefs: usage{sfx}`, `channel_usage{sfx}` | Opens, minutes per channel | yes |
 | `prefs: pairing` | role, device_token, approved/pending phones, paired devices | no |
@@ -555,7 +558,9 @@ Say it is a new family-wide toggle, "Ask before playing a long video".
 2. `core/…/data/ConfigJson.kt` — `toJson`/`fromJson`, **omitted at its
    default**; the fingerprint tail appended only when set.
 3. `core/…/data/ConfigStamp.kt` — add it to the comparison of the unit it
-   belongs to (`settingsDiffer` here; `sameRules` for a limits scalar).
+   belongs to (`settingsDiffer` here; `sameRules` for a limits scalar). A
+   limits scalar needs nothing in `SessionGuard`: the enforcer's mirror is the
+   same limits object `ConfigJson` writes (guard 79).
 4. `core/…/data/ConfigMerge.kt` — its JSON key into that unit's key list
    (`SETTINGS_KEYS` / `LIMITS_RULES_KEYS`) and a line in `settingsChanges` /
    `describeLimits`.

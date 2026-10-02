@@ -44,7 +44,10 @@ object ConfigSync {
      * show progress, and the worker to decide whether the tick did any work.
      *
      * @param onChanged run when a merge actually changed this device's config,
-     *   so a UI caller can redraw. No-op for a background caller.
+     *   so a UI caller can redraw. No-op for a background caller. A redraw
+     *   only: enforcement does not wait on it, because every caller in :app
+     *   passes [applyArrived] as [onConfigApplied], and that has rewritten
+     *   every kid's rules mirror before this runs (guard 81).
      * @param onSweeping true once this call owns the sweep, false when it is
      *   done. Raised *after* the claim, never before: a device with nothing
      *   paired, or one whose worker already holds the sweep, must not flash
@@ -397,12 +400,19 @@ object ConfigSync {
     /**
      * What must happen whenever a config lands, however it arrived.
      *
-     * Both arrival paths run this — an inbound push to the LAN server, and a
-     * merge this device started itself. Hanging it off the inbound path alone
+     * Every arrival runs this — an inbound push to the LAN server, and a
+     * merge this device started itself, whether its own sweep, the hub's
+     * nudge or the worker began it. Hanging it off the inbound path alone
      * was harmless only while phones were the only things that swept: a device
      * that merged on its own never cleared its kid's pending restyle, so its
      * hash stayed different from the peer's forever and it re-merged every
      * five minutes, and its kid never saw the pill that says a rule moved.
+     *
+     * The same reasoning is why the enforcer's mirror is rewritten here and
+     * not by whichever caller had a screen to redraw. For a season only the
+     * redraw wrote it, so the nudge and the worker — and, with no activity
+     * alive, even a phone's push — merged a rule, told the child it changed,
+     * and enforced the old one.
      */
     fun applyArrived(context: Context, before: Whitelist, after: Whitelist) {
         // The phone adopted (or overrode) a look this device's kid chose: the
@@ -413,6 +423,16 @@ object ConfigSync {
         // to their sibling's rules stays quiet here.
         val kid = kidHere(context, after)
         val guard = SessionGuard(context, ProfileNamespace(context).suffixFor(kid))
+
+        // The rule first, then everything that talks about it. SessionGuard
+        // enforces from its own prefs mirror, not from this document, and
+        // this is the one place every arrival meets: a phone's push, the
+        // hub's nudge and the worker, the last two often with no screen up
+        // to refresh. Every kid's, not only this device's own, and read
+        // fresh from the file under the writer's lock rather than from
+        // `after`, so two arrivals landing out of order cannot leave the
+        // older rules in force (guard 81).
+        guard.mirrorEveryKid()
 
         // Grants travel in the config so a device that was asleep when the
         // parent tapped "Add time" still finds the minutes when it wakes.

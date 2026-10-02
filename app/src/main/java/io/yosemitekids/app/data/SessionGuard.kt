@@ -193,6 +193,45 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
          */
         internal fun peerMs(l: Limits, mirroredMs: Long): Long =
             if (l.sharesBudget) mirroredMs else 0L
+
+        /** The one key the rules mirror lives in: [ConfigJson.limitsMirror]'s text. */
+        private const val MIRROR_KEY = "l_json"
+
+        /**
+         * The keys a build before the one-key mirror wrote, one per field.
+         * Read only until this build's first write, which removes them — and
+         * frozen: a new rule rides [MIRROR_KEY] by construction and never
+         * gets a key here.
+         */
+        private val LEGACY_KEYS = listOf(
+            "l_session", "l_wd", "l_we", "l_wdmin", "l_wemin", "l_break",
+            "l_windows", "l_paused", "l_breakPass", "l_scope"
+        )
+
+        /**
+         * Serialises [mirrorEveryKid]. Class-level for the reason
+         * `ProfileNamespace.LOCK` is: every caller builds a fresh guard, so an
+         * instance lock would exclude nothing.
+         */
+        private val MIRROR_LOCK = Any()
+
+        /**
+         * Whose mirror a document writes: every kid in it, or — in a family
+         * with no kids — the family under no kid.
+         *
+         * Never the family's rules under no kid while kids exist. The
+         * unsuffixed store is the one [ProfileNamespace] hands to the *first*
+         * kid, so writing family-wide limits there would wipe that kid's real
+         * rules every time a config landed on the who's-watching screen. This
+         * used to be an inline condition at the one write site, which held
+         * only while there was one write site; here it holds for every caller.
+         *
+         * The document's kids rather than `ProfileNamespace`'s map: every
+         * profile in a loaded config is already registered, and the map also
+         * remembers kids a parent has since removed.
+         */
+        internal fun everyKid(config: Whitelist): List<String?> =
+            if (config.profiles.isEmpty()) listOf(null) else config.profiles.map { it.id }
     }
 
     /**
@@ -204,9 +243,52 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     fun rulesFor(config: Whitelist, profileId: String?): Limits =
         config.limitsHere(appContext, profileId)
 
-    // ---- limits config (persisted at whitelist refresh) ----
+    // ---- the rules mirror: one key, one writer (mirrorEveryKid, guard 81) ----
 
-    fun saveLimits(l: Limits) {
+    /**
+     * Rewrites every kid's rules mirror from config.json as it stands now.
+     * The mirror's one writer (guard 81), and the reason a rule that lands on
+     * this device is a rule the player enforces:
+     *
+     *  - called where every arrival meets ([ConfigSync.applyArrived]: a
+     *    phone's push, the hub's nudge, the worker — two of which may have no
+     *    screen up to refresh) and by `MainViewModel.refresh` for a save made
+     *    here, which arrives by no merge;
+     *  - every kid, not only the one on screen, so a sibling picked later is
+     *    not enforced on rules from before the change ([everyKid]);
+     *  - read fresh, under one lock, rather than handed a document. Two
+     *    writers holding documents can land in either order — a refresh that
+     *    read before a merge committed, two arrivals on two threads — and the
+     *    last write is the one the player enforces;
+     *  - never from a config that did not parse. That read is an empty
+     *    Whitelist, and writing it would be no rules on the box that does the
+     *    stopping; the last rules that parsed stay in force, which is the
+     *    direction [ConfigStore] already took for an unreadable file.
+     *
+     * Disk, prefs and perhaps a Keystore round trip, so never on the main
+     * thread. Never call it from inside ConfigStore either: the lock order is
+     * this lock, then the file's.
+     */
+    fun mirrorEveryKid() {
+        synchronized(MIRROR_LOCK) {
+            val store = ConfigStore(appContext)
+            val config = store.load()
+            if (store.degraded) return
+            val ns = ProfileNamespace(appContext)
+            everyKid(config).forEach { kid ->
+                val target = SessionGuard(appContext, ns.suffixFor(kid))
+                target.saveLimits(target.rulesFor(config, kid))
+            }
+        }
+    }
+
+    /**
+     * One kid's resolved rules into this store, as the wire's own limits
+     * object. Private on purpose: [mirrorEveryKid] is what makes a write
+     * fresh, serialised and complete, and a second caller would write around
+     * all of that (guard 81).
+     */
+    private fun saveLimits(l: Limits) {
         // Which store got which rules — the first question in any "the TV is
         // still blocking" report, and invisible without this line.
         android.util.Log.i("YosemiteKids",
@@ -214,31 +296,55 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
                 "wd=${l.weekdaySessions} we=${l.weekendSessions} " +
                 "cap=${l.weekdayMinutes}/${l.weekendMinutes} break=${l.breakMinutes} " +
                 "breakPass=${l.breakPassUntilMillis} " +
-                "windows=${l.windows.joinToString { it.label }} paused=${l.pausedUntilMillis}"
+                "windows=${l.windows.joinToString { it.label }} paused=${l.pausedUntilMillis} " +
+                "scope=${l.budgetScope}"
         )
-        prefs.edit()
-            .putInt("l_session", l.sessionMinutes ?: -1)
-            .putInt("l_wd", l.weekdaySessions ?: -1)
-            .putInt("l_we", l.weekendSessions ?: -1)
-            // The plain daily cap. Here for the reason the scope below is:
-            // every enforcement path reads its rules from this mirror and not
-            // from the config, so a cap that stopped at the config would be a
-            // limit a parent set and watched do nothing.
-            .putInt("l_wdmin", l.weekdayMinutes ?: -1)
-            .putInt("l_wemin", l.weekendMinutes ?: -1)
-            .putInt("l_break", l.breakMinutes ?: -1)
-            .putString("l_windows", ConfigJson.windowsToJson(l.windows))
-            .putLong("l_paused", l.pausedUntilMillis ?: -1L)
-            .putLong("l_breakPass", l.breakPassUntilMillis ?: -1L)
-            // Stored as written, unresolved. Every enforcement path below
-            // reads its rules from this mirror rather than from the config, so
-            // a scope that stopped at the config would be a switch a parent
-            // turned on that changed nothing on the box doing the stopping.
-            .putString("l_scope", l.budgetScope)
-            .apply()
+        // One key, holding exactly what the document says, so a rule cannot
+        // stop at the config: the list of fields is the serialiser's, and
+        // guard 79 holds that list to every scalar on Limits. The per-field
+        // keys an older build wrote go in the same edit, so a store never
+        // holds two forms of the rules that could disagree.
+        val edit = prefs.edit().putString(MIRROR_KEY, ConfigJson.limitsMirror(l))
+        LEGACY_KEYS.forEach { edit.remove(it) }
+        edit.apply()
     }
 
+    /**
+     * The last mirror text this guard parsed, and what it parsed to. The
+     * player asks for its rules several times per five-second tick and the
+     * text changes only when a write lands, so parsing it once per write
+     * rather than once per question is free and exact.
+     */
+    @Volatile
+    private var parsed: Pair<String, Limits>? = null
+
     private fun limits(): Limits {
+        val text = prefs.getString(MIRROR_KEY, null) ?: return legacyLimits()
+        parsed?.let { (seen, l) -> if (seen == text) return l }
+        ConfigJson.limitsFromMirror(text)?.let { l ->
+            parsed = text to l
+            return l
+        }
+        // The mirror is a cache of config.json, whose truth is on the same
+        // disk, so the answer to an unreadable one is the source: neither
+        // open nor closed. Removed first, so a rebuild that cannot reach this
+        // kid (the config is unreadable too, or this store belongs to no kid
+        // in it) is not retried on every tick. A double fault then reads the
+        // legacy keys, which the first write removed: no rules, which is what
+        // any device with no readable config enforces.
+        Diag.w("limits[$profileSuffix]: the enforcer's mirror did not parse - rebuilding it from config.json")
+        prefs.edit().remove(MIRROR_KEY).commit()
+        mirrorEveryKid()
+        return ConfigJson.limitsFromMirror(prefs.getString(MIRROR_KEY, null)) ?: legacyLimits()
+    }
+
+    /**
+     * The rules as a build before the one-key mirror stored them, a key per
+     * field. Read only until this build's first write removes those keys, so
+     * an upgraded device enforces what it enforced yesterday until its first
+     * refresh, rather than nothing. Frozen with [LEGACY_KEYS].
+     */
+    private fun legacyLimits(): Limits {
         fun get(key: String) = prefs.getInt(key, -1).takeIf { it >= 0 }
         return Limits(
             sessionMinutes = get("l_session"),
@@ -448,12 +554,13 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
             // The enforced store + the rule state behind the verdict. Pairs with
             // the saveLimits line: matching suffixes and values = config applied;
             // anything else points straight at the broken link.
+            val l = limits()
             android.util.Log.i("YosemiteKids",
                 "checkStart[$profileSuffix listening=$listening] -> ${reason ?: "ok"} " +
-                    "(break=${prefs.getInt("l_break", -1)} " +
+                    "(break=${l.breakMinutes} " +
                     "lockUntil=${prefs.getLong("lockUntil", 0)} " +
                     "sitting=${prefs.getLong("sittingWatchedMs", 0) / 60_000}m " +
-                    "daily=${spentTodayMs(limits()) / 60_000}m)"
+                    "daily=${spentTodayMs(l) / 60_000}m)"
             )
         }
 

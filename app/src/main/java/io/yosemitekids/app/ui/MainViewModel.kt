@@ -1129,15 +1129,14 @@ class MainViewModel(
                     // (HubKidHome.sectionsJson), reconciled by :core.
                     homeSections = list.homeRowsFor(activeProfileId)
                 )
-                // Only the kid whose home this is owns these prefs. With nobody
-                // picked yet (who's-watching screen) `sessionGuard` is still the
-                // legacy unsuffixed store — which ProfileNamespace hands to the
-                // *first* kid — so writing the family-wide limits there would wipe
-                // that kid's real rules every time a push lands on the picker.
-                // Their own refresh writes them properly the moment they're picked.
-                if (activeProfileId != null || list.profiles.isEmpty()) {
-                    sessionGuard.saveLimits(sessionGuard.rulesFor(list, activeProfileId))
-                }
+                // Every kid's enforcer mirror, through its one writer (guard
+                // 81): a rule saved on this device arrives by no merge, so this
+                // is what tells the player. Not from `list` — a merge can commit
+                // between that read and this line, and the writer reads fresh.
+                // The rule that the family's limits never land in the first
+                // kid's unsuffixed store lives in SessionGuard.everyKid, so it
+                // holds here on the picker too.
+                withContext(Dispatchers.IO) { sessionGuard.mirrorEveryKid() }
                 // Fast publish: entries merged with cached tile artwork (keyed by URL,
                 // which survives id canonicalization). Adds/removes land right here.
                 val cachedByUrl = cached.associateBy { it.url }

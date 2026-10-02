@@ -1653,15 +1653,9 @@ $scopeLit = @(Get-ChildItem -Recurse -Include *.kt -Path $srcMain | ForEach-Obje
 if ($scopeLit.Count -gt 0) {
     Fail-Guard "a budget scope is compared against a string literal: $($scopeLit -join '; '). That is the same rule spelled a second time, and it will not be the one that gets updated. Use Limits.sharesBudget."
 }
-#     (b) The scope has to reach the enforcer. SessionGuard rebuilds its rules
-#         from its own prefs mirror, so a field written to the config and not
-#         to that mirror is a switch a parent turns on that changes nothing on
-#         the box doing the stopping - and nothing anywhere says so.
-$sgPath = "app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt"
-$sgScope = @(Get-Content $sgPath | Select-String -Pattern 'l_scope' -SimpleMatch).Count
-if ($sgScope -lt 2) {
-    Fail-Guard "$sgPath does not both write and read `"l_scope`". The rules the player enforces come from the prefs mirror, not from the config, so a scope that stops at saveLimits is a setting with no effect."
-}
+#     (b) The scope reaches the enforcer by construction now: SessionGuard's
+#         mirror is the wire's own limits object, and guard 79 proves
+#         budgetScope - like every scalar - is written and read through it.
 #     (c) A device's own ledger cell is authored from its OWN minutes.
 #         watchedTodayMin() is own + peers; recordOwn writes what other devices
 #         then read back and add to their own live counters. Feeding one to the
@@ -2824,7 +2818,7 @@ missing half would invent a limit a parent never set."
     }
 }
 
-# 79. Every scalar on Limits reaches all five places that carry it.
+# 79. Every scalar on Limits reaches every place that carries it.
 #     A rule added to the data class and left out of one of them fails
 #     SILENTLY, differently per place, and all four failures are in the sync
 #     skill's "what breaks silently" table:
@@ -2838,23 +2832,24 @@ missing half would invent a limit a parent never set."
 #       sameRules       the stamper mints nothing, so the merge has no stamp
 #                       to resolve by and a co-parent's stale copy wins the
 #                       next sweep.
-#       the prefs mirror  SessionGuard rebuilds its rules from SharedPreferences,
-#                       not from the config, so a rule that stops at the
-#                       document is one a parent sets and then watches do
-#                       nothing on the box that does the stopping.
 #
-#     That last one is not hypothetical and not old: guard 49(b) says it in
-#     prose for ONE field, and the daily cap walked into it anyway with the
-#     document side perfect - wire, fingerprint, stamp, hub, both consoles -
-#     while the phone went on allowing sittings x length. Nothing failed. The
-#     compile was clean, every test passed, and the only symptom would have
-#     been a parent reporting that the limit does not work.
+#     There was a fifth place: SessionGuard's prefs mirror, the copy of the
+#     rules the player actually enforces from, hand-written key by key. The
+#     daily cap walked into it with the document side perfect - wire,
+#     fingerprint, stamp, hub, both consoles - while the phone went on
+#     allowing sittings x length. Nothing failed. The compile was clean, every
+#     test passed, and the only symptom would have been a parent reporting
+#     that the limit does not work.
 #
-#     The daily cap (weekdayMinutes/weekendMinutes) is why this exists: it
-#     needed all five, and nothing on any screen would have looked wrong if
-#     one had been missed. The PROPERTY name is what is greppable in all
-#     all of them - sessionMinutes is written `session` on the wire, so the JSON key
-#     is no use here.
+#     So the mirror stopped being a list. It is the wire's own limits object
+#     (ConfigJson.limitsMirror and limitsFromMirror, over limitsToJson and
+#     limitsFromJson), so a scalar that reaches the first two places reaches
+#     the player with them. That is checked as structure, once, on code lines
+#     only - a comment naming the call is not the call - and the per-field
+#     loop covers the four places that remain.
+#
+#     The PROPERTY name is what is greppable in all of them - sessionMinutes
+#     is written `session` on the wire, so the JSON key is no use here.
 #
 #     Exemptions are per place rather than per field, because the three
 #     fields that have merge units of their own are each deliberately absent
@@ -2873,19 +2868,40 @@ function Kt-Section($path, $start, $end) {
     $m = [regex]::Match((Get-Content $path -Raw), "(?s)private fun $start" + $end)
     return $m.Value
 }
-$limToJson = Kt-Section $cj 'limitsToJson' '.*?\n        \}'
-$limFromJson = Kt-Section $cj 'limitsFromJson' '.*?\n        \}'
-$limCanon = Kt-Section $cj 'limitsCanon' '.*?\n        \}'
-$limSame = Kt-Section $cs 'sameRules' '.*?\n\r?\n'
-$limSg = "app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt"
-$limSgText = Get-Content $limSg -Raw
-$limSave = [regex]::Match($limSgText, '(?s)fun saveLimits\(.*?\n    \}').Value
-$limRead = [regex]::Match($limSgText, '(?s)private fun limits\(\).*?\n    \}').Value
-if (-not $limSave -or -not $limRead) {
-    Fail-Guard "guard 79 could not find SessionGuard.saveLimits or SessionGuard.limits(). A rename makes this guard pass vacuously, which is worse than failing: the prefs mirror is the only copy of the rules the player actually enforces."
-}
+# Code lines only, as check.sh's `grep -v '^[[:space:]]*//'`: a comment that
+# names a call is not the call.
+function Kt-CodeLines($text) { (($text -split "`n") | Where-Object { $_ -notmatch '^\s*//' }) -join "`n" }
+# Each range ends where check.sh's sed range ends - a closing brace alone on
+# its line, or a blank line - and tolerates a trailing CR, so the two gates
+# cut the same text out of the same file.
+$limToJson = Kt-Section $cj 'limitsToJson' '.*?\n        \}[ \t]*\r?(\n|$)'
+$limFromJson = Kt-Section $cj 'limitsFromJson' '.*?\n        \}[ \t]*\r?(\n|$)'
+$limCanon = Kt-Section $cj 'limitsCanon' '.*?\n        \}[ \t]*\r?(\n|$)'
+$limSame = Kt-Section $cs 'sameRules' '.*?\n[ \t]*\r?\n'
 foreach ($sec in @($limToJson, $limFromJson, $limCanon, $limSame)) {
     if (-not $sec) { Fail-Guard "guard 79 could not find one of limitsToJson / limitsFromJson / limitsCanon / sameRules. A renamed or reformatted function makes this guard pass vacuously, which is worse than it failing." }
+}
+$limSg = "app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt"
+$limSgText = Get-Content $limSg -Raw
+$cjText = Get-Content $cj -Raw
+$limSave = Kt-CodeLines ([regex]::Match($limSgText, '(?s)fun saveLimits\(.*?\n    \}[ \t]*\r?(\n|$)').Value)
+$limRead = Kt-CodeLines ([regex]::Match($limSgText, '(?s)    private fun limits\(\).*?\n    \}[ \t]*\r?(\n|$)').Value)
+$limMirror = [regex]::Match($cjText, '(?s)        fun limitsMirror\(.*?\n[ \t]*\r?\n').Value
+$limUnmirror = [regex]::Match($cjText, '(?s)        fun limitsFromMirror\(.*?\n[ \t]*\r?\n').Value
+if (-not $limSave -or -not $limRead -or -not $limMirror -or -not $limUnmirror) {
+    Fail-Guard "guard 79 could not find SessionGuard.saveLimits, SessionGuard.limits(), ConfigJson.limitsMirror or ConfigJson.limitsFromMirror. A rename makes this guard pass vacuously, which is worse than failing: the prefs mirror is the only copy of the rules the player actually enforces."
+}
+if (-not $limMirror.Contains("limitsToJson(")) {
+    Fail-Guard "ConfigJson.limitsMirror no longer writes through limitsToJson. The mirror is complete only because it is the wire's own object; a second serialiser is a second list for the next rule to be left out of."
+}
+if (-not $limUnmirror.Contains("limitsFromJson(")) {
+    Fail-Guard "ConfigJson.limitsFromMirror no longer reads through limitsFromJson. A second parser is a second list for the next rule to be left out of."
+}
+if (-not $limSave.Contains("ConfigJson.limitsMirror(")) {
+    Fail-Guard "SessionGuard.saveLimits no longer writes the mirror through ConfigJson.limitsMirror. Every enforcement path rebuilds its rules from that mirror, so a hand-written list there is a rule a parent sets, watches sync, and watches do nothing."
+}
+if (-not $limRead.Contains("ConfigJson.limitsFromMirror(")) {
+    Fail-Guard "SessionGuard.limits() no longer reads the mirror through ConfigJson.limitsFromMirror. A rule written and never read back is the same silence as not storing it."
 }
 # The pause is hashed at the Whitelist level, in one term over every kid, so
 # limitsCanon does not name it. And neither the pause nor the break pass nor
@@ -2895,11 +2911,6 @@ foreach ($sec in @($limToJson, $limFromJson, $limCanon, $limSame)) {
 foreach ($name in $limFields) {
     $skipCanon = $name -eq 'pausedUntilMillis'
     $skipSame = $name -in @('pausedUntilMillis', 'breakPassUntilMillis', 'windows')
-    # minVideoMinutes filters a LISTING - it hides short videos in the grids -
-    # and never stops a session, so the enforcer has no use for it. A new rule
-    # belongs on this list only if the same is true of it, and the reason goes
-    # here beside it rather than in a commit message.
-    $skipMirror = $name -eq 'minVideoMinutes'
     if (-not $limToJson.Contains("l.$name")) {
         Fail-Guard "Limits.$name is not written by ConfigJson.limitsToJson. The value never leaves the device: no peer, no backup and no hub ever sees it. Write it omitted at its default, as every other scalar there is."
     }
@@ -2908,14 +2919,6 @@ foreach ($name in $limFields) {
     }
     if (-not $skipCanon -and -not $limCanon.Contains("l.$name")) {
         Fail-Guard "Limits.$name is not in ConfigJson.limitsCanon. The fingerprint does not move when it changes, and SyncDecision only re-pushes on a mismatch - so a television that slept through the push enforces the old rule forever. Append it at the tail, only when set (rule 6 of the sync skill)."
-    }
-    if (-not $skipMirror) {
-        if (-not $limSave.Contains("l.$name")) {
-            Fail-Guard "Limits.$name never reaches the prefs mirror: SessionGuard.saveLimits does not write it. Every enforcement path rebuilds its rules from that mirror and not from the config, so this is a rule a parent sets, watches sync, and watches do nothing."
-        }
-        if (-not $limRead.Contains("$name = ")) {
-            Fail-Guard "Limits.$name is written to the prefs mirror and never read back: SessionGuard.limits() does not name it. The value is in SharedPreferences and the rule the player enforces is built without it, which is the same silence as not storing it at all."
-        }
     }
     if (-not $skipSame -and -not $limSame.Contains("a.$name")) {
         Fail-Guard "Limits.$name is not compared by ConfigStamp.sameRules. The save mints no stamp, so the merge has nothing to resolve by: the phone of a co-parent, carrying the OLD value, wins the next sweep and silently undoes the edit."
@@ -2961,6 +2964,49 @@ $devRules = @(Get-ChildItem -Recurse -Include *.kt -Path app/src/main | ForEach-
 })
 if ($devRules.Count -gt 0) {
     Fail-Guard ":app resolves rules without saying which device it is: $($devRules -join '; ') - the deviceId argument of limitsFor defaults to null for the sake of the hub, and on a device that default means 'no screen is turned off' however many are. Use Whitelist.limitsHere(context, kid) or SessionGuard.rulesFor(config, kid)."
+}
+
+# 81. A rule that lands on a device reaches the player, on every path.
+#     SessionGuard enforces from a per-kid prefs mirror, not from config.json.
+#     For a season only MainViewModel.refresh() wrote it, and refresh ran only
+#     where a screen was up to ask: the hub's nudge and the worker reconciled
+#     with no redraw, and with no activity alive even a phone's push missed
+#     it. Each merged a rule, told the child it had changed, and went on
+#     enforcing the old one - from the same device, in the same minute.
+#
+#     So the mirror has one writer, SessionGuard.mirrorEveryKid: a fresh read
+#     of the file under one lock, every kid, never from a config that did not
+#     parse. It is called where every arrival meets (ConfigSync.applyArrived)
+#     and by refresh, for a save made on this device, which arrives by no
+#     merge. saveLimits is private, so nothing writes around it. Code lines
+#     only, as in guard 79: a comment naming the call is not the call.
+$cs81 = Get-Content "app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt" -Raw
+$sg81 = Get-Content "app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt" -Raw
+$vm81 = Get-Content "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt" -Raw
+# Ranges end as check.sh's do: a closing brace alone at the function's indent,
+# a trailing CR tolerated - not at the first `    }` that merely starts a line.
+$arrived = Kt-CodeLines ([regex]::Match($cs81, '(?s)    fun applyArrived\(.*?\n    \}[ \t]*\r?(\n|$)').Value)
+$writer = Kt-CodeLines ([regex]::Match($sg81, '(?s)    fun mirrorEveryKid\(.*?\n    \}[ \t]*\r?(\n|$)').Value)
+$refreshed = Kt-CodeLines ([regex]::Match($vm81, '(?s)    fun refresh\(userInitiated.*?\n    \}[ \t]*\r?(\n|$)').Value)
+if (-not $arrived -or -not $writer -or -not $refreshed) {
+    Fail-Guard "guard 81 could not find ConfigSync.applyArrived, SessionGuard.mirrorEveryKid or MainViewModel.refresh. A rename makes this guard pass vacuously - rename it here and in check.sh."
+}
+if (-not $arrived.Contains("mirrorEveryKid()")) {
+    Fail-Guard "ConfigSync.applyArrived no longer rewrites the enforcer's mirror (SessionGuard.mirrorEveryKid). Every arrival runs applyArrived - a phone's push, the hub's nudge, the worker - and two may have no screen to refresh. Without it a rule lands on disk, the child is told it changed, and the player enforces the old one."
+}
+if (-not $refreshed.Contains("mirrorEveryKid()")) {
+    Fail-Guard "MainViewModel.refresh no longer rewrites the enforcer's mirror (SessionGuard.mirrorEveryKid). A rule saved on this device arrives by no merge, so refresh is the only thing that tells the player."
+}
+# Anchored at the declaration's own indent, so a comment that spells it cannot
+# stand in for it.
+if ($sg81 -notmatch '(?m)^    private fun saveLimits\(') {
+    Fail-Guard "SessionGuard.saveLimits is no longer private. mirrorEveryKid is the mirror's one writer: fresh read, one lock, every kid, never from a config that did not parse. A second caller writes around all four."
+}
+if (-not $writer.Contains("saveLimits(")) {
+    Fail-Guard "SessionGuard.mirrorEveryKid no longer writes the mirror (saveLimits)."
+}
+if (-not $writer.Contains("degraded")) {
+    Fail-Guard "SessionGuard.mirrorEveryKid no longer refuses a config that did not parse (store.degraded). An empty read written over the mirror is no rules on the box that does the stopping."
 }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }

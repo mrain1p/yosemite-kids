@@ -65,7 +65,7 @@ can still fail (guard 65 requires one from 56 upward).
 | 46 | One answer to "may this child see this video". | `crawl/src/main/kotlin/io/yosemitekids/app/data/Screening.kt`, `app/src/main` | - |
 | 47 | One home, one shelf model. | `core/src/main/kotlin/io/yosemitekids/app/ui/HomeSections.kt`, `app/src/main`, `core/src/main/kotlin/io/yosemitekids/app/ui/*.kt`, `app/src/main/java/io/yosemitekids/app/ui`, `core/.../ui`, `app/.../ui` | - |
 | 48 | The kid's colours and type scale are generated for the browser, never retyped for it. | `core/src/main/kotlin/io/yosemitekids/app/ui/DesignTokens.kt`, `hub/src`, `hub/build.gradle.kts`, `hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt`, `app/src/main/java/io/yosemitekids/app/ui/KidTokens.kt`, `app/src/main/java/io/yosemitekids/app/ui/Theme.kt` | - |
-| 49 | One answer to "does this kid share a budget", and the ledger never authors the shared number. | `core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt`, `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main`, `app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt` | - |
+| 49 | One answer to "does this kid share a budget", and the ledger never authors the shared number. | `core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt`, `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main` | - |
 | 50 | The day's allowance is computed in exactly one place. | `core/src/main/kotlin/io/yosemitekids/app/data/Budget.kt`, `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main` | yes |
 | 51 | A child meets one vocabulary, not one per face. | `app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt`, `core/.../ui/KidWords.kt` | yes |
 | 52 | A channel's own words reach a child with every way out already gone. | `crawl/src/main/kotlin/io/yosemitekids/app/data/YouTubeRepository.kt`, `app/src/main`, `crawl/src/main` | - |
@@ -94,5 +94,6 @@ can still fail (guard 65 requires one from 56 upward).
 | 76 | The map names every file it is a map of. | `docs/ARCHITECTURE.md`, `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main` | yes |
 | 77 | A test that reaches real YouTube says so in its own first lines. | `app/src/test/java` | yes |
 | 78 | Neither page works out a day for itself. | `hub/src/main/resources/web/kid.html`, `hub/src/main/resources/web/index.html` | yes |
-| 79 | Every scalar on Limits reaches all five places that carry it. | `core/src/main/kotlin/io/yosemitekids/app/data/ConfigJson.kt`, `core/src/main/kotlin/io/yosemitekids/app/data/ConfigStamp.kt`, `core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt`, `app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt` | yes |
+| 79 | Every scalar on Limits reaches every place that carries it. | `core/src/main/kotlin/io/yosemitekids/app/data/ConfigJson.kt`, `core/src/main/kotlin/io/yosemitekids/app/data/ConfigStamp.kt`, `core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt`, `app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt` | yes |
 | 80 | On a device, rules are resolved FOR that device. | `app/src/main` | yes |
+| 81 | A rule that lands on a device reaches the player, on every path. | `app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt`, `app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt`, `app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt` | yes |

@@ -232,9 +232,11 @@ There is no Save button. A change in the form → 1.5 s debounce →
    twice at 20 s. Each device **merges, never replaces** (`POST /config` →
    `ConfigStore.mergeIncoming` from the raw bytes) and answers
    `{changed, peerBehind, hash, syncHash}`.
-6. On a device that changed: `ConfigEvents.onConfigChanged` →
-   `MainViewModel.refresh()` → `SessionGuard.saveLimits` writes the
-   enforcer's mirror (§7). A sleeping device gets it from the sweep later.
+6. On a device that changed: `ConfigSync.applyArrived` →
+   `SessionGuard.mirrorEveryKid` rewrites every kid's enforcer mirror from
+   the file as it now stands (§7), screen or no screen, before the kid's pill
+   is posted; `ConfigEvents.onConfigChanged` → `MainViewModel.refresh()`
+   redraws, if a screen is up. A sleeping device gets it from the sweep later.
 
 ### 4b. A parent edits in the hub console
 
@@ -250,14 +252,15 @@ the *fingerprint* moved (ten-minute coalesce, five slots; bytes always differ)
 device's own authenticated calls → each device runs its ordinary reconcile and
 pulls.
 
-**The gap on this path:** `LanServers.onSyncRequested` calls
-`ConfigSync.reconcile` with `onChanged` left at its default `{}`, and so does
-`ConfigSyncWorker`. The document converges; `SessionGuard`'s mirror is not
-rewritten; and because the document is now already merged, the next in-app
-sweep sees nothing changed either. A daily cap set in the console lands on the
-TV's disk and the TV goes on enforcing the old rule until a phone pushes
-directly or the app restarts. This is the path the nudge exists to make fast.
-→ `ROADMAP.md` §10.1.
+**Every path lands the rule the same way.** The nudged reconcile merges under
+the lock and runs `ConfigSync.applyArrived`, which rewrites every kid's
+enforcer mirror from the file (§7) whether or not anything is on screen; so
+does the worker's, and so does a phone's direct push. A daily cap set in the
+console is enforced on an awake TV in seconds. Until `ROADMAP.md` §10.1 only
+`MainViewModel.refresh()` wrote the mirror, reached through `ConfigEvents`
+only while `MainActivity` was composed: with the activity up the nudge and the
+worker did reach it, and with none alive all three paths missed it, the
+direct push included (guard 81).
 
 ### 4c. The sweep — `ConfigSync.reconcile`
 
@@ -274,8 +277,9 @@ latency). Then, for a parent, adopt any kid's pending restyle from each peer
   and `syncHash()`.
 - `SyncDecision.syncAction`: both hashes match → nothing. Any difference
   between two sectioned peers → `GET /config`, merge under the lock, commit,
-  `applyArrived` (config-carried grants applied idempotently by id, the peer
-  usage mirror, the kid's "your rules moved" pill), then push back when
+  `applyArrived` (every kid's enforcer mirror, rewritten from the file first;
+  config-carried grants applied idempotently by id; the peer usage mirror;
+  the kid's "your rules moved" pill), then push back when
   `changed || peerBehind`. A peer with no `syncV` (legacy) → push whole if its
   `updatedAt` is older, else leave it for the parent.
 
@@ -288,10 +292,9 @@ last, because it must never delay the config.
 ### 4d. Push is delivery; every timer is a backstop — except where it isn't
 
 The `ConfigSync` and `UsageSync` KDocs state the discipline in those words, and
-it holds for the document. Three places where the backstop *is* the delivery
+it holds for the document. Two places where the backstop *is* the delivery
 path, and is incomplete there:
 
-- the enforcer mirror on the nudge and worker paths (§4b);
 - grant expiry — only a phone's `ConfigStore.save` passes a non-null `today`
   to the stamper; the hub passes none on purpose (a container's UTC day would
   take a kid's minutes away at teatime), so a hub-mastered family never
@@ -304,11 +307,11 @@ path, and is incomplete there:
 
 | Trigger | Where | When | Refreshes |
 | --- | --- | --- | --- |
-| `ConfigSyncWorker` | every device | 15 min — WorkManager's floor, not a chosen number; Doze stretches it | config reconcile; master election (parents, never while degraded); index pull from a hub; ledger trade. **Not the enforcer mirror** |
-| in-app sweep | any device with the UI up — not role-gated | 5 min while `uiActive`, on any screen | the same reconcile with `onChanged = refresh()`; re-anchors the time pill |
-| launch / return to Home | device | `refreshIfIdle` (Home only), first composition | config reload → mirror; foreground warm; screening kick; one update check per process |
-| `POST /sync-now` | a device, nudged by the hub | after any console edit that moved the fingerprint; 10 s per caller | reconcile **without** `onChanged` |
-| `POST /config` | a device, pushed by a phone | on a phone's save, +2 retries at 20 s | merge → `onConfigChanged` → refresh → mirror |
+| `ConfigSyncWorker` | every device | 15 min — WorkManager's floor, not a chosen number; Doze stretches it | config reconcile, and on a merge every kid's enforcer mirror (`applyArrived`); master election (parents, never while degraded); index pull from a hub; ledger trade |
+| in-app sweep | any device with the UI up — not role-gated | 5 min while `uiActive`, on any screen | the same reconcile with `onChanged = refresh()`, a redraw (the merge has already rewritten the mirror); on Home, a refresh as well; re-anchors the time pill |
+| launch / return to Home | device | `refreshIfIdle` (Home only), first composition | config reload → every kid's mirror; foreground warm; screening kick; one update check per process |
+| `POST /sync-now` | a device, nudged by the hub | after any console edit that moved the fingerprint; 10 s per caller | reconcile with no redraw; a merge still rewrites every kid's mirror (`applyArrived`) |
+| `POST /config` | a device, pushed by a phone | on a phone's save, +2 retries at 20 s | merge → `applyArrived` → every kid's mirror; `onConfigChanged` → refresh, if a screen is up |
 | `POST /grant` | a device, from a phone | the tap | immediate lift; the config copy arrives later and dedups by id (guard 21) |
 | `IndexCrawlWorker` | device, master only | 15 min; stands aside while something plays | 60 pages, 4 s apart (`CrawlPacingTest`, guard 72) |
 | `HubCrawl` | hub, master only | 60 s after boot, then 15 min after each run **ends**; stands aside while any browser beat is under 2 min old; pause file; backoff to 6 h | index pages, then the playlist pass (12 fetches) |
@@ -325,8 +328,12 @@ path, and is incomplete there:
 | extractor canary | CI | 05:17 and 17:17 UTC | opens or closes the breakage issue |
 | hub image | CI | push to `main` touching hub/core/crawl/gradle | `:latest` and `:<sha>` to GHCR — **not gated on `build.yml`** |
 
-The enforcer mirror is refreshed by exactly three events: a direct push, the
-five-minute in-app sweep, and a kid being picked. Nothing else.
+The enforcer mirror has one writer, `SessionGuard.mirrorEveryKid` (guard 81),
+and two kinds of caller: every merge that changes this device's document —
+whichever of the rows above brought it — and every refresh (launch, a return
+to Home, the five-minute loop while Home is up, a kid picked, settings
+closed on a change). Each call rewrites every kid's mirror from the file as
+it stands.
 
 ---
 
@@ -441,13 +448,20 @@ browser — a cached video keeps playing after a block.
 ## 7. Screen time — from a rule to a stopped video
 
 **Config.json is not what stops a child on a device.** `SessionGuard` rebuilds
-`Limits` from a per-kid SharedPreferences mirror (`limits{sfx}`, the `l_*`
-keys) written by `saveLimits`, whose only caller is `MainViewModel.refresh()`.
-A rule can be saved, fingerprinted, stamped, merged, pushed and sitting on the
-TV's disk and still not be enforced. Guard 79 holds every `Limits` scalar to
-the five places it must reach because the daily cap shipped with the document
-side perfect and the phone still allowing sittings × length. Nothing yet holds
-`saveLimits` to being *reached* on every arrival path (§4b).
+`Limits` from a per-kid SharedPreferences mirror (`limits{sfx}`: one key,
+`l_json`, holding the wire's own limits object through
+`ConfigJson.limitsMirror`), so a rule on the TV's disk is enforced once the
+mirror has it. The mirror has one writer, `SessionGuard.mirrorEveryKid`
+(guard 81). `ConfigSync.applyArrived` calls it on every arrival path, and
+`MainViewModel.refresh()` calls it for a save made on the device; it reads
+`config.json` fresh under one lock, writes every kid, and never writes from a
+config that did not parse. Guard 79 holds every `Limits` scalar to the four
+places in the document it must reach, and the mirror to being that
+document's own object — because the daily cap once shipped with the document
+side perfect and a hand-copied mirror still allowing sittings × length. A
+mirror an older build wrote (the `l_*` keys, one per field) is read until the
+first write removes it; one that does not parse is rebuilt from `config.json`
+where it is read (§8).
 
 Two enforcers, not peers:
 
@@ -478,7 +492,7 @@ family, kid and per-device pauses to the latest (on `:app` always through
 | Minimum video length | a listing filter only; a saved list, queue or download can still play a short one | a **play refusal** — the browser is stricter here |
 | Which day it is | the device's own zone | `homeZone`, required for any window or budget; stamped only by a **phone** settings save, never settable, never from the console — so a console-only family that sets a bedtime turns every browser into "Something is not set up" with no switch to fix it |
 | Stop latency | 5 s | the next 2 MB chunk |
-| Sentences | `KidWords`, plus `SessionGuard.windowMessage`'s own two sentences and `KidNotices` | `KidWords` only — "It's bedtime, you can watch again at 7:00 🌙" on the TV is "It is not watching time right now." on the tablet |
+| Sentences | `KidWords`, plus `SessionGuard.windowMessage`'s own two sentences and `KidNotices` — whose pause notices are `KidWords`' own, through `SessionGuard.pausedMessage` | `KidWords` only — "It's bedtime, you can watch again at 7:00 🌙" on the TV is "It is not watching time right now." on the tablet |
 
 The minute of watching has four homes: `limits{sfx}.dailyWatchedMs`
 (milliseconds, the live figure), this device's own cell in `files/usage.json`
@@ -515,6 +529,8 @@ this is the table nobody had.
 | An orphaned `profileIds` | **closed** in the merge; closed by accident on the hub; **open** on the phone's autosave, which wins | the one genuine inversion in the product | `ConfigMerge`, `HubWeb`, `SettingsForm` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
 | An unreadable `config.json` | **refuse** (503 on the hub; the worker is a no-op on a device) | writing emptiness over a real file is the one destructive outcome | `HubStore.degraded`, `ConfigStore` |
+| An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
+| A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
 | The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up (the TV's settings are ungated) | physical possession of the remote is the gate | `PairingWindow` |
 | `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict` |
 
@@ -606,9 +622,6 @@ hub's own staleness, the one that destroys data, is invisible.
 
 Each is designed in `ROADMAP.md` §10; this is the index.
 
-- A rule lands on disk and the enforcer keeps the old one on the hub-nudge and
-  worker paths; the kid's pill reads the new rule while the gate reads the old
-  (§4b, §7). → §10.1
 - The browser enforces a strict subset of screen time and nothing declares it;
   three child vocabularies for one rule. → §10.2
 - Credentials have a minting half and no unmaking half; revoked reads as

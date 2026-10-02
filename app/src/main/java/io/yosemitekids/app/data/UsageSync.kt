@@ -56,8 +56,7 @@ object UsageSync {
         }
 
     /** Every kid this device keeps a tally for — shared or not. */
-    private fun allKids(config: Whitelist): List<String?> =
-        if (config.profiles.isEmpty()) listOf(null) else config.profiles.map { it.id }
+    private fun allKids(config: Whitelist): List<String?> = SessionGuard.everyKid(config)
 
     /**
      * The day this device buckets minutes into: the family's, when a parent

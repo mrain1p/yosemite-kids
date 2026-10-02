@@ -205,7 +205,9 @@ needs proof.
 3. Give it a change-log code and a line in `ConfigMerge.describe`.
 4. Decide its safe state if it is removable.
 5. Add it to `toJson`/`fromJson` **omitted at its default**, so a family that
-   never touches it keeps its bytes and its hash.
+   never touches it keeps its bytes and its hash. A `Limits` scalar written
+   by `limitsToJson`/`limitsFromJson` reaches every device's enforcer with
+   no further step: `SessionGuard`'s mirror is that same object (guard 79).
 6. Add it to `fingerprint` only under the existing append-only-when-set rule,
    and only at the tail.
 7. Write the four canonical tests, using `ConfigStoreJsonTest` as the
