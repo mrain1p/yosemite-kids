@@ -1256,13 +1256,11 @@ still served the API key — lives forever; `LanClient.clearHub` wraps
 it; a sole admin unpairing a TV gets `409 last admin`, forgets the TV anyway,
 and a reinstalled phone then lands in *pending* with nobody to approve it; a
 revoked phone reads "Offline — open Yosemite Kids on it" because `fullStatus`
-collapses the 403 to null; `LanClient.attempt`'s two `Diag` lines lost their
-`$` interpolations and log `" to  was refused with HTTP "`; pending pairing
-requests are visible only inside one device's page although
-`DeviceFleet.refreshOne` already holds them for every device; and a pairing
-token, an enrolment token and the hub's self token are all `String`, which is
-how "this device is for Emma" was filed under a key nothing read for a
-season.
+collapses the 403 to null; pending pairing requests are visible only inside
+one device's page although `DeviceFleet.refreshOne` already holds them for
+every device; and a pairing token, an enrolment token and the hub's self
+token are all `String`, which is how "this device is for Emma" was filed
+under a key nothing read for a season.
 
 **Design.**
 
@@ -1281,10 +1279,21 @@ season.
   under App, hub & backup"); `rediscover` stops scanning for a revoked
   device. The same state feeds the hub's report ring, so the console's
   Devices page says it too.
-- **Diagnostics that name things.** Fix the two `Diag` lines and the two
-  blank crawl lines (`ChannelIndex`, `PlaylistCrawlRun`). Guard 82: no
-  `Diag.`/`println(` string literal contains two consecutive spaces or ends
-  with a space before its closing quote — lost interpolations fail the gate.
+- **Diagnostics that name things.** **Done** (55a84a2): `LanClient.attempt`'s
+  refusal and unreachable lines name the payload, the device and the HTTP
+  code, and a 401/403 adds "it no longer trusts this phone"; `ChannelIndex`'s
+  quarantine names the channel and the kept copy's path, `PlaylistCrawlRun`'s
+  parked playlist the playlist and its channel, and two `:crawl` tests read
+  those values back. Guard 82 fails any log-call literal with two spaces in a
+  row or a space against an argument's quote, continuation lines included;
+  its canary strips a value from a single-line call and from a continuation
+  line, and fires in both gates. The lines were born blank, not broken later
+  (a shell string emptied the template on the way in; rename.js was not the
+  cause), so nothing was restored from history. Deliberately left: an `:app`
+  test of the refusal text, because `Diag`'s ring has no prefs under JVM tests
+  and lifting the text into a testable function would take it out of the
+  guard's reach; and messages built in a variable before they are logged,
+  which a line-based guard cannot follow and none of which is blank today.
 - **Pending requests where the parent is.** A count on the Devices header
   and an "asks to manage this" chip on the device row, from the
   `pendingByDevice` the section already fills.
@@ -1303,8 +1312,7 @@ season.
   enrolments and browsers — the console shows kind and last seen beside each.
 
 **Proof.** `HubServerTest`: `/leave` revokes exactly the caller and a replay
-is 401. `SettingsDevices` state tests for `Revoked`. The canary case for
-guard 82 is one stripped `$`.
+is 401. `SettingsDevices` state tests for `Revoked`.
 
 **Cost.** ~500 lines across `:app` and `:hub`; the value classes touch many
 signatures but no behaviour. Forward-only: an old build never sees `/leave`.
