@@ -67,7 +67,8 @@ class HubVerdictsTest {
             ConfigJson.toJson(
                 Whitelist(emptyList(), emptySet(), ai = AiConfig(rulesVersion = rules), sync = SyncMeta.EMPTY)
             ),
-            "a phone"
+            "a phone",
+            clock
         )
     }
 
@@ -215,7 +216,7 @@ class HubVerdictsTest {
         // other peer, so it holds it — which is the whole reason a ruling can
         // be made here at all.
         val phone = phoneThatBlocked("abc12345")
-        store.merge(phone, "Mum's phone")
+        store.merge(phone, "Mum's phone", clock)
         assertTrue("abc12345" in store.load().blockedVideoIds)
 
         clock += 60_000
@@ -240,7 +241,7 @@ class HubVerdictsTest {
 
         // And that stale copy arriving here again — a Push button, the
         // fifteen-minute worker — must not put the block back.
-        repeat(3) { store.merge(phone, "Mum's phone") }
+        repeat(3) { store.merge(phone, "Mum's phone", clock) }
         assertFalse(
             "a stale push resurrected a lifted block",
             "abc12345" in store.load().blockedVideoIds
@@ -257,7 +258,7 @@ class HubVerdictsTest {
         // the removal and never of the block — is not evidence, and the block
         // stays. Flip `safeState("blk")` to Safe.ABSENT and this is the
         // assertion that fails.
-        store.merge(phoneThatBlocked("abc12345"), "Mum's phone")
+        store.merge(phoneThatBlocked("abc12345"), "Mum's phone", clock)
         assertTrue("abc12345" in store.load().blockedVideoIds)
 
         val forged = JSONObject(phoneThatBlocked("abc12345"))
@@ -267,7 +268,7 @@ class HubVerdictsTest {
         sync.put("gone", JSONObject().put("blk|abc12345", heldAt + 60_000))
         forged.put("blocked", JSONArray())
 
-        store.merge(forged.toString(), "an old TV")
+        store.merge(forged.toString(), "an old TV", clock)
         assertTrue(
             "a tombstone with nothing behind it lifted a block",
             "abc12345" in store.load().blockedVideoIds

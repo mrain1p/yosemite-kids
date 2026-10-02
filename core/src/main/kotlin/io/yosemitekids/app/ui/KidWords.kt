@@ -92,6 +92,18 @@ object KidWords {
      */
     fun breakStarting(): String = "Time for a break. Great watching 🎉"
 
+    /**
+     * Too many wrong tries at a child's own code or password, and how long
+     * until the door opens. The other wait a child can sit out, so like
+     * [breakUntil] it carries a number — in whole minutes, rounded up, because
+     * a five-year-old cannot do anything with "47 seconds" and "a minute" is
+     * never a promise broken early. The picker on a device and the browser's
+     * sign-in say it in these words, from the same `GuessLock`.
+     */
+    fun tooManyTries(seconds: Long): String =
+        if (seconds <= 60) "Wait a minute. Then try again."
+        else "Wait ${(seconds + 59) / 60} minutes. Then try again."
+
     /** Under this, the countdown stops being information and becomes a warning. */
     const val LOW_SECONDS = 5 * 60L
 }

@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import io.yosemitekids.app.data.ChannelIndex
 
 import io.yosemitekids.app.data.AiConfig
+import io.yosemitekids.app.data.BackupFile
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.SourceKind
@@ -981,7 +982,13 @@ class HubServerTest {
         // emptiness: zero kids, zero channels, "idle: no config yet".
         val s = session(ADMIN)
         val headers = mapOf(HubServer.SESSION_HEADER to s)
-        assertEquals(200, post("/api/channels", JSONObject().put("add", "https://www.youtube.com/channel/UC1").toString(), headers).first)
+        // Seeded through the store: "UC1" is not a channel id the parser
+        // takes, so adding it through the route saved nothing, and this test
+        // damaged a file that had never held a family.
+        store.edit("The hub", T) { it.copy(sources = listOf(entry("UC1"))) }
+        // The backup a parent took before it broke, and what it held.
+        val backup = BackupFile.wrap(store.raw()!!, T, "hub")
+        val before = ConfigJson.fingerprint(store.load())
         File(store.dataDir, "config.json").writeText("{ this is not json")
 
         assertTrue("the hub knows it cannot read its own document", store.degraded())
@@ -998,9 +1005,38 @@ class HubServerTest {
             "{ this is not json", File(store.dataDir, "config.json").readText()
         )
 
-        // The way out must not be blocked by the thing it repairs.
-        val (restored, _) = post("/api/restore", JSONObject().put("json", "{}").toString(), headers)
-        assertTrue("restore is reachable while degraded (got $restored)", restored != 503)
+        // The way out must not be blocked by the thing it repairs, and it
+        // must actually lead out. This used to post `{}`, which
+        // BackupFile.configIn refuses before the restore is reached, so it
+        // proved only that the route was not a 503 — while a real backup
+        // answered 500, because the restore re-read the file it was replacing.
+        val (restored, said) = post("/api/restore", backup, headers)
+        assertEquals("a real backup restores over the unreadable file: $said", 200, restored)
+        assertTrue(JSONObject(said).getBoolean("restored"))
+        assertTrue("the reply says it wrote over a file it could not read", JSONObject(said).optBoolean("repaired"))
+        assertEquals(true, JSONObject(call("/health").second).getBoolean("configOk"))
+        assertEquals("the family is the backup's", before, ConfigJson.fingerprint(store.load()))
+    }
+
+    @Test
+    fun `a version restored over a config that will not parse brings the hub back`() {
+        val headers = mapOf(HubServer.SESSION_HEADER to session(ADMIN))
+        store.edit("The hub", T) { it.copy(sources = listOf(entry("UC1"))) }
+        val first = ConfigJson.fingerprint(store.load())
+        // The second edit displaces the first document into the ring.
+        store.edit("The hub", T) { it.copy(sources = listOf(entry("UC1"), entry("UC2"))) }
+        val slot = HubVersions.list(store).getJSONObject(0).getString("id")
+        File(store.dataDir, "config.json").writeText("{ half a family")
+
+        val (code, body) = post("/api/versions", JSONObject().put("restore", slot).toString(), headers)
+        assertEquals("the console's own way out answers 200, not 500: $body", 200, code)
+        assertTrue(JSONObject(body).getBoolean("restored"))
+        assertTrue(JSONObject(body).optBoolean("repaired"))
+        assertEquals(true, JSONObject(call("/health").second).getBoolean("configOk"))
+        assertEquals(first, ConfigJson.fingerprint(store.load()))
+        // An ordinary restore, over a file that reads, says nothing new.
+        val (_, again) = post("/api/versions", JSONObject().put("restore", slot).toString(), headers)
+        assertFalse(JSONObject(again).has("repaired"))
     }
 
     @Test

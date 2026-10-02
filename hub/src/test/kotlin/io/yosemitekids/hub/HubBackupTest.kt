@@ -17,6 +17,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -86,7 +87,8 @@ class HubBackupTest {
                 Whitelist(listOf(scishow), emptySet(), ai = AiConfig(enabled = true, apiKey = secret)),
                 includeSecrets = true
             ),
-            "a phone"
+            "a phone",
+            clock
         )
 
         val (code, body) = get("/api/backup", signIn()!!)
@@ -156,7 +158,7 @@ class HubBackupTest {
         // button and the fifteen-minute worker actually do. A byte restore
         // carries the snapshot's OLD stamps, so this is where the rollback
         // would silently undo itself.
-        repeat(3) { store.merge(coParent, "Dad's phone") }
+        repeat(3) { store.merge(coParent, "Dad's phone", clock) }
         assertEquals(
             "a peer that edited before the restore won its unit straight back — the restore was not stamped above it",
             listOf("UC1", "UC2"), store.load().sources.map { it.id }
@@ -219,6 +221,146 @@ class HubBackupTest {
         )
     }
 
+    // --- a restore over a file this hub cannot read ------------------------
+    //
+    // The way out of a damaged config.json, so it cannot be refused the way
+    // every other save is; and it has no live document to take its
+    // bookkeeping from, so it is stamped against the newest version the ring
+    // can still read. These cases say what that can and cannot keep.
+
+    /**
+     * Further apart than the ring's coalesce window. The ring keeps what a
+     * commit displaced and folds a burst into its first slot, so edits closer
+     * together than this leave one version, and the stand-in would be a
+     * different document from the one these tests mean.
+     */
+    private val apart = HubVersions.COALESCE_MS + 1
+
+    @Test
+    fun aRestoreOverAnUnreadableFileRollsBackOnlyWhatTheHubCanStillRead() {
+        val session = signIn()!!
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        val backup = get("/api/backup", session).second
+        clock += apart
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow, numberblocks)) }
+        clock += apart
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow, numberblocks, storybots)) }
+        assertEquals("two displaced versions, or the stand-in is not the one this test means", 2, slots().size)
+        // What a phone that synced last holds: all three.
+        val phone = store.raw()!!
+        damage()
+
+        clock += apart
+        val (code, body) = post("/api/restore", backup, session)
+        assertEquals(200, code)
+        assertTrue(JSONObject(body).getBoolean("restored"))
+        assertTrue(JSONObject(body).getBoolean("repaired"))
+        val after = store.load()
+        assertEquals(listOf("UC1"), after.sources.map { it.id })
+        assertTrue(
+            "the newest readable version held Numberblocks, so the rollback removes it, with a tombstone",
+            ConfigStamp.src("UC2") in after.sync.gone
+        )
+        assertFalse(
+            "StoryBots came after that version: this hub has no record of it, so nothing to remove",
+            ConfigStamp.src("UC3") in after.sync.gone
+        )
+
+        // And that is the limit the console states. The phone pushes what it
+        // holds: the removal made against the stand-in stands, and what came
+        // after the stand-in comes back from the device.
+        store.merge(phone, "Dad's phone", clock)
+        assertEquals(listOf("UC1", "UC3"), store.load().sources.map { it.id }.sorted())
+    }
+
+    @Test
+    fun withNothingReadableToStandInARestoreRejoinsTheFamily() {
+        val session = signIn()!!
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        val backup = get("/api/backup", session).second
+        val stampedAt = store.load().sync.at.getValue(ConfigStamp.src("UC1"))
+        clock += apart
+        val coParent = pushFromCoParent { it.copy(sources = listOf(scishow, numberblocks)) }
+        File(store.dataDir, "versions").deleteRecursively()
+        damage()
+
+        clock += apart
+        val (_, body) = post("/api/restore", backup, session)
+        assertTrue(JSONObject(body).getBoolean("repaired"))
+        val after = store.load()
+        assertEquals(listOf("UC1"), after.sources.map { it.id })
+        // A fresh stamp would claim to come after edits this hub never saw,
+        // and would tombstone Numberblocks on the strength of an absence.
+        assertEquals("the backup's own stamp, not a re-minted one", stampedAt, after.sync.at[ConfigStamp.src("UC1")])
+        assertTrue("nothing tombstoned: ${after.sync.gone}", after.sync.gone.isEmpty())
+
+        store.merge(coParent, "Dad's phone", clock)
+        assertEquals(listOf("UC1", "UC2"), store.load().sources.map { it.id }.sorted())
+    }
+
+    /**
+     * A backup from before the sync block, restored with nothing readable to
+     * stand in: the file's own bookkeeping is none at all. The sync skill's
+     * fourth prohibition is the line this must not cross - no tombstone from
+     * an absence in a document with no sync block - and its sixth section's
+     * promise is the other half: a legacy peer never loses content to a merge.
+     */
+    @Test
+    fun aLegacyBackupRestoredOverAnUnreadableFileTombstonesNothingAndLosesNothing() {
+        val session = signIn()!!
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        clock += apart
+        val phone = pushFromCoParent { it.copy(sources = listOf(scishow, numberblocks)) }
+        val legacy = ConfigJson.toJson(Whitelist(listOf(scishow, storybots), emptySet()))
+        assertFalse("the fixture must carry no sync block", JSONObject(legacy).has("sync"))
+        File(store.dataDir, "versions").deleteRecursively()
+        damage()
+
+        clock += apart
+        val (_, body) = post("/api/restore", BackupFile.wrap(legacy, clock, "phone"), session)
+        assertTrue(JSONObject(body).getBoolean("repaired"))
+        val after = store.load()
+        assertEquals(listOf("UC1", "UC3"), after.sources.map { it.id })
+        assertTrue("a document with no sync block derived a tombstone: ${after.sync.gone}", after.sync.gone.isEmpty())
+        assertTrue("something was minted against a backup that had no stamps: ${after.sync.at}", after.sync.at.isEmpty())
+
+        // The phone that kept syncing pushes what it holds, and every channel
+        // either side knew of is still there.
+        store.merge(phone, "Dad's phone", clock)
+        assertEquals(listOf("UC1", "UC2", "UC3"), store.load().sources.map { it.id }.sorted())
+    }
+
+    @Test
+    fun theUnreadableBytesAreKeptBesideTheRestore() {
+        val session = signIn()!!
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        val backup = get("/api/backup", session).second
+        val damaged = "{ one typo away from a family"
+        damage(damaged)
+
+        clock += apart
+        assertRestored(post("/api/restore", backup, session))
+        assertEquals(damaged, File(store.dataDir, "config.json.unreadable").readText())
+        assertTrue(
+            "the ring keeps what parses, and nothing else",
+            slots().none { it.readText() == damaged }
+        )
+    }
+
+    @Test
+    fun onlyARestoreMayWriteOverAnUnreadableFile() {
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        damage()
+        clock += apart
+        val edit = runCatching { store.edit("The hub", clock) { it.copy(sources = emptyList()) } }
+        assertTrue("an ordinary edit wrote over a file it could not read", edit.isFailure)
+        assertEquals("{ this is not json", File(store.dataDir, "config.json").readText())
+        assertFalse(
+            "nothing was repaired, so nothing is set aside",
+            File(store.dataDir, "config.json.unreadable").exists()
+        )
+    }
+
     @Test
     fun neitherRouteAnswersWithoutASession() {
         store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
@@ -238,9 +380,15 @@ class HubBackupTest {
         val base = store.load()
         val stamped = ConfigStamp.stamped(base, base, edit(base), clock, "Dad's phone", "dad12345")
         val document = ConfigJson.toJson(stamped.config)
-        store.merge(document, "Dad's phone")
+        store.merge(document, "Dad's phone", clock)
         return document
     }
+
+    private fun damage(text: String = "{ this is not json") =
+        File(store.dataDir, "config.json").writeText(text)
+
+    private fun slots(): List<File> =
+        File(store.dataDir, "versions").listFiles()?.filter { it.name.startsWith("v-") }.orEmpty()
 
     /** Every path at which a key of this name appears, however deeply nested. */
     private fun keysNamed(node: Any?, name: String, path: String = "$"): List<String> = when (node) {

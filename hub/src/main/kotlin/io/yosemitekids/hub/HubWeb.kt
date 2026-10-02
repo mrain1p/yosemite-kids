@@ -353,8 +353,9 @@ object HubWeb {
                     // a family with no children and no channels, and a parent
                     // adding them back would write that emptiness over it.
                     // Every save is refused with this reason until it is
-                    // restored (HubServer.mutate).
-                    .put("configOk", !store.degraded())
+                    // restored (HubServer.mutate). Lock-free: the poll must
+                    // not queue behind the write it is reporting on.
+                    .put("configOk", store.configOk())
                     // Whether this box holds the AI key, and the most the page
                     // may ever be shown of it. Never the value: a field that
                     // rendered it back would put a credential into a browser,

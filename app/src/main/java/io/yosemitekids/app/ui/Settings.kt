@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStore
+import io.yosemitekids.app.data.DeviceLocks
+import io.yosemitekids.app.data.GuessLock
 import io.yosemitekids.app.data.LanClient
 import io.yosemitekids.app.data.LanServer
 import io.yosemitekids.app.data.Limits
@@ -101,6 +103,9 @@ fun SettingsFlow(
     }
     var firstPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // For the parent PIN's lock, whose first read is a prefs file: kept off
+    // the main thread even from the biometric callback, which runs on it.
+    val gateScope = rememberCoroutineScope()
 
     BackHandler { onDone(false) }
 
@@ -116,6 +121,13 @@ fun SettingsFlow(
                             override fun onAuthenticationSucceeded(
                                 result: androidx.biometric.BiometricPrompt.AuthenticationResult
                             ) {
+                                // A parent proved who they are, so the PIN's
+                                // count of wrong guesses is forgotten - a
+                                // child's mashing never outlasts the parent
+                                // walking up with their thumb.
+                                gateScope.launch(Dispatchers.IO) {
+                                    DeviceLocks.parent(context).passed(DeviceLocks.PARENT)
+                                }
                                 stage = Stage.Editor
                             }
 
@@ -146,21 +158,33 @@ fun SettingsFlow(
             Stage.Enter -> key(stage, error) {
                 // The stretched hash costs ~100ms of CPU — off the main thread,
                 // or every PIN entry drops frames on a TV box.
+                //
+                // And every try is counted, in the parent's own GuessLock
+                // (DeviceLocks): five wrong close the PIN path for a minute,
+                // doubling to five. Ten thousand codes with no pause was the
+                // weakest door on the device guarding the most valuable thing
+                // on it. Its own instance, so a child guessing at a sibling's
+                // code never locks a parent out; biometrics are never counted.
                 val scope = rememberCoroutineScope()
                 var checking by remember { mutableStateOf(false) }
-                PinPad(title = "Enter parent PIN", error = error) { pin ->
+                val closedFor by produceState(0L) {
+                    value = withContext(Dispatchers.IO) {
+                        DeviceLocks.parent(context).retryAfterSeconds(DeviceLocks.PARENT)
+                    }
+                }
+                PinPad(title = "Enter parent PIN", error = error ?: parentWait(closedFor)) { pin ->
                     if (!checking) {
                         checking = true
                         scope.launch {
-                            val ok = kotlinx.coroutines.withContext(
-                                kotlinx.coroutines.Dispatchers.Default
-                            ) { settings.checkPin(pin) }
+                            val a = withContext(Dispatchers.Default) { DeviceLocks.parent(context).attempt(DeviceLocks.PARENT) { settings.checkPin(pin) } }
                             checking = false
-                            if (ok) {
-                                error = null
-                                stage = Stage.Editor
-                            } else {
-                                error = "Wrong PIN — try again"
+                            when (a) {
+                                GuessLock.Attempt.Open -> {
+                                    error = null
+                                    stage = Stage.Editor
+                                }
+                                is GuessLock.Attempt.Wrong -> error = parentWait(a.closedForSeconds) ?: "Wrong PIN — try again"
+                                is GuessLock.Attempt.Wait -> error = parentWait(a.seconds)
                             }
                         }
                     }
@@ -2939,6 +2963,14 @@ private fun SearchIndexSection(
 // ---------------------------------------------------------------------------
 // PIN pad (unchanged Google-TV-style entry)
 // ---------------------------------------------------------------------------
+
+/**
+ * The parent's sentence for a closed PIN door, or null while it is open. In
+ * whole minutes, rounded up: the cap is five, and "try again in 47 seconds"
+ * is a countdown nobody wants to watch on a television.
+ */
+private fun parentWait(seconds: Long): String? =
+    if (seconds <= 0) null else "Too many wrong PINs. Try again in ${(seconds + 59) / 60} min."
 
 @Composable
 private fun PinPad(

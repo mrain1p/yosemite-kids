@@ -1744,10 +1744,13 @@ The kid origin and the admin origin exist precisely so they cannot read each oth
 #     — the poster meter — satisfied a bare "HubRate(" and left this clause
 #     answering a question nobody asked. The canary caught it on the push that
 #     added the second one, which is exactly what that harness is for.
+#     The per-kid password lock is :core's GuessLock (the one the device
+#     picker counts with too; guard 83), matched on the kidLock instance for
+#     the same reason: a second GuessLock in this file must not satisfy it.
 grep -q "HubRate(MAX_CLAIMS_PER_WINDOW" "$kidsrv" ||
   guard_fail "$kidsrv has no HubRate of its own. /kid/claim is unauthenticated and must be throttled - in ITS OWN bucket, never on HubSessions' counter, which is what a parent signs in against."
-grep -q "HubKidLock(" "$kidsrv" ||
-  guard_fail "$kidsrv has no HubKidLock. A password is guessable in a way a one-shot code is not; the per-kid lock is what bounds that, and it must never be HubSessions."
+grep -q "val kidLock = GuessLock(" "$kidsrv" ||
+  guard_fail "$kidsrv has no per-kid GuessLock (val kidLock = GuessLock). A password is guessable in a way a one-shot code is not; the per-kid lock is what bounds that, and it must never be HubSessions."
 #     Comment lines are skipped here, so the KDoc may go on explaining which
 #     object it is that this file must never reach.
 kid_sessions=$(grep -n "HubSessions" "$kidsrv" | grep -vE "^[0-9]+:[[:space:]]*(//|\*|/\*)" || true)
@@ -2800,6 +2803,43 @@ blank_diag=$(awk '
   guard_fail "a log line has lost an interpolation:
 $blank_diag
 Two spaces in a row, or a space against the quote that opens or closes a message, is the gap a value leaves when a shell expanded it to nothing on its way into the file - a PowerShell double-quoted string or an unquoted heredoc. Put the value back, and write Kotlin with an editor rather than through a shell string. A gap that is meant is written some other way: one space, or a separator."
+
+# 83. A wrong guess at a credential is counted, on every face that takes one.
+#     Three doors take something a sibling can guess: the hub's /kid/claim (a
+#     kid's password), the device's who's-watching picker (the four-arrow PIN,
+#     or that same password typed) and the device's parent PIN gate. Until
+#     this guard only the first counted anything: the picker took the arrows -
+#     625 combinations - as fast as a thumb could press them, and the parent
+#     PIN its ten thousand with no pause at all, while the hub closed the
+#     identical password's door after five. A throttle on one door of a pair
+#     is a throttle on neither.
+#
+#     So the line that verifies one of these is the line that counts it:
+#     GuessLock.attempt asks whether the door is open, checks, and counts, in
+#     the one order that is right. Code lines only - a KDoc naming the call is
+#     not the call. And the direction PIN goes through directionPinMatches,
+#     never == or !=: it is the one credential this product keeps as text, so
+#     it must not be the one place that compares text. The first two checks
+#     are the anchors; without them the third passes on a tree with nothing
+#     left to count.
+guess_lock=core/src/main/kotlin/io/yosemitekids/app/data/GuessLock.kt
+grep -q "^class GuessLock(" "$guess_lock" 2>/dev/null ||
+  guard_fail "$guess_lock no longer declares class GuessLock; guard 83 is blind. It is the one lock every face counts a wrong guess with."
+grep -q "^fun directionPinMatches(" core/src/main/kotlin/io/yosemitekids/app/data/Profile.kt ||
+  guard_fail "directionPinMatches is gone from core/src/main/kotlin/io/yosemitekids/app/data/Profile.kt; guard 83 is blind to the picker's PIN. If it was renamed, rename it in guard 83 in check.sh AND check.ps1."
+credential_checks="KidPassword[.]verify[(]|[.]checkPin[(]|directionPinMatches[(]"
+uncounted=$(grep -rnE --include=*.kt "$credential_checks" app/src/main hub/src/main | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" | grep -vF ".attempt(" || true)
+[ -z "$uncounted" ] ||
+  guard_fail "a credential is checked without counting the guess:
+$uncounted
+Check it inside GuessLock.attempt(key) { ... } on the same line - DeviceLocks.kids or DeviceLocks.parent on a device, the per-kid GuessLock in HubKidServer. A door that does not count is a door a sibling can try all afternoon."
+picker=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
+pin_compare="(==|!=)[[:space:]]*[A-Za-z_.]*[.]pin\b|[.]pin[[:space:]]*(==|!=)[[:space:]]*([^n[:space:]]|n[^u])"
+pin_text=$(grep -nE "$pin_compare" "$picker" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
+[ -z "$pin_text" ] ||
+  guard_fail "$picker compares a direction PIN with == or !=:
+$pin_text
+Use directionPinMatches(stored, entered), which compares in constant time."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

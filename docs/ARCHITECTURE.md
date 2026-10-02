@@ -56,6 +56,10 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         Device-local and per kid — a choice, not a rule
 │   ├── SettingsStore.kt      The parent gate: the PIN, stretched by :core's Pbkdf2,
 │   │                         never plaintext. Both legacy formats still verify
+│   ├── DeviceLocks.kt        This device's two GuessLocks - each kid's picker door,
+│   │                         and the parent PIN (capped at five minutes) - kept in
+│   │                         guess_lock prefs across a restart. Never backed up,
+│   │                         never in config.json (guard 83)
 │   ├── WhitelistRepository.kt  The form-managed config as the one source of truth
 │   ├── SessionGuard.kt       Screen-time enforcement (budget, sittings, breaks,
 │   │                         blocked windows, grants). Prefs-backed, per kid;
@@ -147,7 +151,8 @@ app/src/main/java/io/yosemitekids/app/
     ├── Tiles.kt              Shared tile pieces: PosterImage, pressScale, chips
     ├── FocusHighlight.kt     TV focus ring + D-pad helpers (hold, throttle)
     ├── ProfilePicker.kt      "Who's watching?" + direction-PIN entry, and the kid's
-    │                         browser password as a typed way past it (pickerGate)
+    │                         browser password as a typed way past it (pickerGate);
+    │                         both counted per kid in one lock (DeviceLocks)
     ├── PlayerActivity.kt     The player: gate, resolve, ExoPlayer, kid controls
     │                         overlay, end card, listen mode, remote keys
     ├── PlayerCountdown.kt    PlayClock and the last-five-minutes ring: when the
@@ -222,6 +227,10 @@ core/src/main/kotlin/io/yosemitekids/app/data/     the pure rules: no disk, no c
 ├── PasswordRecord.kt   A stored password: never the password, only what verifies
 │                       one. Pbkdf2 is here, and the hub's admin password and a
 │                       kid's web password both derive through it
+├── GuessLock.kt        Wrong guesses at a credential, per key: five close the
+│                       door for a minute, doubling to a cap. /kid/claim, the
+│                       device picker and the parent PIN all count with it
+│                       (guard 83); never in config.json, never HubSessions
 └── BackupFile.kt       The backup envelope, so the phone and the hub write one shape
 
 core/src/main/kotlin/io/yosemitekids/app/ui/       what both faces draw, as data
@@ -302,10 +311,9 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       console is built from credentials — the kid cookie is
 │                       scoped to /kid/ and the console never reads it — and
 │                       a browser gets in by a parent's QR or the kid's own
-│                       password (HubKidLock throttles that per kid).
+│                       password (a per-kid GuessLock from :core throttles
+│                       that, the one the device picker counts with).
 │                       Guards 57-60
-├── HubKidLock.kt       Five wrong passwords close one kid's door for a
-│                       minute, doubling to fifteen. Never HubSessions
 ├── HubReports.kt       What the clients said went wrong: POST /report and
 │                       POST /kid/report land here, printed to stdout as they
 │                       arrive and kept in memory for the console's Device log
@@ -316,7 +324,10 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       QR's payload) and the browsers that got in. A
 │                       credential that can do nothing but play video, bound
 │                       to one kid when it was minted
-├── HubStore.kt         config.json on the volume. Stamped writes, key stripped
+├── HubStore.kt         config.json on the volume. Stamped writes, key stripped,
+│                       the ring rotated on the edit's own clock; configOk is
+│                       answered without the lock. Only a restore writes over
+│                       a file that will not parse (its bytes kept aside)
 ├── HubSecrets.kt       secrets.json: the AI key, served to a parent, never merged
 ├── HubUsage.kt         usage.json: the watch ledger. Its own file and its own
 │                       lock — HubStore, the fingerprint, sync.log and the
@@ -328,7 +339,9 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubSessions.kt      Browser sessions and the escalating sign-in lockout
 ├── HubRate.kt          The window in front of /enrol, which checks no credential
 ├── HubWeb.kt           The GUI's data layer: /api/state, the patch allow-list
-├── HubVersions.kt      The five-snapshot restore ring
+├── HubVersions.kt      The five-snapshot restore ring, and the restore: a
+│                       stamped edit, over an unreadable file against the
+│                       newest version that still reads
 ├── HubNudge.kt         POST /sync-now — the only outbound call in this module
 ├── HubCrawl.kt / HubMaster.kt   The crawl on a timer, and claiming the master slot
 └── DataDir.kt
@@ -534,7 +547,7 @@ and what travels — is `docs/HOW-IT-WORKS.md` §10.
 | Add a LAN route | `LanServer.handle` (bound every read!) + `LanClient` + `docs/LAN-API.md` (guard 14 checks the row is there) |
 | Add a route to the **hub** | `HubServer.start` + a `private fun <name>(ex)` beside the others + `docs/LAN-API.md`'s hub table (guard 30). If it is a route a device also answers, `authorised(ex)` first (guard 29) and take it off `DEVICE_ONLY` (guard 22). Answer through `respond()`; a route that writes its own headers must call `securityHeaders(ex)` itself, and guard 41 counts |
 | Add a route a **child's browser** calls | `HubKidServer.register` + a `private fun <name>(ex)` beside the others + a row in `docs/LAN-API.md`'s **kid** table + the path in guard 57(a)'s expected set. It lives under `/kid/`, must call `watching(ex)` and fail closed to the sign-in screen (guard 60), answer through `respond()` so it carries the security headers, and take the child from the credential — never from a query. It is registered from `HubKidServer` *only*: a kid path registered from `HubServer` is one that skipped the gate (guard 57) |
-| Change how a child signs in to the kid app | `HubKidServer.claim` (the two doors: a parent's code, the kid's password), `HubKidLock` (the per-kid throttle), `KidPassword` in `:core` (the record both faces derive and verify), `Profile.webPassword` and its `kid.web` merge unit; the phone's row is in `KidPage.kt`, the console's card in `index.html` under `kid-web-password`, both declared in `SettingsSurface` |
+| Change how a child signs in to the kid app | `HubKidServer.claim` (the two doors: a parent's code, the kid's password), `GuessLock` in `:core` (the per-kid throttle, shared with the device picker), `KidPassword` in `:core` (the record both faces derive and verify), `Profile.webPassword` and its `kid.web` merge unit; the phone's row is in `KidPage.kt`, the console's card in `index.html` under `kid-web-password`, both declared in `SettingsSurface` |
 | See what went wrong on a device, or make something new report | `Diag.w` / `Diag.e` in the app (guard 68 refuses a raw `Log.w`) and `report()` in `kid.html`; the ring drains in `ConfigSync.sweep` through `LanClient.report`; `HubReports` prints and keeps it, `/api/state` carries `reports`, the console's `reportsCard` draws it. `docker logs yosemite-kids-hub` has the same lines |
 | Offer a search order, or change a chip's words | `SearchOrder` in `:crawl` (`ALL`, `label`, `order` - the phone's `SearchOrderChips` and the hub's `HubKidHome.search` both read it; the page draws `orders` from the reply). "Newest" needs `publishedAt`, which the index keeps since 1.9.0; anything ranked by views is deliberately not offered |
 | A channel YouTube says is gone | `IndexCrawlRun.goneReason` decides (a `ContentNotAvailableException` in the cause chain), `ChannelIndex.markGone` remembers it with YouTube's words and `GONE_RETRY_MS` says when to try again; it shows on the console's Channels row and Devices index card (`state.index.gone`) and in the phone's index list. A page that arrives clears it |

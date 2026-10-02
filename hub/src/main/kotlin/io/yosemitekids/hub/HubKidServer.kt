@@ -2,6 +2,7 @@ package io.yosemitekids.hub
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.yosemitekids.app.data.GuessLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ExecutorService
@@ -51,9 +52,9 @@ import java.util.concurrent.RejectedExecutionException
  * child taps their own avatar and types the password their parent set on
  * their profile (`Profile.webPassword`, [io.yosemitekids.app.data.KidPassword]),
  * which is a field of the family config and so is the same on the phone,
- * the hub and every device. The password is throttled per kid ([HubKidLock])
- * on top of the bucket in front of the whole route, and never touches the
- * parents' lockout.
+ * the hub and every device. The password is throttled per kid ([GuessLock],
+ * the same lock the device picker counts with) on top of the bucket in front
+ * of the whole route, and never touches the parents' lockout.
  *
  * ### What it serves
  *
@@ -148,10 +149,14 @@ class HubKidServer(
     /**
      * The password throttle, per kid, behind [claims]. The bucket above
      * bounds how fast the LAN can knock; this bounds how far one child's
-     * password can be guessed at all. Its own object for the reason
-     * [claims] is: never the parents' lockout.
+     * password can be guessed at all: five wrong, then a minute, doubling to
+     * fifteen. The same `GuessLock` a device's picker counts the same
+     * password with, so the browser and the television close one child's
+     * door alike. Its own object for the reason [claims] is: never the
+     * parents' lockout, never `HubSessions`. In memory: a restart here
+     * needs admin access, so it forgives nobody a child could reach.
      */
-    private val kidLock = HubKidLock(now)
+    private val kidLock = GuessLock(now)
 
     /**
      * Media runs on threads of its own, never on the pool the listener
@@ -339,7 +344,13 @@ class HubKidServer(
         if (!claims.allow(now())) {
             val wait = claims.retryAfterSeconds(now())
             ex.responseHeaders.add("Retry-After", wait.toString())
-            return respond(ex, 429, JSONObject().put("retryAfter", wait).toString())
+            // `say` for the child, as on every refusal the page draws: the
+            // page used to build its own "Wait N seconds", in a vocabulary the
+            // picker on the television does not share.
+            return respond(
+                ex, 429,
+                JSONObject().put("retryAfter", wait).put("say", io.yosemitekids.app.ui.KidWords.tooManyTries(wait)).toString()
+            )
         }
         val body = readBody(ex) ?: return respond(ex, 413, "too large")
         val json = runCatching { JSONObject(body) }.getOrNull()
@@ -350,22 +361,23 @@ class HubKidServer(
                 // Bounded off the wire, like everything else here.
                 val kid = json.optString("kid").take(64)
                 val password = json.optString("password").take(io.yosemitekids.app.data.KidPassword.MAX_LENGTH)
-                val wait = kidLock.retryAfterSeconds(kid)
-                if (wait > 0) {
-                    ex.responseHeaders.add("Retry-After", wait.toString())
-                    return respond(ex, 429, JSONObject().put("retryAfter", wait).toString())
-                }
                 val record = runCatching { store.load().profile(kid)?.webPassword }.getOrNull()
                 // A kid with no password and a wrong password are one answer,
                 // and both count as a wrong guess: "this child has no
                 // password" is not something a browser on the LAN gets to
-                // learn one name at a time.
-                if (io.yosemitekids.app.data.KidPassword.verify(record, password)) {
-                    kidLock.passed(kid)
-                    browsers.admit(kid, now())
-                } else {
-                    kidLock.failed(kid)
-                    Result.failure(ClaimRefused(HubBrowsers.Refusal.WRONG_PASSWORD))
+                // learn one name at a time. The verify sits inside attempt(),
+                // on its line, which is how guard 83 knows it is counted.
+                when (val a = kidLock.attempt(kid) { io.yosemitekids.app.data.KidPassword.verify(record, password) }) {
+                    is GuessLock.Attempt.Wait -> {
+                        ex.responseHeaders.add("Retry-After", a.seconds.toString())
+                        return respond(
+                            ex, 429,
+                            JSONObject().put("retryAfter", a.seconds).put("say", io.yosemitekids.app.ui.KidWords.tooManyTries(a.seconds)).toString()
+                        )
+                    }
+                    GuessLock.Attempt.Open -> browsers.admit(kid, now())
+                    is GuessLock.Attempt.Wrong ->
+                        Result.failure(ClaimRefused(HubBrowsers.Refusal.WRONG_PASSWORD))
                 }
             }
             else -> return respond(ex, 400, JSONObject().put("error", "no code").toString())

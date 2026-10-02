@@ -101,7 +101,7 @@ object SmokeHub {
             homeZone = "Pacific/Auckland",
             sync = SyncMeta(docAt = now)
         )
-        checkNotNull(store.merge(ConfigJson.toJson(config), "smoke")) {
+        checkNotNull(store.merge(ConfigJson.toJson(config), "smoke", now)) {
             "the seeded family did not survive the hub's own merge"
         }
     }

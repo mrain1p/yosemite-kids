@@ -227,7 +227,7 @@ class HubGrantTest {
 
         val seen = ArrayList<String>()
         repeat(6) {
-            store.merge(phone, "phone")
+            store.merge(phone, "phone", clock)
             val after = store.load()
             // Proof the push is not a no-op the grants are surviving by
             // accident: the phone's own settings blob really does land here.

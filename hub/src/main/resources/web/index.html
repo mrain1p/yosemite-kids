@@ -338,6 +338,23 @@
       most recent version, or replace the file on the volume.
       <div class="line"><button class="primary" id="badconfigGo">Restore a version</button></div>
     </div>
+    <!--
+      After a restore over that unreadable file (the reply says `repaired`).
+      Such a restore had no live settings to roll back against, so the hub
+      used the newest version in its history that still reads - which can be
+      a burst of edits older than what it last held. Whatever a phone added
+      after that version is not something the hub knew to remove, so it comes
+      back on the next sync; a parent has to be told, or it looks like the
+      restore did not work. Stays until dismissed, across polls.
+    -->
+    <div class="warn" id="repaired" hidden>
+      <strong>Restored over settings this hub could not read.</strong>
+      It was rolled back against the newest version in its history, which can
+      be a burst of edits older than what the hub last held. Anything a phone
+      added after that comes back when your devices next sync, so check the
+      channels and kids and remove anything you did not want.
+      <div class="line"><button id="repairedOk">Got it</button></div>
+    </div>
     <div class="warn" id="nopass" hidden>
       <strong>No password is set.</strong>
       Anyone who can read this hub's container log can administer it, and the
@@ -3421,6 +3438,7 @@
             err.textContent = "That file is not a Yosemite Kids backup — nothing was changed.";
             return;
           }
+          if (r.repaired) $("repaired").hidden = false;
           flashSaved();
           return refresh();
         }).catch(function () { err.textContent = "The hub would not take that file."; });
@@ -3460,7 +3478,11 @@
           if (!window.confirm("Restore the settings from " + new Date(ver.takenAt).toLocaleString() + "?\n\nEvery device will be brought to this state.")) {
             return Promise.resolve();
           }
-          return api("/api/versions", { restore: ver.id }).then(function () { flashSaved(); return refresh(); });
+          return api("/api/versions", { restore: ver.id }).then(function (r) {
+            if (r && r.repaired) $("repaired").hidden = false;
+            flashSaved();
+            return refresh();
+          });
         }));
       }
       li.appendChild(line);
@@ -3666,6 +3688,7 @@
   };
   $("troubleGo").onclick = function () { location.reload(); };
   $("badconfigGo").onclick = function () { go("#/backup"); showApp(); };
+  $("repairedOk").onclick = function () { $("repaired").hidden = true; };
   $("nopassGo").onclick = function () { go("#/backup"); showApp(); };
 
   // The system Back button, which on an installed page is the only navigation

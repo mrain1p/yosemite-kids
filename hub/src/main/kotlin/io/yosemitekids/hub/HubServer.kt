@@ -384,7 +384,7 @@ class HubServer(
             "POST" -> {
                 val body = readBody(ex) ?: return respond(ex, 413, "too large")
                 val who = tokens.nameOf(ex.requestHeaders.getFirst("X-Token"))
-                val outcome = store.merge(body, who)
+                val outcome = store.merge(body, who, now())
                 if (outcome == null) respond(ex, 400, "bad config")
                 else respond(
                     ex, 200,
@@ -765,10 +765,7 @@ class HubServer(
              * merge a byte restore loses, silently, on the next sync.
              */
             "/api/restore" -> mutate(ex, allowDegraded = true) { body ->
-                JSONObject().put(
-                    "restored",
-                    HubVersions.restoreFile(store, WHO, now(), body.toString())
-                )
+                restored(HubVersions.restoreFile(store, WHO, now(), body.toString()))
             }
 
             "/api/channels" -> mutate(ex) { body ->
@@ -904,10 +901,7 @@ class HubServer(
 
             "/api/versions" -> mutate(ex, allowDegraded = true) { body ->
                 if (!body.has("restore")) null
-                else JSONObject().put(
-                    "restored",
-                    HubVersions.restore(store, WHO, now(), body.getString("restore"))
-                )
+                else restored(HubVersions.restore(store, WHO, now(), body.getString("restore")))
             }
 
             "/api/devices" -> mutate(ex) { body ->
@@ -1038,6 +1032,20 @@ class HubServer(
             else -> respond(ex, 404, JSONObject().put("error", "no such route").toString())
         }
     }
+
+    /**
+     * The reply to both restore routes: `restored`, and `repaired` only when
+     * the restore wrote over a config.json this hub could not read.
+     *
+     * Said because such a restore is stamped against the newest version the
+     * ring can still read (see `HubVersions`), which can be a burst of edits
+     * older than what the hub last held — so the console has something a
+     * parent must be told: what came after that version comes back from the
+     * devices, and anything they did not want has to be removed again.
+     * Absent rather than false otherwise, so an older console reads nothing new.
+     */
+    private fun restored(outcome: HubStore.Outcome?): JSONObject =
+        JSONObject().put("restored", outcome != null).also { if (outcome?.repaired == true) it.put("repaired", true) }
 
     /** POST-only and body-bounded. A null result from [block] is a 400. */
     private fun mutate(
@@ -1175,8 +1183,10 @@ class HubServer(
                 .put("ok", true)
                 .put("version", HubBuild.VERSION)
                 // Says nothing about the family, and answers the one question
-                // a parent on the LAN cannot otherwise ask without ssh.
-                .put("configOk", !store.degraded())
+                // a parent on the LAN cannot otherwise ask without ssh. Read
+                // without the store's lock (HubStore.configOk), so the probe
+                // never waits behind a restore or a slow merge.
+                .put("configOk", store.configOk())
                 .toString()
         )
     }

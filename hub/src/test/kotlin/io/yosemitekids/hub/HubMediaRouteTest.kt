@@ -224,7 +224,7 @@ class HubMediaRouteTest {
                 sync = SyncMeta(docAt = T, at = mapOf(ConfigStamp.src("UC1") to T))
             )
         )
-        assertNotNull(store.merge(json, "test"))
+        assertNotNull(store.merge(json, "test", T))
     }
 
     /**

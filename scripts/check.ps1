@@ -2003,12 +2003,13 @@ if ($cors.Count -gt 0) {
 #     the kid's throttle is its own object, never HubSessions.
 #     Matched on the CLAIM bucket specifically. A second HubRate in this file
 #     — the poster meter — satisfied a bare "HubRate(" and left this clause
-#     answering a question nobody asked.
+#     answering a question nobody asked. The per-kid password lock is :core's
+#     GuessLock (guard 83), matched on the kidLock instance for the same reason.
 if (-not $kidText.Contains("HubRate(MAX_CLAIMS_PER_WINDOW")) {
     Fail-Guard "$kidSrv has no HubRate of its own. /kid/claim is unauthenticated and must be throttled - in ITS OWN bucket, never on HubSessions' counter, which is what a parent signs in against."
 }
-if (-not $kidText.Contains("HubKidLock(")) {
-    Fail-Guard "$kidSrv has no HubKidLock. A password is guessable in a way a one-shot code is not; the per-kid lock is what bounds that, and it must never be HubSessions."
+if (-not $kidText.Contains("val kidLock = GuessLock(")) {
+    Fail-Guard "$kidSrv has no per-kid GuessLock (val kidLock = GuessLock). A password is guessable in a way a one-shot code is not; the per-kid lock is what bounds that, and it must never be HubSessions."
 }
 $kidSessions = @(Get-Content $kidSrv |
     Select-String -Pattern "HubSessions" -SimpleMatch |
@@ -3095,6 +3096,43 @@ $blankDiag = @(foreach ($lf in $logFiles) {
 })
 if ($blankDiag.Count -gt 0) {
     Fail-Guard "a log line has lost an interpolation: $($blankDiag -join '; ') - two spaces in a row, or a space against the quote that opens or closes a message, is the gap a value leaves when a shell expanded it to nothing on its way into the file (a PowerShell double-quoted string or an unquoted heredoc). Put the value back, and write Kotlin with an editor rather than through a shell string. A gap that is meant is written some other way: one space, or a separator."
+}
+
+# 83. A wrong guess at a credential is counted, on every face that takes one.
+#     Three doors take something a sibling can guess - /kid/claim on the hub,
+#     the device picker (the arrows or the typed password) and the parent PIN
+#     - and until this guard only the hub counted. A throttle on one door of a
+#     pair is a throttle on neither. The line that verifies one is the line
+#     that counts it (GuessLock.attempt: ask, check, count), code lines only;
+#     and the direction PIN goes through directionPinMatches, never == or !=.
+#     The first two checks are the anchors; without them the third passes on
+#     a tree with nothing left to count.
+$guessLock = "core/src/main/kotlin/io/yosemitekids/app/data/GuessLock.kt"
+if (-not (Test-Path $guessLock) -or -not (Select-String -Path $guessLock -CaseSensitive -Pattern '^class GuessLock\(' -Quiet)) {
+    Fail-Guard "$guessLock no longer declares class GuessLock; guard 83 is blind. It is the one lock every face counts a wrong guess with."
+}
+$profileKt = "core/src/main/kotlin/io/yosemitekids/app/data/Profile.kt"
+if (-not (Select-String -Path $profileKt -CaseSensitive -Pattern '^fun directionPinMatches\(' -Quiet)) {
+    Fail-Guard "directionPinMatches is gone from $profileKt; guard 83 is blind to the picker's PIN. If it was renamed, rename it in guard 83 in check.sh AND check.ps1."
+}
+# A regex on purpose, never -SimpleMatch: guard 80 went vacuous on this side by
+# taking an escaped paren literally.
+$uncounted = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "hub/src/main") | ForEach-Object {
+    $vf = $_
+    $rel = $vf.FullName.Replace((Get-Location).Path + "\", "").Replace("\", "/")
+    Get-Content $vf.FullName | Select-String -CaseSensitive -Pattern 'KidPassword[.]verify[(]|[.]checkPin[(]|directionPinMatches[(]' |
+        Where-Object { $_.Line -notmatch '^\s*(//|[*]|/[*])' -and -not $_.Line.Contains(".attempt(") } |
+        ForEach-Object { "${rel}:$($_.LineNumber): $($_.Line.Trim())" }
+})
+if ($uncounted.Count -gt 0) {
+    Fail-Guard "a credential is checked without counting the guess: $($uncounted -join '; ') - check it inside GuessLock.attempt(key) { ... } on the same line: DeviceLocks.kids or DeviceLocks.parent on a device, the per-kid GuessLock in HubKidServer. A door that does not count is a door a sibling can try all afternoon."
+}
+$picker = "app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt"
+$pinText = @(Get-Content $picker | Select-String -CaseSensitive -Pattern '(==|!=)\s*[A-Za-z_.]*[.]pin\b|[.]pin\s*(==|!=)\s*([^n\s]|n[^u])' |
+    Where-Object { $_.Line -notmatch '^\s*(//|[*]|/[*])' } |
+    ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($pinText.Count -gt 0) {
+    Fail-Guard "$picker compares a direction PIN with == or !=: $($pinText -join '; ') - use directionPinMatches(stored, entered), which compares in constant time."
 }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }

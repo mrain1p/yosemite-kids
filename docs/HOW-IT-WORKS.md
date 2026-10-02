@@ -99,9 +99,9 @@ Everything else is a credential, and each is minted by the side granting access:
 | **Enrolment code** | the hub at `POST /enrol` (8 chars, one no-look-alike alphabet) | `/approve` body | `devices.json` pending | 10 min; a wrong guess burns a try on *every* live code (5 total); 20 pending, refused at the cap rather than evicting |
 | **Browser claim code** | the console, `POST /api/browsers {claim}` (6 chars) → QR for `/kid?c=…` | `POST /kid/claim` | `browsers.json` pending | 10 min, 5 tries across all, 5 pending |
 | **Browser claim cookie** | the hub's `admit()` (32 hex) | `yk_kid` cookie, `HttpOnly`, `Path=/kid/` | `browsers.json`; the browser | 180 days sliding from last use (it was from the claim for one release, and cut off a daily tablet mid-afternoon); console Revoke; deleting the kid revokes every browser claimed for them |
-| **Kid web password** | the parent, on the kid's page (phone or console), min 4, same KDF record | `/kid/claim {kid, password}`; *also* the on-device picker's "Use the password instead" | `Profile.webPassword` in `config.json` — it travels | per-kid escalating lock on the hub; no throttle at all in the device picker |
-| **Kid direction PIN** | the parent, kid's page | the picker's four arrows | `Profile.pin`, plaintext in `config.json` on purpose | none |
-| **Parent PIN** | the parent, first Settings open; biometrics first where available | the settings gate on a phone or tablet. **A TV has no gate** (QR-only screen) | `settings.xml`, PBKDF2 | no reset path |
+| **Kid web password** | the parent, on the kid's page (phone or console), min 4, same KDF record | `/kid/claim {kid, password}`; *also* the on-device picker's "Use the password instead" | `Profile.webPassword` in `config.json` — it travels | per-kid escalating lock (`GuessLock`: five wrong, then a minute, doubling to fifteen) on every door that takes it — the hub's in memory, the device picker's in `guess_lock` prefs, counted together with the direction PIN; both faces tell the child the wait in `KidWords.tooManyTries` |
+| **Kid direction PIN** | the parent, kid's page | the picker's four arrows | `Profile.pin`, plaintext in `config.json` on purpose | counted with the password in the picker's per-kid lock, kept across a restart; compared in constant time (`directionPinMatches`, never `==` — guard 83) |
+| **Parent PIN** | the parent, first Settings open; biometrics first where available | the settings gate on a phone or tablet. **A TV has no gate** (QR-only screen) | `settings.xml`, PBKDF2 | no reset path. Five wrong close the PIN path for a minute, doubling to five (its own `GuessLock` in `guess_lock` prefs, so a child's guessing at a sibling's code never touches it); a biometric unlock clears it, and biometrics are never counted |
 | **AI API key** | the parent, phone or console | overlaid onto `GET /config` for a PARENT enrolment; onto a phone's push to its own TVs | `SecretStore` (Keystore) on a phone; `secrets.json` (chmod 600) on the hub; stripped from every stored `config.json` by one commit path per face | rotate anywhere. The `ai` unit's stamp must move — the hub does `edit(refresh = setOf(AI))` because the value is outside the document |
 
 Two short codes bridge the humans and the tokens; both are single-use, ten
@@ -244,11 +244,12 @@ There is no Save button. A change in the form → 1.5 s debounce →
 
 `POST /api/*` → `mutate` refuses outright while the stored document is
 unreadable (503 `config-unreadable`; a save over an unparseable file is what
-every device would merge next) → `HubStore.edit` under the hub's one lock,
-stamping with `previous == base` (the hub holds no form open across a push)
-→ `commit` strips the key, rotates the displaced copy into `versions/` when
-the *fingerprint* moved (ten-minute coalesce, five slots; bytes always differ)
-→ `outcome` compares fingerprint and syncHash → on a real change
+every device would merge next — the two restores are let through, §8) →
+`HubStore.edit` under the hub's one lock, stamping with `previous == base`
+(the hub holds no form open across a push) → `commit` strips the key,
+rotates the displaced copy into `versions/` when the *fingerprint* moved
+(ten-minute coalesce on the edit's own clock, five slots; bytes always
+differ) → `outcome` compares fingerprint and syncHash → on a real change
 `HubNudge.changed()` coalesces a burst into one round and POSTs `{}` to
 `/sync-now` on every enrolled device whose `host:port` it learned from that
 device's own authenticated calls → each device runs its ordinary reconcile and
@@ -543,7 +544,8 @@ this is the table nobody had.
 | Budget edges; peers out of touch; a browser that stops beating | **more time** | a wrongly taken minute cannot be debugged | `UsageSync`, `HubWatchMeter` |
 | An orphaned `profileIds` | **closed** in the merge; closed by accident on the hub; **open** on the phone's autosave, which wins | the one genuine inversion in the product | `ConfigMerge`, `HubWeb`, `SettingsForm` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
-| An unreadable `config.json` | **refuse** (503 on the hub; the worker is a no-op on a device) | writing emptiness over a real file is the one destructive outcome | `HubStore.degraded`, `ConfigStore` |
+| An unreadable `config.json` | **refuse** (503 on the hub; the worker is a no-op on a device) — except a restore on the hub, the way out, which is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing), keeps the unreadable bytes as `config.json.unreadable`, and answers `repaired` | writing emptiness over a real file is the one destructive outcome; a restore brings its own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `ConfigStore` |
+| A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
 | A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
 | The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up (the TV's settings are ungated) | physical possession of the remote is the gate | `PairingWindow` |
@@ -576,8 +578,9 @@ not curation, guard 44) · `watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
 minutes), `channel_usage{sfx}`, `kid_prefs{sfx}`, `search_history{sfx}`,
 `profile_ns`, `active_profile`, `profile_looks`, `source_cache`,
 `source_first_seen`, `sync_notices`, `updater`, `downloads`, `diag`, `backup`,
-`player`, and `secrets` / `secrets_plain` (the key; excluded from backup,
-guard 9). Three different things are called "usage". Cloud backup includes ten
+`player`, `guess_lock` (the picker's and the parent PIN's counts of wrong
+guesses — device-local, not backed up), and `secrets` / `secrets_plain` (the
+key; excluded from backup, guard 9). Three different things are called "usage". Cloud backup includes ten
 paths: it misses every sibling's suffixed stores and the watch-later and
 channels lists for everyone.
 
@@ -585,7 +588,9 @@ channels lists for everyone.
 token, password record, every enrolment — four credentials in one file, the
 one a locked-out parent is told to hand-edit) · `secrets.json` · `usage.json` ·
 `screening.json` · `browsers.json` · `kid-history.json` · `kid-searches.json` ·
-`kid-lists/` · `versions/` · `search-index/` (+ `playlists/`) · `crawl-paused`.
+`kid-lists/` · `versions/` · `search-index/` (+ `playlists/`) · `crawl-paused` ·
+`config.json.unreadable` (only after a restore wrote over a file that would
+not parse: its bytes, served by nothing).
 Lose the volume and `config.json` refills from the first device that syncs;
 `devices.json` does not — everyone re-enrols, the password is gone, a new self
 token re-elects the master; the browser's state has no second copy anywhere.
@@ -610,7 +615,8 @@ be mode 000 with an ACL carrying the real permissions, where `chown` lies),
 then `setpriv`s so the JVM is PID 1; `DataDir` repeats the probe in-process;
 `Main` arms `Http.restrictTo(HUB_HOSTS)` before anything can fetch; one
 listener on 8765 carries `/`, `/kid` and every device route. `/health` →
-`{ok, version, configOk}`.
+`{ok, version, configOk}` — `configOk` is a flag `load` and `commit` keep,
+keyed by the file's stamp, so the probe never waits on the store lock.
 
 **The app.** Bump `versionCode`, `versionName` and `hubVersion` together
 (guard 39), gate, commit, fast-forward `main`, push; `assembleRelease` with the
@@ -651,5 +657,6 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   warning, a page that stays lit during a break, a ▶ that opens a list, a
   corner window that autoplays through a channel on the day's budget. → §10.6
 - A stale hub is invisible and its image is ungated; "fifteen minutes" is
-  spelled four times; eleven atomic writes; two config stores; five
-  throttles; two code state machines. → §10.7, §10.8
+  spelled four times; eleven atomic writes; two config stores; four
+  hand-rolled throttles (the per-kid one is `GuessLock` now); two code state
+  machines. → §10.7, §10.8

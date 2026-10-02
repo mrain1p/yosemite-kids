@@ -45,6 +45,16 @@ class HubStore(
     private val file = File(dataDir, "config.json")
 
     /**
+     * Where the bytes of a config.json this hub could not read are kept when a
+     * restore writes over them (see [edit]'s `overUnreadable`). A side file,
+     * never a write of the document: nothing serves it, it is not in
+     * `versions/` (which keeps only what parses) and it is not in a backup.
+     * It exists because a file that will not parse is often one typo from
+     * readable, and a repair that threw it away would destroy the only copy.
+     */
+    private val unreadable = File(dataDir, "config.json.unreadable")
+
+    /**
      * This box, in the change feed a parent reads on their phone. Short and
      * stable, like a device token prefix — "the hub" is a more useful answer
      * to "who changed this?" than eight characters of hex nobody can place.
@@ -91,16 +101,33 @@ class HubStore(
     private var cachedStamp: Pair<Long, Long>? = null
     private var cachedConfig: Whitelist? = null
 
+    /**
+     * Whether the bytes at a stamp parse — what [configOk] answers from.
+     *
+     * Kept apart from the cache above because it is read WITHOUT the lock:
+     * `/health` and the console's poll ask it, and a probe that queued behind
+     * a restore or a slow merge is a container healthcheck that times out on
+     * a healthy box. Keyed on the same (mtime, length) stamp as the cache, so
+     * a hand-edit or a rolled-back volume is still seen and the flag cannot
+     * say a file is fine that has since been damaged; [load] sets it with
+     * every parse it makes, and [commit] clears it.
+     */
+    @Volatile
+    private var readable: Pair<Pair<Long, Long>, Boolean>? = null
+
     private fun stamp(): Pair<Long, Long> = file.lastModified() to file.length()
 
     fun load(): Whitelist = synchronized(lock) {
         val stamp = stamp()
         cachedConfig?.let { if (cachedStamp == stamp) return it }
-        val text = raw() ?: return Whitelist(emptyList(), emptySet())
-        runCatching { ConfigJson.fromJson(text).also { cachedConfig = it; cachedStamp = stamp } }.getOrElse {
+        val text = raw() ?: return Whitelist(emptyList(), emptySet()).also { readable = stamp to true }
+        runCatching {
+            ConfigJson.fromJson(text).also { cachedConfig = it; cachedStamp = stamp; readable = stamp to true }
+        }.getOrElse {
             // A file that exists but will not parse must not read as "no
             // channels, no kids, no rules" — that emptiness would be merged
             // into every device that syncs next.
+            readable = stamp to false
             System.err.println("config.json will not parse; refusing to serve it as empty")
             throw it
         }
@@ -121,12 +148,34 @@ class HubStore(
      * The phone has had this since it was written (`ConfigStore.degraded`).
      * The hub had one line on stderr.
      */
-    fun degraded(): Boolean = synchronized(lock) {
-        // Bytes that have already parsed into the cache are not damaged, and
-        // this is asked on the way into every mutating route.
-        cachedConfig?.let { if (cachedStamp == stamp()) return false }
-        val text = raw() ?: return false
-        runCatching { ConfigJson.fromJson(text) }.isFailure
+    fun degraded(): Boolean = !configOk()
+
+    /**
+     * Whether config.json parses (or is not there yet), for `/health`, the
+     * console's state and the way into every mutating route.
+     *
+     * Never queues behind a write. When [readable] already knows these bytes
+     * it answers from that; otherwise it reads and parses them lock-free.
+     * Only bad news is confirmed under the lock, once per stamp, because
+     * [commit]'s last-resort write (delete, then write in place) has a moment
+     * in which a reader without the lock sees half a file — and reporting
+     * that moment as damage would show a parent the "cannot read its
+     * settings" banner for a save that worked.
+     */
+    fun configOk(): Boolean {
+        val at = stamp()
+        readable?.let { (seen, ok) -> if (seen == at) return ok }
+        val text = runCatching { if (file.exists()) file.readText() else null }.getOrNull()
+        if (text.isNullOrBlank() || runCatching { ConfigJson.fromJson(text) }.isSuccess) {
+            readable = at to true
+            return true
+        }
+        return synchronized(lock) {
+            val confirmed = stamp()
+            val ok = raw()?.let { runCatching { ConfigJson.fromJson(it) }.isSuccess } ?: true
+            readable = confirmed to ok
+            ok
+        }
     }
 
     /** The bytes on disk, exactly as they will be served. Null before the first write. */
@@ -203,14 +252,20 @@ class HubStore(
         val changed: Boolean,
         val peerBehind: Boolean,
         val hash: String,
-        val syncHash: String
+        val syncHash: String,
+        /** A restore wrote over a config.json this hub could not read. See [edit]. */
+        val repaired: Boolean = false
     )
 
     /**
      * Merge a pushed config in. Null when the body is not a readable config, so
      * the caller answers 400 and nothing here is touched.
+     *
+     * [now] is the caller's clock, as it is for [edit]: it names and coalesces
+     * the restore slot this push displaces. A store that read the wall clock
+     * for that was a store whose coalesce no test could reach.
      */
-    fun merge(incoming: String, from: String?): Outcome? = synchronized(lock) {
+    fun merge(incoming: String, from: String?, now: Long): Outcome? = synchronized(lock) {
         // The key this box actually holds, handed to the merge out of band
         // because it is never in the document the merge is given — this disk
         // copy has had it stripped, exactly as the phone's has.
@@ -231,7 +286,7 @@ class HubStore(
 
         val beforeHash = fingerprintOf(raw())
         val beforeSync = syncHashOf(raw())
-        result.merged?.let { commit(it) }
+        result.merged?.let { commit(it, now) }
         // What the merge decided the key is — resolved by the `ai` unit's own
         // stamp, like every other field, rather than by whoever spoke last.
         // A blank never clears one (`ConfigMerge.pickKey`: a keyless peer
@@ -269,13 +324,19 @@ class HubStore(
      * Every write goes through here, so there is one place that strips the API
      * key and one place that writes atomically. A second write path is how the
      * next one added forgets to do both.
+     *
+     * [now] is the edit's own clock, the one its stamps were minted with: the
+     * displaced copy's slot is named and coalesced on it. This read the wall
+     * clock for a season, the one clock in the hub nothing passed in, and the
+     * ring's ten-minute coalesce had no test that could reach it.
      */
-    private fun commit(json: String) {
+    private fun commit(json: String, now: Long) {
         // The parse this is about to displace. Cleared before the write and
         // not after it, so a throw halfway through cannot leave a cache
         // describing bytes that are no longer on the disk.
         cachedConfig = null
         cachedStamp = null
+        readable = null
         val safe = ConfigJson.stripSecrets(json)
         // Keep what is about to be displaced, if it is worth keeping. Here
         // rather than in the callers because this is the only write path and
@@ -285,7 +346,7 @@ class HubStore(
             HubVersions.rotate(
                 this, raw(),
                 ConfigJson.fingerprint(ConfigJson.fromJson(safe)),
-                System.currentTimeMillis()
+                now
             )
         }
         val tmp = File(dataDir, "config.json.tmp")
@@ -308,9 +369,15 @@ class HubStore(
      * change on every poll from every device, forever. The fingerprint is
      * what actually moved or did not.
      */
-    private fun outcome(changed: Boolean, peerBehind: Boolean, hash: String, syncHash: String): Outcome {
+    private fun outcome(
+        changed: Boolean,
+        peerBehind: Boolean,
+        hash: String,
+        syncHash: String,
+        repaired: Boolean = false
+    ): Outcome {
         if (changed) runCatching { onChanged() }
-        return Outcome(changed = changed, peerBehind = peerBehind, hash = hash, syncHash = syncHash)
+        return Outcome(changed = changed, peerBehind = peerBehind, hash = hash, syncHash = syncHash, repaired = repaired)
     }
     /**
      * An edit made on the hub itself, from the admin GUI.
@@ -330,6 +397,22 @@ class HubStore(
         now: Long,
         /** Stamps to move even though their value did not: the master heartbeat. */
         refresh: Set<String> = emptySet(),
+        /**
+         * The document to stamp against when config.json will not parse, and
+         * the one way past that refusal, which only a restore passes
+         * (`HubVersions.apply`). Every other edit still throws on a failed
+         * read: a parent's ordinary save over a file this hub cannot read is
+         * an emptiness every device merges next.
+         *
+         * A restore is the exception because it is the way out, and because it
+         * brings its own content: all it needs from the live document is the
+         * bookkeeping, and the most recent bookkeeping this hub can still read
+         * is the stand-in this returns. The unreadable bytes are kept as
+         * config.json.unreadable before anything is written, and the outcome
+         * says `repaired`, so the console can say what such a restore could
+         * not roll back.
+         */
+        overUnreadable: (() -> Whitelist)? = null,
         transform: (Whitelist) -> Whitelist
     ): Outcome = synchronized(lock) {
         // NOT an empty family on a failed read. A parent saving one setting on
@@ -337,19 +420,32 @@ class HubStore(
         // empty document over it - and that emptiness is what every device
         // merges next. The refusal reaches the console as a 503; the phone
         // refuses its own writes for the same reason (ConfigStore.degraded).
-        val current = load()
+        val read = runCatching { load() }
+        val repairing = read.isFailure
+        val current = read.getOrElse { failure ->
+            val standIn = overUnreadable ?: throw failure
+            runCatching { raw() }.getOrNull()?.let { bytes -> runCatching { unreadable.writeText(bytes) } }
+            standIn()
+        }
         val beforeHash = ConfigJson.fingerprint(current)
         val beforeSync = ConfigMerge.syncHash(current.sync)
 
         val stamped = ConfigStamp.stamped(current, current, transform(current), now, who, BY, refresh = refresh)
-        commit(ConfigJson.toJson(stamped.config))
+        commit(ConfigJson.toJson(stamped.config), now)
 
         val after = load()
         val afterHash = ConfigJson.fingerprint(after)
         val afterSync = ConfigMerge.syncHash(after.sync)
-        val changed = beforeHash != afterHash || beforeSync != afterSync
-        if (changed) println("edited on the hub by $who → #$afterHash")
-        outcome(changed, peerBehind = changed, hash = afterHash, syncHash = afterSync)
+        // A repair always counts as a change, even when the stand-in and the
+        // result hash alike: what every device last heard from here was a
+        // file nobody could read, so each of them is due a round.
+        val changed = repairing || beforeHash != afterHash || beforeSync != afterSync
+        if (repairing) {
+            println("restored over an unreadable config.json by $who → #$afterHash; the old bytes are kept as config.json.unreadable")
+        } else if (changed) {
+            println("edited on the hub by $who → #$afterHash")
+        }
+        outcome(changed, peerBehind = changed, hash = afterHash, syncHash = afterSync, repaired = repairing)
     }
 
     /**
@@ -379,5 +475,7 @@ class HubStore(
     // implementing "restore" or "import" will reach for, and it is wrong for
     // both: a document written without stamps carries no causality, so the
     // first peer to sync discards it. Restores go through edit(), which
-    // stamps. See HubVersions.
+    // stamps — including the one restore allowed over an unreadable file
+    // (overUnreadable), which is still a stamped edit, against the newest
+    // bookkeeping this hub can read. See HubVersions.
 }

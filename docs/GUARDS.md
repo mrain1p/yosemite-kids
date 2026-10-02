@@ -98,3 +98,4 @@ can still fail (guard 65 requires one from 56 upward).
 | 80 | On a device, rules are resolved FOR that device. | `app/src/main` | yes |
 | 81 | A rule that lands on a device reaches the player, on every path. | `app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt`, `app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt`, `app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt` | yes |
 | 82 | A log line names the things it is about. | `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main/kotlin` | yes |
+| 83 | A wrong guess at a credential is counted, on every face that takes one. | `core/src/main/kotlin/io/yosemitekids/app/data/GuessLock.kt`, `core/src/main/kotlin/io/yosemitekids/app/data/Profile.kt`, `app/src/main`, `hub/src/main`, `app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt` | yes |

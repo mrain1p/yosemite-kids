@@ -8,10 +8,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * The family document is read far more often than it changes.
@@ -117,5 +122,39 @@ class HubStoreCacheTest {
         file.setLastModified(file.lastModified() + 5_000L)
 
         assertTrue("a cache from before the damage must not say the file is fine", store.degraded())
+    }
+
+    /**
+     * `/health` and the console's poll ask whether the file parses, and that
+     * answer used to take the store's lock — so a probe that arrived during a
+     * restore or a slow merge waited for it, and a container healthcheck with
+     * a short timeout could mark a healthy hub as down. The answer is now a
+     * flag keyed by the file's stamp. Against the synchronized degraded() this
+     * times out.
+     */
+    @Test
+    fun theHealthAnswerNeverQueuesBehindAWrite() {
+        val store = store()
+        store.edit("test", now) { withChannel("UCone") }
+        val inside = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val writer = Thread {
+            store.edit("test", now + 1000) { w -> inside.countDown(); release.await(10, TimeUnit.SECONDS); w }
+        }
+        writer.start()
+        val probe = Executors.newSingleThreadExecutor()
+        try {
+            assertTrue("the edit never got inside the lock", inside.await(5, TimeUnit.SECONDS))
+            val answer = probe.submit<Boolean> { store.configOk() }
+            try {
+                assertTrue(answer.get(2, TimeUnit.SECONDS))
+            } catch (e: TimeoutException) {
+                fail("configOk waited behind an edit holding the store lock")
+            }
+        } finally {
+            release.countDown()
+            writer.join(10_000)
+            probe.shutdownNow()
+        }
     }
 }

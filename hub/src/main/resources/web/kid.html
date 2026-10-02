@@ -1826,7 +1826,10 @@
       showClaim();
       if (r.status === 429) {
         return r.json().then(function (b) {
-          why.textContent = "Too many tries. Wait " + (b.retryAfter || 60) + " seconds.";
+          // The hub's sentence (KidWords.tooManyTries), so the tablet and
+          // the television's picker say one thing about one lock; the
+          // fallback is for a hub from before it sent one.
+          why.textContent = b.say || ("Too many tries. Wait " + (b.retryAfter || 60) + " seconds.");
         });
       }
       why.textContent = said;

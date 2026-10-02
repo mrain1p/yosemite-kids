@@ -106,15 +106,23 @@ class HubStoreTest {
 
     @Test
     fun theRestoreRingHoldsNoCredentialEither() {
-        // Two fingerprint-moving pushes, far enough apart that the ring
-        // actually opens a slot (HubVersions.COALESCE_MS), so there is a
-        // displaced document to check rather than a directory of nothing.
+        // Every push here moves the fingerprint, and the clock decides how
+        // many of them the ring keeps. The first push displaces nothing; the
+        // second opens the first slot; the third, at the same instant, is the
+        // same burst and coalesces into it; only a push past the window opens
+        // a second. Each step is asserted, so the ring this test reads is the
+        // one the coalesce actually built on the store's own clock, rather
+        // than whatever a free first slot happened to hold.
         pushFromPhone(oldKey) { it.copy(sources = listOf(scishow)) }
-        clock += HubVersions.COALESCE_MS * 2
         pushFromPhone(oldKey) { it.copy(sources = listOf(scishow, numberblocks)) }
+        assertEquals(1, slots().size)
+        pushFromPhone(oldKey) { it.copy(sources = listOf(scishow, numberblocks, storybots)) }
+        assertEquals("a push inside the window opened a slot of its own", 1, slots().size)
+        clock += HubVersions.COALESCE_MS * 2
+        pushFromPhone(oldKey) { it.copy(sources = listOf(scishow)) }
+        assertEquals("a push past the window did not open a second slot", 2, slots().size)
 
-        val snapshots = File(dir, "versions").listFiles()?.filter { it.name.startsWith("v-") }.orEmpty()
-        assertTrue("no snapshot was taken, so this test proves nothing", snapshots.isNotEmpty())
+        val snapshots = slots()
         snapshots.forEach { f ->
             val text = f.readText()
             assertFalse("${f.name} contains the API key itself", text.contains(oldKey))
@@ -123,6 +131,31 @@ class HubStoreTest {
                 emptyList<String>(), keysNamed(JSONObject(text), "apiKey")
             )
         }
+    }
+
+    /**
+     * The coalesce, on the clock the edit was stamped with.
+     *
+     * `HubStore.commit` read the wall clock for this until the clock was
+     * passed in, so no test could reach the window at all: every test that
+     * looked at the ring passed because the first slot is always free. Against
+     * a wall-clock rotate this fails at its first look at the ring, where the
+     * slot is named for an instant the edit was never stamped at.
+     */
+    @Test
+    fun aBurstOfEditsIsOneVersionAndTheNextBurstIsAnother() {
+        val t0 = clock
+        store.edit("The hub", t0) { it.copy(sources = listOf(scishow)) }
+        store.edit("The hub", t0) { it.copy(sources = listOf(scishow, numberblocks)) }
+        assertEquals(listOf("v-$t0.json"), slots().map { it.name })
+        store.edit("The hub", t0 + 60_000) { it.copy(sources = listOf(scishow, numberblocks, storybots)) }
+        assertEquals("a minute later is the same burst", listOf("v-$t0.json"), slots().map { it.name })
+        val later = t0 + HubVersions.COALESCE_MS + 60_000
+        store.edit("The hub", later) { it.copy(sources = listOf(scishow)) }
+        assertEquals(
+            "past the window, the next burst opens a slot named on the edit's own clock",
+            listOf("v-$later.json", "v-$t0.json"), slots().map { it.name }.sortedDescending()
+        )
     }
 
     @Test
@@ -218,7 +251,7 @@ class HubStoreTest {
         // is what a Push button and the fifteen-minute worker actually do.
         clock += 24 * 60 * 60 * 1000L
         repeat(5) {
-            store.merge(staleTv, "Living Room TV")
+            store.merge(staleTv, "Living Room TV", clock)
             assertEquals(
                 "a peer that slept through the rotation handed the old key back",
                 newKey, secrets.apiKey()
@@ -240,7 +273,7 @@ class HubStoreTest {
         pushFromPhone(newKey) { it.copy(sources = listOf(scishow)) }
         val keyless = ConfigJson.toJson(ConfigJson.fromJson(store.raw()!!), includeSecrets = false)
 
-        repeat(3) { store.merge(keyless, "a kid device") }
+        repeat(3) { store.merge(keyless, "a kid device", clock) }
         assertEquals(newKey, secrets.apiKey())
     }
 
@@ -262,7 +295,7 @@ class HubStoreTest {
         assertEquals(newKey, secrets.apiKey())
 
         clock += 60 * 60 * 1000L
-        repeat(5) { store.merge(staleTv, "Living Room TV") }
+        repeat(5) { store.merge(staleTv, "Living Room TV", clock) }
         assertEquals(
             "the hub's own rotation lost to a peer that never heard about it",
             newKey, secrets.apiKey()
@@ -430,9 +463,12 @@ class HubStoreTest {
             stamped.config.copy(ai = stamped.config.ai.copy(apiKey = key)),
             includeSecrets = true
         )
-        store.merge(document, "Mum's phone")
+        store.merge(document, "Mum's phone", clock)
         return document
     }
+
+    private fun slots(): List<File> =
+        File(dir, "versions").listFiles()?.filter { it.name.startsWith("v-") }.orEmpty()
 
     /** Every path at which a key of this name appears, however deeply nested. */
     private fun keysNamed(node: Any?, name: String, path: String = "$"): List<String> = when (node) {

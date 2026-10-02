@@ -1539,8 +1539,10 @@ object in `:core` for the four spellings of fifteen minutes (and the two
 20-minute URL TTLs); `AtomicWrite` for the eleven hand-rolled temp-and-rename
 writes, including both `config.json` copies and `devices.json`; one
 `DocumentStore` core under `ConfigStore` and `HubStore` (lock, strip-on-commit,
-degraded read, fingerprint before/after); one `RateWindow` for the five
-throttles; one two-phase code machine for `HubTokens` and `HubBrowsers`;
+degraded read, fingerprint before/after); one `RateWindow` for the four
+throttles still hand-rolled on the hub (`GuessLock` in `:core` already serves
+the per-kid door on both faces and the parent PIN, 10.14); one two-phase code
+machine for `HubTokens` and `HubBrowsers`;
 `KidCap` read by `:app` instead of three private constants (and `SAVED_MAX`
 either applied or deleted); `KidSurface.emptyText` read by `:app`;
 `KidSurface.forTv()` wired into what builds the rail; `Pairing.kt` split

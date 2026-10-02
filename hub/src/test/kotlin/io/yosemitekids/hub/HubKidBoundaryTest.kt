@@ -1,8 +1,10 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
+import io.yosemitekids.app.data.GuessLock
 import io.yosemitekids.app.data.KidPassword
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.ui.KidWords
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -222,17 +224,23 @@ class HubKidBoundaryTest {
         setPassword("otter")
         val sibling = seed("Mia", "k2")
         setPassword("badger", sibling)
-        repeat(HubKidLock.MAX_FAILURES) {
+        repeat(GuessLock.MAX_FAILURES) {
             assertEquals(409, post("/kid/claim", JSONObject().put("kid", kidId).put("password", "nope").toString()).responseCode)
         }
         val locked = post("/kid/claim", JSONObject().put("kid", kidId).put("password", "otter").toString())
         assertEquals("the right answer is refused while the lock holds", 429, locked.responseCode)
         assertNotNull(locked.getHeaderField("Retry-After"))
+        // The child is told in the words the picker on a television uses for
+        // the same lock, not a sentence the page builds for itself.
+        assertEquals(
+            KidWords.tooManyTries(60),
+            JSONObject(locked.errorStream.bufferedReader().readText()).getString("say")
+        )
         // The sibling is untouched, and so is the parent.
         assertEquals(200, post("/kid/claim", JSONObject().put("kid", sibling).put("password", "badger").toString()).responseCode)
         assertEquals(200, post("/login", JSONObject().put("secret", ADMIN).toString()).responseCode)
         // And the lock lifts.
-        now += HubKidLock.FIRST_LOCK_MS + 1
+        now += GuessLock.FIRST_LOCK_MS + 1
         assertEquals(200, post("/kid/claim", JSONObject().put("kid", kidId).put("password", "otter").toString()).responseCode)
     }
 

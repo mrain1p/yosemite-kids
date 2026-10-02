@@ -405,6 +405,18 @@ every channel anyone had removed would come back. So a restore is applied as a
 fresh change on top of what is here now. It outranks every device, its
 deletions propagate, and a co-parent's bookkeeping survives it.
 
+**When the hub cannot read its own settings** (the console's red "cannot read
+its settings" banner, `configOk: false` on `/health`), every save is refused,
+but a restore still works — it is the way out. There is no "what is here now"
+to apply it on top of, so it is applied on top of the newest version in the
+history that still reads. That version can be up to one burst of edits older
+than what the hub last held, so anything a phone added after it is something
+the hub has no record of: it is not removed, and it comes back when your
+devices next sync. The console says so after the restore; check the channels
+and kids, and remove anything you did not want. The file that would not parse
+is kept beside the new one as `config.json.unreadable` — often it is one typo
+from readable, and nothing serves it or copies it anywhere.
+
 Notes on the session:
 
 - It lives in memory. Restarting the hub signs everyone out. That is

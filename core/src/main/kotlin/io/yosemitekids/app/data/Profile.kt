@@ -79,6 +79,19 @@ fun isValidDirectionPin(pin: String): Boolean =
     pin.length == 4 && pin.all { it in "UDLRC" }
 
 /**
+ * Whether [entered] is the kid's direction PIN, compared in constant time.
+ *
+ * The throttle is the real control here — 625 combinations is nothing a
+ * timing channel is needed for — and the picker counts every try with
+ * [GuessLock]. This exists so the one credential this product keeps as text
+ * is not the one place that compares text: `==` is the shape a reviewer stops
+ * questioning, and guard 83 refuses it in the picker. Nothing set, or nothing
+ * entered, never matches.
+ */
+fun directionPinMatches(stored: String?, entered: String): Boolean =
+    stored != null && Pbkdf2.constantTimeEquals(stored.toByteArray(Charsets.UTF_8), entered.toByteArray(Charsets.UTF_8))
+
+/**
  * Whether a change to the kids list invalidates existing AI verdicts (which
  * forces every device to re-screen its whole catalog — real API money, so
  * only judgment-relevant changes may trigger it):

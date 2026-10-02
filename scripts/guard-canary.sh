@@ -279,6 +279,7 @@ CONFIGSYNC=app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt
 GUARD=app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt
 VM=app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt
 WARM=app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt
+PICKER=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
 PLANFILE=docs/PLAN-canary
 
 echo "== breaking things on purpose, one at a time"
@@ -569,6 +570,20 @@ canary 82 "$CHANIDX" \
   "the index quarantine line losing the file it kept, on a continuation line" \
   "has lost an interpolation" \
   'sed -i "s/kept it as [^ ]* and ordered/kept it as  and ordered/" "$CHANIDX"'
+
+# The name is removed rather than turned into a superstring: attemptCanary(
+# does not contain .attempt(, so both verify lines in the picker go uncounted.
+canary 83 "$PICKER" \
+  "the picker checking a kid's code and password without counting the guess" \
+  "without counting the guess" \
+  'sed -i "s/[.]attempt(/.attemptCanary(/g" "$PICKER"'
+
+# The other clause: the direction PIN compared as text again, still inside
+# the count, which is the shape the picker shipped with.
+canary 83 "$PICKER" \
+  "the picker comparing the direction PIN with == again" \
+  "compares a direction PIN with == or !=" \
+  'sed -i "s/directionPinMatches(profile[.]pin, entered)/profile.pin == entered/" "$PICKER"'
 
 echo
 if [ "$failed" -gt 0 ]; then

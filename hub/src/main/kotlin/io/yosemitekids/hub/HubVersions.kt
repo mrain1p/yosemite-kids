@@ -35,6 +35,27 @@ import java.io.File
  * snapshot get real tombstones so the rollback's deletions propagate; and the
  * bookkeeping comes from the live document rather than the snapshot. It is also
  * per-unit, so a co-parent's unrelated edit made since is not bulldozed.
+ *
+ * ### Over a file this hub cannot read
+ *
+ * Then there is no live document to take the bookkeeping from, and a restore
+ * is the way out, so it must not be refused the way every other save is. It is
+ * stamped against a stand-in instead: [newestReadable], the newest version in
+ * the rollback ring that still parses. That version can be up to one burst of
+ * edits older than what the hub last held — the ring keeps what a commit
+ * displaced and coalesces a burst into its first slot — so the restore rolls
+ * back against everything the stand-in knew, and anything a phone added after
+ * it is a unit this hub has no record of: it is not tombstoned, and it comes
+ * back from the devices on their next sync. The console says so.
+ *
+ * With nothing readable in the ring, the restore is stamped against itself:
+ * the file's own bookkeeping is written and nothing is minted, because a fresh
+ * stamp would claim to come after edits this hub never saw. The hub then
+ * rejoins the family as the backup's copy, and the devices' merges decide the
+ * rest (a backup with no sync block reads as a legacy document there, which
+ * carries no deletions at all). Either way the unreadable bytes are kept
+ * beside it as `config.json.unreadable`, since a file that will not parse is
+ * often one typo from readable.
  */
 object HubVersions {
 
@@ -109,6 +130,16 @@ object HubVersions {
         return out
     }
 
+    /**
+     * The newest version that still parses — the stand-in a restore over an
+     * unreadable config.json is stamped against. See this object's KDoc for
+     * how old that can be.
+     */
+    internal fun newestReadable(store: HubStore): Whitelist? =
+        files(store).asSequence()
+            .mapNotNull { f -> runCatching { ConfigJson.fromJson(f.readText()) }.getOrNull() }
+            .firstOrNull()
+
     /** The snapshot behind an id, or null when it is missing or unreadable. */
     fun read(store: HubStore, id: String): Whitelist? {
         if (!NAME.matches(id)) return null      // never a path, only a slot name
@@ -123,15 +154,17 @@ object HubVersions {
      * The snapshot supplies content only. Everything else — the stamps, the
      * tombstones, the floors — comes from the live document, because that is
      * what makes this a deliberate reversal rather than a stale copy talking.
+     * Null when there is no such version; otherwise what the edit did,
+     * `repaired` included.
      */
-    fun restore(store: HubStore, who: String, now: Long, id: String): Boolean {
-        val snapshot = read(store, id) ?: return false
+    fun restore(store: HubStore, who: String, now: Long, id: String): HubStore.Outcome? {
+        val snapshot = read(store, id) ?: return null
         return apply(store, who, now, snapshot)
     }
 
     /**
      * Restore from a file a parent uploaded — a backup taken here, or one a
-     * phone exported. Returns false when the text is not a backup at all, so
+     * phone exported. Returns null when the text is not a backup at all, so
      * the caller can say so rather than reporting a successful wipe.
      *
      * The same [apply] as the version ring on purpose. A file is exactly as
@@ -141,28 +174,31 @@ object HubVersions {
      * unrelated JSON file: an empty document parses as a perfectly valid
      * config meaning "no channels, no kids, no rules".
      */
-    fun restoreFile(store: HubStore, who: String, now: Long, text: String): Boolean {
-        val document = BackupFile.configIn(text) ?: return false
+    fun restoreFile(store: HubStore, who: String, now: Long, text: String): HubStore.Outcome? {
+        val document = BackupFile.configIn(text) ?: return null
         // A phone's `GET /config` carries the API key, so a file made from one
         // can too. It would be stripped on the way to disk anyway; taking it
         // out here means it never enters the document this hub is holding.
         val snapshot = runCatching { ConfigJson.fromJson(ConfigJson.stripSecrets(document)) }
-            .getOrNull() ?: return false
+            .getOrNull() ?: return null
         return apply(store, who, now, snapshot)
     }
 
     /**
      * The one restore primitive: content from [snapshot], bookkeeping from
      * the live document. See the four arguments a byte copy loses, above.
+     *
+     * Over a file this hub cannot read, "the live document" is the stand-in
+     * described in this object's KDoc: the newest readable version, or with
+     * none the snapshot itself — and then the transform below hands back the
+     * snapshot unchanged, so the stamper mints nothing.
      */
-    private fun apply(store: HubStore, who: String, now: Long, snapshot: Whitelist): Boolean {
-        store.edit(who, now) { current ->
+    private fun apply(store: HubStore, who: String, now: Long, snapshot: Whitelist): HubStore.Outcome =
+        store.edit(who, now, overUnreadable = { newestReadable(store) ?: snapshot }) { current ->
             // Bookkeeping is replaced wholesale by ConfigStamp.stamped from
             // the live document, so nothing of the snapshot's own sync block
             // survives — not its stamps, not its tombstones, and not its
             // change feed.
             snapshot.copy(sync = current.sync)
         }
-        return true
-    }
 }

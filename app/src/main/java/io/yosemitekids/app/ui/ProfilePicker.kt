@@ -25,8 +25,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,8 +47,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
+import io.yosemitekids.app.data.DeviceLocks
+import io.yosemitekids.app.data.GuessLock
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.directionPinMatches
 import io.yosemitekids.app.data.isValidDirectionPin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The kid's face of a profile: a colored circle with a bundled Fluent Emoji
@@ -112,37 +122,44 @@ fun WhosWatchingScreen(
     // past the lock, typed. Offered beside the PIN, never instead of it:
     // pickerGate says when. Verified with the same KidPassword the hub uses.
     var passwordFor by remember { mutableStateOf<Profile?>(null) }
+    // Every wrong try at a kid's door is counted - the arrows and the typed
+    // password together, because they open the same door - in the lock the
+    // hub counts the browser's tries with, kept across a swipe from recents
+    // (DeviceLocks). Its first read is a prefs file, so it loads off the main
+    // thread; a tile tapped in the instant before it arrives keeps the picker
+    // up until it has, rather than opening a door that counts nothing.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val locks by produceState<GuessLock?>(initialValue = null) {
+        value = withContext(Dispatchers.IO) { DeviceLocks.kids(context) }
+    }
+    val lock = locks
 
     passwordFor?.let { profile ->
-        KidPasswordScreen(
-            title = "${profile.name}'s password",
-            onCancel = { passwordFor = null },
-            onEntered = { entered ->
-                if (io.yosemitekids.app.data.KidPassword.verify(profile.webPassword, entered)) {
-                    passwordFor = null
-                    onPicked(profile)
-                    true
-                } else false
-            }
-        )
-        return
+        if (lock != null) {
+            KidPasswordScreen(
+                title = "${profile.name}'s password",
+                waitSeconds = { lock.retryAfterSeconds(profile.id) },
+                onCancel = { passwordFor = null },
+                onEntered = { entered -> lock.attempt(profile.id) { io.yosemitekids.app.data.KidPassword.verify(profile.webPassword, entered) } },
+                onOpen = { passwordFor = null; onPicked(profile) }
+            )
+            return
+        }
     }
 
     pinFor?.let { profile ->
-        DirectionPinScreen(
-            title = "${profile.name}'s code",
-            onCancel = { pinFor = null },
-            onEntered = { entered ->
-                if (entered == profile.pin) {
-                    pinFor = null
-                    onPicked(profile)
-                    true
-                } else false
-            },
-            alternative = if (pickerGate(profile).passwordOffered) "Use the password instead" else null,
-            onAlternative = { pinFor = null; passwordFor = profile }
-        )
-        return
+        if (lock != null) {
+            DirectionPinScreen(
+                title = "${profile.name}'s code",
+                waitSeconds = { lock.retryAfterSeconds(profile.id) },
+                onCancel = { pinFor = null },
+                onEntered = { entered -> lock.attempt(profile.id) { directionPinMatches(profile.pin, entered) } },
+                onOpen = { pinFor = null; onPicked(profile) },
+                alternative = if (pickerGate(profile).passwordOffered) "Use the password instead" else null,
+                onAlternative = { pinFor = null; passwordFor = profile }
+            )
+            return
+        }
     }
 
     val firstFocus = remember { FocusRequester() }
@@ -220,29 +237,55 @@ fun WhosWatchingScreen(
  * a sibling on the couch sees nothing worth memorizing. Touch devices get
  * the same five buttons, so one code works everywhere.
  *
- * [onEntered] returns false on a wrong code; the dots reset with an error.
+ * [onEntered] checks a complete code inside the kid's [GuessLock], off the
+ * main thread like every credential check here; a wrong code resets the dots
+ * with an error, and a closed door ignores the pad and says how long, in
+ * [KidWords.tooManyTries], until it opens again.
  */
 @Composable
 fun DirectionPinScreen(
     title: String,
     onCancel: () -> Unit,
-    onEntered: (String) -> Boolean,
+    onEntered: (String) -> GuessLock.Attempt,
+    /** Seconds until this kid's door opens again; 0 while it is open. */
+    waitSeconds: () -> Long,
+    /** The code was right. */
+    onOpen: () -> Unit,
     /** A second way in, offered under the pad when there is one ("Use the password instead"). */
     alternative: String? = null,
     onAlternative: (() -> Unit)? = null
 ) {
     var entered by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var wait by remember { mutableLongStateOf(waitSeconds()) }
+    val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // A closed door counts itself down, so the pad wakes when it opens.
+    LaunchedEffect(wait > 0) {
+        while (wait > 0) {
+            delay(1000)
+            wait = waitSeconds()
+        }
+    }
 
     fun press(dir: Char) {
-        if (entered.length >= 4) return
+        if (checking || wait > 0 || entered.length >= 4) return
         entered += dir
         if (entered.length == 4) {
-            val attempt = entered
+            val code = entered
             entered = ""
-            wrong = !onEntered(attempt)
+            checking = true
+            scope.launch {
+                val a = withContext(Dispatchers.Default) { onEntered(code) }
+                checking = false
+                when (a) {
+                    GuessLock.Attempt.Open -> onOpen()
+                    is GuessLock.Attempt.Wrong -> { wrong = true; wait = a.closedForSeconds }
+                    is GuessLock.Attempt.Wait -> { wrong = false; wait = a.seconds }
+                }
+            }
         } else wrong = false
     }
 
@@ -274,7 +317,13 @@ fun DirectionPinScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (wrong) {
+            if (wait > 0) {
+                // The browser's sign-in says this in the same words, from the
+                // hub's count of the same password (KidWords.tooManyTries).
+                // Ordinary text colour: a wait is how things are, not a fault.
+                Spacer(Modifier.height(8.dp))
+                Text(KidWords.tooManyTries(wait))
+            } else if (wrong) {
                 Spacer(Modifier.height(8.dp))
                 Text("That wasn't it — try again", color = MaterialTheme.colorScheme.error)
             }
@@ -309,20 +358,45 @@ fun DirectionPinScreen(
  * The typed way in: the kid's own password, the one the browser takes, so a
  * child who knows it is not stuck at the four presses on a phone. Verified
  * against the same PBKDF2 record the hub verifies against (KidPassword);
- * nothing here compares text.
+ * nothing here compares text. Counted in the same per-kid [GuessLock] as the
+ * arrows, and checked off the main thread: the derivation is a tenth of a
+ * second of CPU, which on the main thread was a dropped frame on every try
+ * while the parent PIN beside it had always run on Dispatchers.Default.
  */
 @Composable
 fun KidPasswordScreen(
     title: String,
     onCancel: () -> Unit,
-    onEntered: (String) -> Boolean
+    onEntered: (String) -> GuessLock.Attempt,
+    /** Seconds until this kid's door opens again; 0 while it is open. */
+    waitSeconds: () -> Long,
+    /** The password was right. */
+    onOpen: () -> Unit
 ) {
     var entered by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var wait by remember { mutableLongStateOf(waitSeconds()) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(wait > 0) {
+        while (wait > 0) {
+            delay(1000)
+            wait = waitSeconds()
+        }
+    }
     fun submit() {
-        if (entered.isEmpty()) return
-        wrong = !onEntered(entered)
-        if (wrong) entered = ""
+        if (entered.isEmpty() || checking || wait > 0) return
+        val typed = entered
+        checking = true
+        scope.launch {
+            val a = withContext(Dispatchers.Default) { onEntered(typed) }
+            checking = false
+            when (a) {
+                GuessLock.Attempt.Open -> onOpen()
+                is GuessLock.Attempt.Wrong -> { wrong = true; entered = ""; wait = a.closedForSeconds }
+                is GuessLock.Attempt.Wait -> { wrong = false; entered = ""; wait = a.seconds }
+            }
+        }
     }
     Surface(Modifier.fillMaxSize()) {
         Column(
@@ -342,6 +416,7 @@ fun KidPasswordScreen(
                 value = entered,
                 onValueChange = { entered = it; wrong = false },
                 singleLine = true,
+                enabled = !checking && wait == 0L,
                 isError = wrong,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -351,14 +426,21 @@ fun KidPasswordScreen(
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.tvFocusHighlight()
             )
-            if (wrong) {
+            if (wait > 0) {
+                Spacer(Modifier.height(8.dp))
+                Text(KidWords.tooManyTries(wait))
+            } else if (wrong) {
                 Spacer(Modifier.height(8.dp))
                 Text("That wasn't it — try again", color = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(onClick = onCancel, modifier = Modifier.tvFocusHighlight()) { Text("Go back") }
-                androidx.compose.material3.Button(onClick = { submit() }, modifier = Modifier.tvFocusHighlight()) { Text("Unlock") }
+                androidx.compose.material3.Button(
+                    onClick = { submit() },
+                    enabled = !checking && wait == 0L,
+                    modifier = Modifier.tvFocusHighlight()
+                ) { Text("Unlock") }
             }
         }
     }
