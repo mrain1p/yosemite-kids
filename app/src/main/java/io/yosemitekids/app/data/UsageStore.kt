@@ -18,7 +18,19 @@ class UsageStore(context: Context, profileSuffix: String = "") {
     fun lastSeenLatest(sourceId: String): String? =
         prefs.getString("latest_$sourceId", null)
 
-    fun setLastSeenLatest(sourceId: String, videoUrl: String) {
-        prefs.edit().putString("latest_$sourceId", videoUrl).apply()
+    /**
+     * When that video was uploaded, if the extractor had a date. It places the
+     * new count when the video itself has left the cache — the channel pulled
+     * it — so the count is not a guess and not a silent zero.
+     */
+    fun lastSeenAt(sourceId: String): Long? =
+        prefs.getLong("latestAt_$sourceId", -1L).takeIf { it >= 0 }
+
+    /** Both halves in one edit, so a url never pairs with another video's date. */
+    fun setLastSeenLatest(sourceId: String, video: Video) {
+        val edit = prefs.edit().putString("latest_$sourceId", video.url)
+        val at = video.publishedAt
+        if (at != null) edit.putLong("latestAt_$sourceId", at) else edit.remove("latestAt_$sourceId")
+        edit.apply()
     }
 }

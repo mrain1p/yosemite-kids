@@ -2,6 +2,7 @@ package io.yosemitekids.app
 
 import androidx.compose.ui.unit.dp
 import io.yosemitekids.app.data.Video
+import io.yosemitekids.app.data.VideoCache
 import io.yosemitekids.app.ui.ChannelPreview
 import io.yosemitekids.app.ui.FormFactor
 import io.yosemitekids.app.ui.TV_CHANNEL_COLUMNS
@@ -12,6 +13,7 @@ import io.yosemitekids.app.ui.channelMetrics
 import io.yosemitekids.app.ui.channelPageMeta
 import io.yosemitekids.app.ui.favoriteOf
 import io.yosemitekids.app.ui.newCountLabel
+import io.yosemitekids.app.ui.newSinceSeen
 import io.yosemitekids.app.ui.newestVideo
 import io.yosemitekids.app.ui.tvUnits
 import org.junit.Assert.assertEquals
@@ -132,6 +134,48 @@ class ChannelsScreenTest {
         assertEquals("", newCountLabel(-1))
         assertEquals("1 NEW", newCountLabel(1))
         assertEquals("12 NEW", newCountLabel(12))
+    }
+
+    // --- how many are new --------------------------------------------------
+
+    @Test
+    fun `the new count is the rows above the last-seen video`() {
+        val cached = listOf(video("d"), video("c"), video("b"), video("a"), video("z"))
+        assertEquals(3, newSinceSeen(cached, "https://youtu.be/a", null))
+        assertEquals(0, newSinceSeen(cached, "https://youtu.be/d", null))
+    }
+
+    @Test
+    fun `a channel never opened says no number`() {
+        assertEquals(0, newSinceSeen(listOf(video("a"), video("b")), null, null))
+    }
+
+    @Test
+    fun `a pulled last-seen video is placed by its date`() {
+        val t = 1_000_000L
+        val cached = listOf(
+            video("n3", t + 3), video("n2", t + 2), video("n1", t + 1),
+            video("o1", t - 1), video("o2", t - 2)
+        )
+        assertEquals(3, newSinceSeen(cached, "https://youtu.be/pulled", t))
+    }
+
+    @Test
+    fun `with neither the video nor its date there is no number`() {
+        // The NEW badge still says yes or no; a guessed number would not.
+        assertEquals(0, newSinceSeen(listOf(video("a"), video("b")), "https://youtu.be/gone", null))
+    }
+
+    @Test
+    fun `uploads past a whole page still count`() {
+        // A channel that uploaded more than a page since the kid looked: the
+        // seen video is below page 1, and under the old truncating warm it was
+        // simply gone, so the count read 0. Merged, it is still there.
+        val seen = video("seen")
+        val existing = listOf(seen) + (1..20).map { video("old$it") }
+        val page = (1..30).map { video("new$it") }
+        val merged = VideoCache.mergePage1(page, existing)
+        assertEquals(30, newSinceSeen(merged, seen.url, null))
     }
 
     // --- the channel page's mono line --------------------------------------

@@ -2601,7 +2601,7 @@ if (-not $pageText.Contains("playlistRowPending(")) {
 }
 
 
-# 72. The crawl runs at the pace the numbers say, on every box.
+# 72. The crawl and the warm run at the pace the numbers say, on every box.
 #     CRAWL_DELAY_MS (four seconds between fetches), PAGES_PER_RUN (sixty a
 #     run) and the playlist pass's FETCHES_PER_RUN are the anti-ban
 #     mitigation, and CrawlPacingTest pins their values. What a test cannot
@@ -2610,7 +2610,16 @@ if (-not $pageText.Contains("playlistRowPending(")) {
 #     pass the suite. So only the loops themselves and the hub class that
 #     forwards its constructor value may name those parameters; Main.kt, the
 #     worker and everything else take the defaults.
-foreach ($f in @("crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt", "crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt")) {
+#     The page-1 warm is the other loop that asks YouTube for pages, and it
+#     was the bigger one: every channel, back to back, after every refresh.
+#     WarmPace holds its numbers (DELAY_MS, PER_RUN, FRESH_MS) and its loop,
+#     CrawlPacingTest pins them, perRun joins the names nobody may pass, and
+#     both warm paths - the worker's ContentWarm.run and the home's
+#     MainViewModel - must walk through WarmPace.walk. Code lines only: the
+#     KDocs name the loop, and a comment that names it is not a call.
+#     -CaseSensitive, as bash's grep is: retryDelayMs is not delayMs.
+$warmPaths = @("app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt", "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt")
+foreach ($f in @("crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt", "crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt") + $warmPaths) {
     if (-not (Test-Path $f)) { Fail-Guard "$f is gone; guard 72 is blind." }
 }
 $paceOverrides = @(Get-ChildItem -Recurse -Filter *.kt @("hub/src/main", "app/src/main") |
@@ -2618,10 +2627,16 @@ $paceOverrides = @(Get-ChildItem -Recurse -Filter *.kt @("hub/src/main", "app/sr
     ForEach-Object {
         $pf = $_
         $rel = $pf.FullName.Replace((Get-Location).Path + "\", "").Replace("\", "/")
-        Get-Content $pf.FullName | Select-String -Pattern '(pacingMs|delayMs|pagesPerRun|fetchesPerRun)\s*=' | ForEach-Object { "$rel`:$($_.LineNumber): $($_.Line.Trim())" }
+        Get-Content $pf.FullName | Select-String -CaseSensitive -Pattern '(pacingMs|delayMs|pagesPerRun|fetchesPerRun|perRun)\s*=' | ForEach-Object { "$rel`:$($_.LineNumber): $($_.Line.Trim())" }
     })
 if ($paceOverrides.Count -gt 0) {
-    Fail-Guard "a crawl caller sets its own pace: $($paceOverrides -join '; '). Only the loops in :crawl and HubCrawl (forwarding its own constructor value) may name delayMs, pagesPerRun, fetchesPerRun or pacingMs. Take the defaults - CRAWL_DELAY_MS and PAGES_PER_RUN are the mitigation against the family's address being walled, and CrawlPacingTest holds their values."
+    Fail-Guard "a crawl caller sets its own pace: $($paceOverrides -join '; '). Only the loops in :crawl and HubCrawl (forwarding its own constructor value) may name delayMs, pagesPerRun, fetchesPerRun, perRun or pacingMs. Take the defaults - CRAWL_DELAY_MS, PAGES_PER_RUN and WarmPace's numbers are the mitigation against the family's address being walled, and CrawlPacingTest holds their values."
+}
+foreach ($f in $warmPaths) {
+    $warmCode = @(Get-Content $f | Where-Object { $_.Trim() -notmatch '^(//|\*)' })
+    if (-not ($warmCode | Where-Object { $_.Contains("WarmPace.walk(") })) {
+        Fail-Guard "$f warms page 1 without WarmPace.walk. Both warm paths go through the paced loop - DELAY_MS between channels, PER_RUN at most, nothing younger than FRESH_MS - or the warm is back to every channel, back to back, after every refresh."
+    }
 }
 #     HubCrawl.real() is the production constructor; it must not pass a pace.
 $realBody = [regex]::Match((Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt" -Raw), '(?s)fun real\(.*?\r?\n        \}\r?\n').Value

@@ -278,6 +278,7 @@ BACKUP=app/src/main/res/xml/backup_rules.xml
 CONFIGSYNC=app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt
 GUARD=app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt
 VM=app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt
+WARM=app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt
 PLANFILE=docs/PLAN-canary
 
 echo "== breaking things on purpose, one at a time"
@@ -480,6 +481,19 @@ canary 72 "$HUBCRAWL" \
   "the production hub crawling at a pace of its own" \
   "passes a pacingMs of its own" \
   'sed -i "s/                dropSource = crawler::dropSource,/                dropSource = crawler::dropSource, pacingMs = 0L,/" "$HUBCRAWL"'
+
+# Comments the home's three walks out rather than renaming them, so the call
+# is gone while its text stays on a comment line: a presence check that read
+# comments as code would stay green here.
+canary 72 "$VM" \
+  "the home's warm walking without the paced loop" \
+  "warms page 1 without WarmPace.walk" \
+  'sed -i "s/^\( *\)WarmPace\.walk(/\1\/\/ WarmPace.walk(/" "$VM"'
+
+canary 72 "$WARM" \
+  "the background warm passing a cap of its own" \
+  "a crawl caller sets its own pace" \
+  'sed -i "s/WarmPace\.pick(known, /WarmPace.pick(known, perRun = 50, /" "$WARM"'
 
 canary 73 "$KIDPAGE" \
   "the kid page forgetting to redraw the You tab after a heart" \

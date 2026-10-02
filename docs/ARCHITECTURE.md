@@ -89,12 +89,14 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         resolution, retry policy
 │   ├── ChunkedStreamDataSource.kt  Media3 data source that fetches googlevideo in
 │   │                         ranged chunks (defeats throttling)
-│   ├── SourceCache.kt / VideoCache.kt   Last-known channel tiles and feed pages
+│   ├── SourceCache.kt / VideoCache.kt   Last-known channel tiles and feed pages;
+│   │                         page 1 is only ever merged in (mergePage1), never cut back
 │   ├── ChannelPlaylistsCache.kt  Which playlists a channel has, one fetch a day.
 │   │                         A saved empty list is a real answer
 │   ├── SourceFirstSeen.kt    When each source first turned up on THIS device, so a
 │   │                         channel added minutes ago reads as new, not missing
-│   ├── ContentWarm.kt        Refreshing the video caches with the app closed, and
+│   ├── ContentWarm.kt        The worker's page-1 walk, the one-walk-per-device lane
+│   │                         both warms share, and the tile a cached channel paints with
 │   ├── ContentWarmWorker.kt  the worker that runs it
 │   ├── ChannelIndexAndroid.kt  ChannelIndex(context): the app's factory for :crawl's index
 │   ├── IndexCrawlWorker.kt   The 15-minute shell around :crawl's IndexCrawlRun,
@@ -248,6 +250,8 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                                       the merge (AndroidStores.kt is the
 │                                       phone's factory)
 ├── PlaylistCrawlRun.kt   a channel's playlists, indexed daily after the index pass
+├── WarmPace.kt           the page-1 warm's pace (4 s apart, 12 a walk, nothing under
+│                         2 h old) and its loop; both of the app's warm paths walk it
 ├── PlaybackCache.kt / PlaybackBreaker.kt   resolved streams held 20 min, and the
 │                                           stop after two failures in a row
 ├── AtomicWrite.kt        writeAtomically - temp file, fsync, atomic rename: the
@@ -534,6 +538,7 @@ and what travels — is `docs/HOW-IT-WORKS.md` §10.
 | See what went wrong on a device, or make something new report | `Diag.w` / `Diag.e` in the app (guard 68 refuses a raw `Log.w`) and `report()` in `kid.html`; the ring drains in `ConfigSync.sweep` through `LanClient.report`; `HubReports` prints and keeps it, `/api/state` carries `reports`, the console's `reportsCard` draws it. `docker logs yosemite-kids-hub` has the same lines |
 | Offer a search order, or change a chip's words | `SearchOrder` in `:crawl` (`ALL`, `label`, `order` - the phone's `SearchOrderChips` and the hub's `HubKidHome.search` both read it; the page draws `orders` from the reply). "Newest" needs `publishedAt`, which the index keeps since 1.9.0; anything ranked by views is deliberately not offered |
 | A channel YouTube says is gone | `IndexCrawlRun.goneReason` decides (a `ContentNotAvailableException` in the cause chain), `ChannelIndex.markGone` remembers it with YouTube's words and `GONE_RETRY_MS` says when to try again; it shows on the console's Channels row and Devices index card (`state.index.gone`) and in the phone's index list. A page that arrives clears it |
+| How often a device asks YouTube for a channel's page 1 | `WarmPace` in `:crawl` (`DELAY_MS`, `PER_RUN`, `FRESH_MS`, `PULL_FRESH_MS`, `pick`, `walk`; `CrawlPacingTest` pins the numbers, guard 72 holds the callers to them); `ContentWarm.run` (the worker) and `MainViewModel.warmPass` / `warmCaches` / `warmNew` (the home) are the walks, under `ContentWarm.walking`. One write: `VideoCache.mergePage1` (`saveBrowsed` for scrolled depth). Tiles paint from `source_cache` through `ContentWarm.tileFor`; only `needsTile` ones are resolved |
 | Change how long the player keeps a resolved stream | `PlaybackCache` in `:crawl` (`TTL_MS`, `MAX_ENTRIES`), in front of `YouTubeRepository.resolvePlayback`; `HubStream` keeps its own for the browser with the same numbers. `PlaybackBreaker.MAX_CONSECUTIVE` is the other knob on that path |
 | The recent-search chips, on any face | `RecentSearches` in `:core` is the rule; the phone's `SearchHistoryStore` and the hub's `HubKidSearches` hold the lists; the page's `renderSearchPage` draws the hub's and posts the × to `/kid/search` |
 | A playlist in the browser, or the playlist crawl's pace | `PlaylistCrawlRun` (`PLAYLISTS_PER_SOURCE`, `FETCHES_PER_RUN`, `REFRESH_MS`), run by `HubCrawl` after each successful index run; `ChannelIndex.loadPlaylists`/`savePlaylists`; `HubKidHome.playlists`/`playlist` answer `/kid/playlists` and `/kid/playlist` with the rows the kid may see; the page's `playlistCard`, `renderPlaylists`, `renderPlaylist`. The phone lists playlists live and is untouched |

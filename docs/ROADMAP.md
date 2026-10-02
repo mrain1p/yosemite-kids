@@ -300,7 +300,7 @@ are regressions from the revamp and outrank the rest.**
   minutes. Now: `MainViewModel.warmNew` fetches a newcomer's page one in the
   **interactive** lane the moment it is seen (`SourceFirstSeen.sync` reports
   it), saves it to the video cache, screens it and harvests it into the search
-  index; and `warmCaches` walks `ContentWarm.stalest` order rather than list
+  index; and `warmCaches` walks `WarmPace.pick` order rather than list
   order, so even the fallback path takes the newcomer first. A "Just added"
   chip on the Channels page orders by when this device first saw the source.
   **What is still slow:** the *back catalogue*. Search finds the newcomer's

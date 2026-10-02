@@ -5,9 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.yosemitekids.app.data.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -34,6 +31,14 @@ private const val YOU_PAGE_MAX = 60
 private const val PLAYLIST_SHELVES_MAX = 3
 /** A parent-added home row (HomeRowKind) is a shelf's worth, like the browser's. */
 private const val CUSTOM_ROW_MAX = 12
+/**
+ * Each channel's newest cached rows sent to screening at every refresh: one
+ * uploads page, which is what the old every-channel warm screened. From the
+ * cache, so a rules change re-screens the whole home without asking YouTube.
+ */
+private const val SCREEN_HEAD = 30
+/** Channels Surprise fetches live when no cache has anything yet; the walk fills the rest within a minute. */
+private const val SURPRISE_LIVE_MAX = 3
 
 /**
  * One authoritative screen-time read: everything the chrome and the kid's own
@@ -723,14 +728,11 @@ class MainViewModel(
     /**
      * How many videos have landed on a source since this kid last looked. The
      * NEW badge is the yes/no form of the same question; the hero says the
-     * number. Zero when the kid has never opened it — "everything is new" is
-     * not a useful thing to shout on a first launch.
+     * number, placed by [newSinceSeen]. Zero when the kid has never opened it
+     * — "everything is new" is not a useful thing to shout on a first launch.
      */
-    private fun newVideoCount(sourceId: String): Int {
-        val seen = usage.lastSeenLatest(sourceId) ?: return 0
-        val at = videoCache.load(sourceId).indexOfFirst { it.url == seen }
-        return if (at <= 0) 0 else at
-    }
+    private fun newVideoCount(sourceId: String): Int =
+        newSinceSeen(videoCache.load(sourceId), usage.lastSeenLatest(sourceId), usage.lastSeenAt(sourceId))
 
     /**
      * The chrome's screen-time readout: every rule that could stop playback at
@@ -814,7 +816,7 @@ class MainViewModel(
                 .onFailure { Diag.w("home row for playlist $playlistId failed", it) }
                 .getOrNull()?.videos.orEmpty()
             if (page.isEmpty()) return@launch
-            withContext(Dispatchers.IO) { videoCache.save(playlistId, page.take(500)) }
+            withContext(Dispatchers.IO) { videoCache.mergePage1(playlistId, page) }
             publishChannels(sources)
         }
     }
@@ -1072,10 +1074,32 @@ class MainViewModel(
     private var refreshInFlight = false
 
     /**
+     * Every entry's tile, by URL: the cached one under the entry's own fields,
+     * replaced as resolutions land. Main-thread only, like everything that
+     * reads it, so it needs no lock.
+     */
+    private var tileByUrl: Map<String, Source> = emptyMap()
+
+    /**
+     * The whitelist those tiles belong to — the latest refresh's. A walk can
+     * outlive the refresh that started it, and settling the list it started
+     * with would bring back a channel a parent has since removed.
+     */
+    private var tileList: Whitelist? = null
+
+    /**
+     * A [warmPass] is running in this ViewModel. A refresh that lands meanwhile
+     * — ON_START racing init, a config push — would only resolve the same
+     * tiles again and find the walk lane taken.
+     */
+    private var warmPassRunning = false
+
+    /**
      * [userInitiated] drives the pull-to-refresh spinner; background refreshes stay
-     * silent. The spinner completes as soon as the whitelist file is re-fetched and
-     * the tile list updated — the slow per-channel name/avatar resolution continues
-     * silently afterwards.
+     * silent. The spinner completes as soon as the whitelist file is re-read and
+     * the tiles painted from `source_cache`. YouTube is asked only afterwards, and
+     * only for what needs it: tiles with no name or picture, then page 1 of the
+     * stalest channels — both paced ([warmPass]).
      */
     fun refresh(userInitiated: Boolean = false) = viewModelScope.launch {
         if (refreshInFlight) {
@@ -1137,91 +1161,63 @@ class MainViewModel(
                 // kid's unsuffixed store lives in SessionGuard.everyKid, so it
                 // holds here on the picker too.
                 withContext(Dispatchers.IO) { sessionGuard.mirrorEveryKid() }
-                // Fast publish: entries merged with cached tile artwork (keyed by URL,
-                // which survives id canonicalization). Adds/removes land right here.
+                // Fast publish: entries over their cached tiles (keyed by URL,
+                // which survives id canonicalization), each wearing what its
+                // entry owns — the drain rate above all (ContentWarm.tileFor).
+                // Adds/removes land right here, and this is the tile until
+                // something resolves it: a refresh no longer asks YouTube for
+                // every channel's name and picture.
                 val cachedByUrl = cached.associateBy { it.url }
-                fun names(sourcesList: List<Source>) {
-                    // Which channel names belong to entries this kid can't see —
-                    // resolved from whatever names we have at this point.
-                    val byUrl = sourcesList.associateBy { it.url }
-                    hiddenChannelNames = list.sources
-                        .filterNot { it.visibleTo(activeProfileId) }
-                        .mapNotNull { e -> byUrl[e.url]?.name ?: e.label }
-                        .toSet()
-                }
-                // The full entry list resolves and caches (tile art is shared by
-                // every kid); only the active kid's subset is published. Matched
-                // by URL, never id: resolution canonicalizes user/, c/ and
-                // @handle ids to UC… form, so an id join silently drops every
-                // non-UC entry once its real identity comes back.
-                fun visible(sourcesList: List<Source>): List<Source> {
-                    val visibleUrls = list.sources
-                        .filter { it.visibleTo(activeProfileId) }
-                        .map { it.url }.toSet()
-                    return sourcesList.filter { it.url in visibleUrls }
-                }
-                // Channel notes ride the same name resolution as the tiles:
-                // verdict-time lookups only have a video's uploader name, so
-                // the map re-derives whenever the resolved names improve.
-                fun notes(sourcesList: List<Source>) {
-                    screener?.channelNotes =
-                        io.yosemitekids.app.data.DeepCheck.notesByChannelName(list.sources, sourcesList)
-                }
-                val provisional = list.sources.map { e ->
-                    cachedByUrl[e.url] ?: Source(e.id, e.url, e.label ?: e.id, null, e.kind)
-                }
-                names(provisional)
-                notes(provisional)
-                sources = visible(provisional)
+                tileList = list
+                tileByUrl = list.sources.associate { e -> e.url to ContentWarm.tileFor(e, cachedByUrl[e.url]) }
+                settleTiles()
                 publishChannels(sources)
                 // hiddenChannelNames just settled — re-derive the offline badges.
                 refreshDownloadState()
                 _state.value = _state.value.copy(refreshing = false) // pull completes here
                 refreshInFlight = false
 
+                // Screening from the cache, every refresh, at no cost to
+                // YouTube. The walk below reaches twelve channels at most, and
+                // a rules or profile change makes every verdict stale
+                // (fail-closed): fed only by the walk, most of the home would
+                // stay hidden until each channel's turn came round.
+                val head = withContext(Dispatchers.IO) {
+                    sources.flatMap { videoCache.load(it.id).take(SCREEN_HEAD) }
+                }
+                kickScreening(head)
+
                 // A source this device has never seen jumps every queue. The
                 // reported "several minutes" was not a missing shelf: a new
                 // entry is APPENDED to the whitelist, so it was resolved last
-                // by the pass below and warmed last by warmCaches(), behind
-                // every channel the family already had, one at a time in the
-                // background lane. Whichever device the parent added it on is
-                // the device a child is standing in front of, so it fetches
-                // here, first, in the interactive lane.
+                // and warmed last, behind every channel the family already
+                // had, one at a time in the background lane. Whichever device
+                // the parent added it on is the device a child is standing in
+                // front of, so it fetches here, first, in the interactive
+                // lane — a walk's worth at most. The rest of a bulk add get
+                // their tiles from the pass below and their pages from the
+                // walks after it.
                 val newcomers = withContext(Dispatchers.IO) {
                     firstSeen?.sync(list.sources.map { it.url }).orEmpty()
                 }
-                if (newcomers.isNotEmpty()) {
-                    launch { warmNew(list.sources.filter { it.url in newcomers }) }
+                val first = list.sources.filter { it.url in newcomers }.take(WarmPace.PER_RUN)
+                if (first.isNotEmpty()) {
+                    launch { warmNew(first) }
                 }
 
-                // Slow detail resolution — background lane when tiles are cosmetic.
+                // Bare tiles, then one paced walk of page 1.
                 launch {
-                    val cosmetic = cached.isNotEmpty()
-                    val resolved = coroutineScope {
-                        list.sources.map { entry ->
-                            async {
-                                runCatching { yt.source(entry, background = cosmetic) }
-                                    .getOrElse { e ->
-                                        Diag.w("source ${entry.id} failed", e)
-                                        Source(entry.id, entry.url, entry.label ?: entry.id, null, entry.kind)
-                                    }
-                            }
-                        }.awaitAll()
+                    try {
+                        warmPass(
+                            firstRun = cached.isEmpty(),
+                            userAsked = userInitiated,
+                            skip = first.mapTo(HashSet()) { it.url }
+                        )
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Diag.w("warm pass failed", e)
                     }
-                    // Don't cache failed resolutions (null avatar) over previous good ones.
-                    // distinctBy: entries in different forms may canonicalize to one channel.
-                    val best = resolved.map { s ->
-                        if (s.avatarUrl == null) cachedByUrl[s.url]?.takeIf { it.avatarUrl != null } ?: s
-                        else s
-                    }.distinctBy { it.id }
-                    names(best)
-                    notes(best)
-                    sources = visible(best)
-                    sourceCache.save(best)
-                    publishChannels(sources)
-                    // Warm the per-channel caches after the UI has settled.
-                    kotlinx.coroutines.delay(3_000)
-                    runCatching { warmCaches() }
                 }
             }
             .onFailure { e ->
@@ -1236,14 +1232,67 @@ class MainViewModel(
     }
 
     /**
-     * Everything [warmCaches] does, for one just-added source, immediately.
+     * Sets what the tiles decide: the names hidden from this kid, the channel
+     * notes, and the visible subset that is published. The full entry list
+     * resolves and caches (tile art is shared by every kid); only the active
+     * kid's subset is published. Matched by URL, never id: resolution
+     * canonicalizes user/, c/ and @handle ids to UC… form, so an id join
+     * silently drops every non-UC entry once its real identity comes back.
+     */
+    private fun applyTiles(list: Whitelist, all: List<Source>) {
+        val byUrl = all.associateBy { it.url }
+        // Which channel names belong to entries this kid can't see —
+        // resolved from whatever names we have at this point.
+        hiddenChannelNames = list.sources
+            .filterNot { it.visibleTo(activeProfileId) }
+            .mapNotNull { e -> byUrl[e.url]?.name ?: e.label }
+            .toSet()
+        // Channel notes ride the same name resolution as the tiles:
+        // verdict-time lookups only have a video's uploader name, so the map
+        // re-derives whenever the resolved names improve.
+        screener?.channelNotes = io.yosemitekids.app.data.DeepCheck.notesByChannelName(list.sources, all)
+        val visibleUrls = list.sources.filter { it.visibleTo(activeProfileId) }.mapTo(HashSet()) { it.url }
+        sources = all.filter { it.url in visibleUrls }
+    }
+
+    /**
+     * A resolution landed. It wears the current entry's fields (a parent may
+     * have changed the drain rate while the walk ran), and one that came back
+     * with no picture never replaces a tile that had one.
+     */
+    private fun rememberTile(resolved: Source) {
+        val entry = tileList?.sources?.firstOrNull { it.url == resolved.url }
+        val tile = if (entry != null) ContentWarm.tileFor(entry, resolved) else resolved
+        val old = tileByUrl[tile.url]
+        if (tile.avatarUrl == null && old?.avatarUrl != null) return
+        tileByUrl = tileByUrl + (tile.url to tile)
+    }
+
+    /**
+     * The tiles as they stand, applied and saved for the next launch's first
+     * paint. distinctBy: entries in different forms may canonicalize to one
+     * channel, and duplicate grid keys crash Compose.
+     */
+    private suspend fun settleTiles() {
+        val list = tileList ?: return
+        val all = list.sources.mapNotNull { tileByUrl[it.url] }.distinctBy { it.id }
+        applyTiles(list, all)
+        withContext(Dispatchers.IO) { sourceCache.save(all) }
+    }
+
+    /**
+     * Everything a walk does, for the channels this device has just met,
+     * immediately.
      *
      * The interactive lane on purpose: this is not maintenance, it is the
      * answer to a child standing there asking where their channel is. It
-     * resolves the entry (which also settles the real name and artwork), saves
-     * page one to the video cache so the home feed and the channel page have
-     * something, screens it, and harvests the same page into the search index
-     * — the three things that were each several minutes away.
+     * resolves the entry (which also settles the real name and artwork),
+     * merges page one into the video cache so the home feed and the channel
+     * page have something, screens it, and harvests the same page into the
+     * search index — the three things that were each several minutes away.
+     * At most [WarmPace.PER_RUN] of them, [WarmPace.DELAY_MS] apart: the first
+     * goes at once, and a bulk add of fifty is not a hundred fetches back to
+     * back.
      *
      * What it deliberately does NOT do is crawl the back catalogue. That is
      * still [IndexCrawlWorker]'s, still master-only, and still minutes of
@@ -1251,22 +1300,21 @@ class MainViewModel(
      * the crawl reaches it.
      */
     private suspend fun warmNew(entries: List<WhitelistEntry>) {
-        for (entry in entries) {
-            val resolved = runCatching { yt.source(entry) }.getOrNull()
-            if (resolved == null) {
-                Diag.w("new source ${entry.id} did not resolve")
-                continue
-            }
-            // Matched by URL, never by id, for the reason the refresh above
-            // gives: resolution canonicalizes @handle and /c/ ids to UC… form.
-            sources = sources.map { if (it.url == resolved.url) resolved else it }
-            val videos = runCatching { yt.uploadsPage(resolved).videos }
-                .getOrElse { e ->
-                    Diag.w("warm new ${resolved.id} failed", e)
-                    emptyList()
-                }
-            if (videos.isNotEmpty()) {
-                withContext(Dispatchers.IO) { videoCache.save(resolved.id, videos) }
+        WarmPace.walk(
+            entries,
+            onGone = { e, why -> android.util.Log.i("YosemiteKids", "new source ${e.id}: $why") },
+            onFailure = { e, t -> Diag.w("new source ${e.id} failed", t) }
+        ) { entry ->
+            val resolved = yt.source(entry)
+            rememberTile(resolved)
+            settleTiles()
+            // The real name and picture first; the videos follow.
+            publishChannels(sources)
+            val videos = yt.uploadsPage(resolved).videos
+            if (videos.isEmpty()) {
+                withContext(Dispatchers.IO) { videoCache.touch(resolved.id) }
+            } else {
+                withContext(Dispatchers.IO) { videoCache.mergePage1(resolved.id, videos) }
                 prefetchThumbs(videos.mapNotNull { it.thumbnailUrl })
                 kickScreening(videos)
                 crawler?.harvestPage1(resolved, videos)
@@ -1282,40 +1330,108 @@ class MainViewModel(
     }
 
     /**
-     * Walks every source one at a time in the background lane, persisting each
-     * source's videos to the disk cache as they land — so channels the kid has
-     * never opened still open instantly afterwards (and feed the surprise pool).
+     * What a refresh asks YouTube for, after it has painted.
+     *
+     * First the tiles with nothing to show — no row, or no picture — resolved
+     * one at a time, [WarmPace.DELAY_MS] apart: one fetch per channel per
+     * device, ever, and never waiting on the cap, because a bare tile is the
+     * worst thing a home can show. The background lane unless this device has
+     * no tiles at all, when they are all a child can see.
+     *
+     * Then one walk of page 1 ([warmCaches]), under [ContentWarm.walking] so
+     * only one walk runs per device whichever kid's home or worker started
+     * it. The lock is taken around the walk alone: a tile pass waiting behind
+     * the worker's minute-long walk would leave a fresh install's tiles bare
+     * until the next refresh.
      */
-    private suspend fun warmCaches() {
-        // Stalest first, which is ContentWarm's rule and not a second one:
-        // whatever the whitelist's own order is, the channel with nothing
-        // cached leads. It used to walk the list as written, so a channel
-        // appended half an hour ago was fetched behind every channel the
-        // family had — after warmNew that is a fallback rather than the
-        // path, but it is the path whenever the device was offline when the
-        // entry arrived.
-        val walk = withContext(Dispatchers.IO) {
-            io.yosemitekids.app.data.ContentWarm.stalest(
-                sources, { videoCache.ageMillis(it.id) }, limit = sources.size
-            )
-        }
-        for (source in walk) {
-            val videos = runCatching { yt.uploadsPage(source, background = true).videos }
-                .getOrElse { e ->
-                    Diag.w("warm ${source.id} failed", e)
-                    emptyList()
-                }
-            if (videos.isNotEmpty()) {
-                withContext(Dispatchers.IO) { videoCache.save(source.id, videos) }
-                prefetchThumbs(videos.mapNotNull { it.thumbnailUrl })
-                // Initial sweep: the background warm walks every source, so a fresh
-                // whitelist (or new rules) gets its whole catalog screened here.
-                kickScreening(videos)
-                // Page-1 delta into the search index — zero extra requests, and
-                // new uploads become searchable within a refresh or two.
-                crawler?.harvestPage1(source, videos)
+    private suspend fun warmPass(firstRun: Boolean, userAsked: Boolean, skip: Set<String>) {
+        val list = tileList ?: return
+        if (warmPassRunning) return
+        warmPassRunning = true
+        try {
+            val bare = list.sources.filter { it.url !in skip && ContentWarm.needsTile(tileByUrl[it.url]) }
+            WarmPace.walk(
+                bare,
+                onGone = { e, why -> android.util.Log.i("YosemiteKids", "source ${e.id}: $why") },
+                onFailure = { e, t -> Diag.w("source ${e.id} failed", t) }
+            ) { entry ->
+                rememberTile(yt.source(entry, background = !firstRun))
+                settleTiles()
+                publishChannels(sources)
             }
+            // The UI settles, and the pace holds across the two halves.
+            kotlinx.coroutines.delay(WarmPace.DELAY_MS)
+            if (!ContentWarm.walking.tryLock()) return
+            try {
+                if (warmCaches(userAsked, skip)) {
+                    settleTiles()
+                    publishChannels(sources)
+                }
+            } finally {
+                ContentWarm.walking.unlock()
+            }
+        } finally {
+            warmPassRunning = false
         }
+    }
+
+    /**
+     * One paced walk of page 1, persisting each channel's newest page as it
+     * lands — so channels the kid has never opened still open instantly
+     * afterwards, and feed the surprise pool. True when it asked for anything.
+     *
+     * Stalest first, at most [WarmPace.PER_RUN], [WarmPace.DELAY_MS] apart,
+     * and nothing whose page is younger than [WarmPace.FRESH_MS]
+     * ([WarmPace.PULL_FRESH_MS] on a pull): a refresh with every page inside
+     * the window asks YouTube nothing. It used to fetch every channel, back to
+     * back, after every refresh. Never-fetched channels lead, so a channel
+     * that arrived while the device was offline is not left behind the ones
+     * the family already had.
+     *
+     * Each unit resolves the entry before its page. That is free — the
+     * extractor's ten-minute memo hands the page the same channel info — and
+     * it is what keeps a walked channel's name, art and blurb current now that
+     * the refresh no longer resolves every tile. The page is merged into the
+     * cache, never written over it.
+     */
+    private suspend fun warmCaches(userAsked: Boolean, skip: Set<String>): Boolean {
+        val list = tileList ?: return false
+        val picked = withContext(Dispatchers.IO) {
+            WarmPace.pick(sources.filter { it.url !in skip }, { videoCache.ageMillis(it.id) }, userAsked = userAsked)
+        }
+        if (picked.isEmpty()) return false
+        val entryByUrl = list.sources.associateBy { it.url }
+        WarmPace.walk(
+            picked,
+            onGone = { s, why ->
+                withContext(Dispatchers.IO) { videoCache.touch(s.id) }
+                android.util.Log.i("YosemiteKids", "warm ${s.id}: $why")
+            },
+            onFailure = { s, e -> Diag.w("warm ${s.id} failed", e) }
+        ) { source ->
+            val entry = entryByUrl[source.url]
+            // Settled as it lands, not at the end: a refresh mid-walk repaints
+            // from source_cache, and a tile only held in memory would be lost.
+            val fresh = if (entry != null) {
+                yt.source(entry, background = true).also { rememberTile(it); settleTiles() }
+            } else {
+                source
+            }
+            val videos = yt.uploadsPage(fresh, background = true).videos
+            if (videos.isEmpty()) {
+                // Stamped, so an empty channel waits out the window rather
+                // than leading every walk.
+                withContext(Dispatchers.IO) { videoCache.touch(fresh.id) }
+                return@walk
+            }
+            withContext(Dispatchers.IO) { videoCache.mergePage1(fresh.id, videos) }
+            prefetchThumbs(videos.mapNotNull { it.thumbnailUrl })
+            kickScreening(videos)
+            // Page-1 delta into the search index — zero extra requests, and
+            // new uploads become searchable within a walk or two.
+            crawler?.harvestPage1(fresh, videos)
+        }
+        return true
     }
 
     /**
@@ -1674,7 +1790,7 @@ class MainViewModel(
         val cachedVideos = withContext(Dispatchers.IO) { videoCache.load(source.id) }
         if (cachedVideos.isNotEmpty()) {
             rawVideos = cachedVideos
-            usage.setLastSeenLatest(source.id, cachedVideos.first().url)
+            usage.setLastSeenLatest(source.id, cachedVideos.first())
             publishChannel(source)
             kickScreening(cachedVideos)
         } else if (source.kind == SourceKind.CHANNEL && source.id.startsWith("UC")) {
@@ -1701,11 +1817,12 @@ class MainViewModel(
                 if (current !is Screen.ChannelVideos || current.source.id != source.id) return@onSuccess
                 // Fresh first page, then previously-cached deeper videos after it —
                 // a revisit keeps its scroll depth instead of snapping back to 30.
-                rawVideos = (page.videos + cachedVideos).distinctBy { it.url }
+                // The same merge every page-1 write goes through, so what the
+                // kid sees here is what the cache now holds.
+                rawVideos = withContext(Dispatchers.IO) { videoCache.mergePage1(source.id, page.videos) }
                 feedHandle = page.handle
                 uploadsNextPage = page.nextPage
-                withContext(Dispatchers.IO) { videoCache.save(source.id, rawVideos.take(500)) }
-                rawVideos.firstOrNull()?.let { usage.setLastSeenLatest(source.id, it.url) }
+                rawVideos.firstOrNull()?.let { usage.setLastSeenLatest(source.id, it) }
                 // Give the on-screen thumbnails a head start before trickling the rest.
                 launch {
                     kotlinx.coroutines.delay(1_500)
@@ -1799,7 +1916,7 @@ class MainViewModel(
                     .onFailure { Diag.w("playlist row $id failed", it) }
                     .getOrNull()?.videos.orEmpty()
                 if (page.isEmpty()) continue
-                withContext(Dispatchers.IO) { videoCache.save(id, page.take(500)) }
+                withContext(Dispatchers.IO) { videoCache.mergePage1(id, page) }
                 videos = page
             }
             val items = withContext(Dispatchers.IO) {
@@ -1904,12 +2021,16 @@ class MainViewModel(
             kickScreening(rawVideos)
             return@launch
         }
+        // Nothing cached anywhere: a few channels live, chosen by this
+        // sitting's seed. It used to be every channel, back to back — the
+        // walk's old burst in miniature — when the walk fills every cache
+        // within a minute anyway.
         runCatching {
-            channels.flatMap { source ->
+            channels.shuffled(kotlin.random.Random(surpriseSeed)).take(SURPRISE_LIVE_MAX).flatMap { source ->
                 runCatching { yt.uploadsPage(source, background = true).videos }
                     .getOrDefault(emptyList())
                     .also {
-                        if (it.isNotEmpty()) withContext(Dispatchers.IO) { videoCache.save(source.id, it) }
+                        if (it.isNotEmpty()) withContext(Dispatchers.IO) { videoCache.mergePage1(source.id, it) }
                     }
             }
         }
@@ -1963,7 +2084,7 @@ class MainViewModel(
                     // Persist the whole accumulated list so the next visit paints
                     // this deep instantly (capped to keep the cache file sane).
                     (_state.value.screen as? Screen.ChannelVideos)?.let { s ->
-                        withContext(Dispatchers.IO) { videoCache.save(s.source.id, rawVideos.take(500)) }
+                        withContext(Dispatchers.IO) { videoCache.saveBrowsed(s.source.id, rawVideos) }
                         // Browsed depth becomes searchable depth — the network
                         // cost is already paid, so harvest it into the index.
                         crawler?.harvestHistory(s.source, page.videos)

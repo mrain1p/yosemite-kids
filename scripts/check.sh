@@ -2313,7 +2313,7 @@ grep -qE "if \(fresh\.size (>=|>) [0-9]" "$railpage" &&
 grep -q "playlistRowPending(" "$railpage" ||
   guard_fail "YosemiteScreen no longer draws playlistRowPending while the strip loads, so the strip lands a second after the paint in a slot that was not there."
 
-# 72. The crawl runs at the pace the numbers say, on every box.
+# 72. The crawl and the warm run at the pace the numbers say, on every box.
 #     CRAWL_DELAY_MS (four seconds between fetches), PAGES_PER_RUN (sixty a
 #     run) and the playlist pass's FETCHES_PER_RUN are the anti-ban
 #     mitigation, and CrawlPacingTest pins their values. What a test cannot
@@ -2322,15 +2322,32 @@ grep -q "playlistRowPending(" "$railpage" ||
 #     pass the suite. So only the loops themselves and the hub class that
 #     forwards its constructor value may name those parameters; Main.kt, the
 #     worker and everything else take the defaults.
-crawl_loops="crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt"
-for f in $crawl_loops crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt; do
+#     The page-1 warm is the other loop that asks YouTube for pages, and it
+#     was the bigger one: every channel, back to back, after every refresh.
+#     WarmPace holds its numbers (DELAY_MS, PER_RUN, FRESH_MS) and its loop,
+#     CrawlPacingTest pins them, perRun joins the names nobody may pass, and
+#     both warm paths - the worker's ContentWarm.run and the home's
+#     MainViewModel - must walk through WarmPace.walk. Code lines only: the
+#     KDocs name the loop, and a comment that names it is not a call.
+crawl_loops="crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt"
+warm_paths="app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt"
+for f in $crawl_loops $warm_paths crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt; do
   [ -f "$f" ] || guard_fail "$f is gone; guard 72 is blind."
 done
-pace_overrides=$(grep -rnE "(pacingMs|delayMs|pagesPerRun|fetchesPerRun)\s*=" --include=*.kt hub/src/main app/src/main | grep -v "hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt" || true)
+pace_overrides=$(grep -rnE "(pacingMs|delayMs|pagesPerRun|fetchesPerRun|perRun)\s*=" --include=*.kt hub/src/main app/src/main | grep -v "hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt" || true)
 [ -z "$pace_overrides" ] ||
   guard_fail "a crawl caller sets its own pace:
 $pace_overrides
-Only the loops in :crawl and HubCrawl (forwarding its own constructor value) may name delayMs, pagesPerRun, fetchesPerRun or pacingMs. Take the defaults - CRAWL_DELAY_MS and PAGES_PER_RUN are the mitigation against the family's address being walled, and CrawlPacingTest holds their values."
+Only the loops in :crawl and HubCrawl (forwarding its own constructor value) may name delayMs, pagesPerRun, fetchesPerRun, perRun or pacingMs. Take the defaults - CRAWL_DELAY_MS, PAGES_PER_RUN and WarmPace's numbers are the mitigation against the family's address being walled, and CrawlPacingTest holds their values."
+# Captured, then matched: a grep -q at the end of a pipe can close it early,
+# and under pipefail the writer's SIGPIPE would read as "no call found".
+for f in $warm_paths; do
+  warm_code=$(grep -vE '^[[:space:]]*(//|\*)' "$f" || true)
+  case "$warm_code" in
+    *"WarmPace.walk("*) ;;
+    *) guard_fail "$f warms page 1 without WarmPace.walk. Both warm paths go through the paced loop - DELAY_MS between channels, PER_RUN at most, nothing younger than FRESH_MS - or the warm is back to every channel, back to back, after every refresh." ;;
+  esac
+done
 #     HubCrawl.real() is the production constructor; it must not pass a pace.
 real_pace=$(awk '/fun real\(/ { f = 1 } f { print } f && /^        }$/ { exit }' hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt | grep -E "pacingMs\s*=" || true)
 [ -z "$real_pace" ] ||

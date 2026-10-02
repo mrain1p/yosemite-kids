@@ -318,13 +318,13 @@ path, and is incomplete there:
 | `IndexCrawlWorker` | device, master only | 15 min; stands aside while something plays | 60 pages, 4 s apart (`CrawlPacingTest`, guard 72) |
 | `HubCrawl` | hub, master only | 60 s after boot, then 15 min after each run **ends**; stands aside while any browser beat is under 2 min old; pause file; backoff to 6 h | index pages, then the playlist pass (12 fetches) |
 | `HubMaster` | hub | 15 min | claim or heartbeat the master slot — only while *armed* (a device pulled within 24 h) and after `youtube.com/robots.txt` answers from the box |
-| `ContentWarmWorker` | device | 6 h, unmetered, battery not low | page 1 of the 12 stalest channels; no screening, no harvest |
-| foreground warm | device | ~3 s after every refresh | page 1 of **every** channel, back to back, unpaced; screening; page-1 harvest into the index. The product's largest burst at YouTube, and the one outside guard 72 |
+| `ContentWarmWorker` | device | 6 h, unmetered, battery not low | page 1 of up to 12 channels whose cached page is at least 2 h old, stalest first, 4 s apart (`WarmPace`); merged into the cache, never truncating it; no screening, no harvest |
+| foreground warm | device | after every refresh, one walk per device at a time (`ContentWarm.walking`, shared with the worker) | tiles with no name or picture resolved 4 s apart; then page 1 of up to 12 channels at least 2 h old (10 min on a pull), never-fetched first, 4 s apart, each walked tile refreshed for free; merged (`VideoCache.mergePage1`); screening; page-1 harvest into the index. A refresh with every page inside the window asks YouTube nothing (`CrawlPacingTest`, guard 72). A channel a parent just added goes first, in the interactive lane, up to 12 a refresh |
 | player tick | device | 5 s while playing | progress; `NowPlaying`; `SessionGuard.tick` at the channel's drain rate; countdown; 5/1-minute warnings |
 | browser beat | hub | 20 s while playing — `BEAT_MS` in `kid.html` (`HubKidServer.BEAT_SECONDS` is read by nothing) | ledger credit for the gap the hub observed (≤ 2 min); the countdown. The *stop* comes from the next 2 MB chunk's gate, not the beat |
 | console poll | browser | 20 s while visible and nothing is being typed | `/api/state` |
 | midnight | device | on the next read | today's counters roll over in the **device's** zone; the ledger files under `homeZone` |
-| title screening | device | feed load, warm, channel open, search window; 30 per batch, 2 in flight | verdicts for every kid in one call. **The hub never calls the provider** (guard 7) |
+| title screening | device | every refresh (each visible channel's newest 30 cached rows, at no cost to YouTube), warm, channel open, search window; 30 per batch, 2 in flight | verdicts for every kid in one call. **The hub never calls the provider** (guard 7) |
 | deep check | device | first play press per video per rules version | transcript verdict; fail-open unless `reviewIncompleteChecks` |
 | update check | device | once per process, plus the button | `version.json` |
 | extractor canary | CI | 05:17 and 17:17 UTC | opens or closes the breakage issue |
@@ -336,6 +336,16 @@ whichever of the rows above brought it — and every refresh (launch, a return
 to Home, the five-minute loop while Home is up, a kid picked, settings
 closed on a change). Each call rewrites every kid's mirror from the file as
 it stands.
+
+A refresh paints from `source_cache` (each tile wearing its entry's label and
+drain rate, `ContentWarm.tileFor`) and asks YouTube only for what it lacks.
+For a 50-channel family, a cold launch is 24 extractor fetches (12 channels
+4 s apart, an info and a Videos tab each) where it was 100 back to back; a
+launch with every page under 2 h old is 0 where it was 100; a TV parked on
+Home is about 50 an hour where it was 400–600. The price is bounded
+staleness: while Home is up, a channel's cached page 1 can be up to 2 h plus
+5 minutes per 12 channels old (about 2 h 25 min for 50). With the app closed
+it is the worker's, unchanged. A channel a kid opens is always fetched live.
 
 ---
 
@@ -361,7 +371,8 @@ hero (`home.pin|kid|source`) and home rows (`home.row`). Family-wide only:
 `visibleTo(kid)` → `isBlockedFor` → `minVideoMinutes` → `Screening.isVisible`
 (fail-closed: no verdict means hidden) → `visibleSources` (phone only: a
 channel whose every *cached* video failed is dropped). Phone and TV apply them
-to `VideoCache` — page 1 per channel, up to 500 rows once browsed. The browser
+to `VideoCache` — each channel's newest page merged over what was browsed, up
+to 500 rows (`VideoCache.mergePage1`; nothing writes a page 1 any other way). The browser
 applies the same predicates to `ChannelIndex` through `HubPolicy.catalogueFor`
 — the whole crawled back catalogue. Same rules, different data, different
 shelves; `KidSurface` records the honest differences and the gate prints them.
@@ -389,7 +400,8 @@ Two fetch machines, easy to confuse:
   master phone pushes to older builds; every device pulls from a hub.
   YouTube's rate limit is paid once.
 - **The video caches** (`VideoCache`, one TSV per source) are per device by
-  design: every device fetches page 1 of every channel for itself. The phone
+  design: every device keeps its own, refreshing a channel's page 1 at most
+  every two hours, twelve channels a walk, 4 s apart (`WarmPace`). The phone
   and TV draw every kid-facing shelf from these.
 
 Master election: `sync.at["master"]` doubles as liveness (6-hour heartbeat,
@@ -415,8 +427,9 @@ no model, no network, 12 rows), `KidOrder` (channel order; favourites float on
 the browser only, because the phone never passes them), `SearchRank`/`SearchOrder`,
 `HomeSections` (the pinned hero joins against the already-filtered list and
 fails closed; the row list reconciles against this build's shelves). "New"
-has four meanings — the NEW badge and count (first cached url vs last seen),
-the New chip (a date sort on mixed lists, arrival order on one channel),
+has four meanings — the NEW badge (first cached url vs last seen) and the
+count (the last-seen video's position in the cache, or its upload date when
+the channel pulled it, or no number at all: `newSinceSeen`), the New chip (a date sort on mixed lists, arrival order on one channel),
 "Just added" (when this device first saw the channel), the Newest search chip
 (undated rows last) — and none of them is the hub's, which has no per-device
 memory. Surprise is a seeded shuffle that agrees between phone and TV and not
@@ -430,13 +443,13 @@ browser — a cached video keeps playing after a block.
 
 | | Phone / TV | Browser (hub) |
 | --- | --- | --- |
-| Corpus | `VideoCache`, page 1 per channel | `ChannelIndex`, the crawled catalogue |
+| Corpus | `VideoCache`, newest page merged over browsed depth (≤ 500 a channel) | `ChannelIndex`, the crawled catalogue |
 | Home channel rail | parent's `channelOrder` or the kid's chip | config order (the Channels tab honours the order; the home rail does not) |
 | Favourites float to the front | no (default argument never passed) | yes |
 | NEW badge, new count | yes | no, and says why |
 | Playlists | listed live per visit, 24 h cache | from the daily hub pass; empty with no hub |
 | "More like what you watch" switch | honoured | ignored (`honouredBy` undeclared, so guard 69 never looked) |
-| Suggestions pool | page-1 caches | whole index (the only place a back catalogue is reachable) |
+| Suggestions pool | the video caches | whole index (the only place a back catalogue is reachable) |
 | History cap | 60 on the tab, 120 on See all | 60 unfolded in place |
 | Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
 | Countdown words | `remainingShort` ("15m", "1h 0m") | `KidWords.timeLeft` ("30 minutes left") |
@@ -633,8 +646,7 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   channel is for; the filter triple copy-pasted fourteen times and wrong in
   two. → §10.4
 - The hub-mastered index freezes at `complete`; the browser sees only what a
-  phone screened; the foreground warm is the largest, unpaced burst at
-  YouTube and truncates a browsed cache back to page 1. → §10.5
+  phone screened. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber
   warning, a page that stays lit during a break, a ▶ that opens a list, a
   corner window that autoplays through a channel on the day's budget. → §10.6

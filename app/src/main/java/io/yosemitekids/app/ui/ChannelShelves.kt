@@ -171,6 +171,26 @@ internal fun newestVideo(videos: List<Video>): Video? =
     videos.maxByOrNull { it.publishedAt ?: Long.MIN_VALUE }
 
 /**
+ * How many videos have landed on a channel since this kid last looked: the
+ * rows above the last-seen video in the cache, newest-first.
+ *
+ * The cache is merged now, never cut back to page 1, so the seen video is
+ * still there unless the channel pulled it (or it fell past the cache's
+ * cap, or the cache was lost). Then its upload date places it: everything
+ * above the first row no newer than it. With neither, no number — a made-up
+ * count is worse than none, and the NEW badge still says yes or no. Zero
+ * for a channel never opened: "everything is new" is not worth shouting.
+ */
+internal fun newSinceSeen(cached: List<Video>, seenUrl: String?, seenAt: Long?): Int {
+    if (seenUrl == null || cached.isEmpty()) return 0
+    val at = cached.indexOfFirst { it.url == seenUrl }
+    if (at >= 0) return at
+    if (seenAt == null) return 0
+    val boundary = cached.indexOfFirst { v -> v.publishedAt?.let { it <= seenAt } == true }
+    return if (boundary < 0) 0 else boundary
+}
+
+/**
  * "3 NEW" beside a channel's name, or nothing at all.
  *
  * Never "0 NEW": a channel with nothing new says nothing, the way the hero's

@@ -93,8 +93,9 @@ Apple-specific code), hub second, thin client last, starting with iPad.
 ## 4. Content freshness (answered, may still want work)
 
 New videos are **not** gated on the parent phone. Every device fetches for
-itself: `refresh()` → `warmCaches()` walks every source and saves each
-channel's first page. Triggers are app launch, returning to the
+itself: `refresh()` → `warmCaches()` walks the stalest twelve whose page 1
+is over two hours old, 4 s apart (`WarmPace`), and merges each channel's
+first page into its cache. Triggers are app launch, returning to the
 foreground, opening a channel, and a five-minute poll that only runs while
 the app is on Home.
 
