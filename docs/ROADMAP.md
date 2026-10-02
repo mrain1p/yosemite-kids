@@ -1390,24 +1390,35 @@ browser's home, search and Surprise freeze at the crawl's high-water mark
 while the phone's page-1 cache stays fresh. Verdicts are minted only on
 devices, over what a device cached, so with screening on the browser shows
 only what some phone already screened, and the gap grows with the index.
-Meanwhile the phone's **foreground warm** fetches page 1 of *every* channel,
-back to back, unpaced, about three seconds after every refresh — the
-product's largest burst at YouTube, outside guard 72 — and overwrites a
-channel's accumulated 500-row cache with page 1, shrinking Surprise,
-suggestions and Keep watching under the child. The hub re-parses the whole
+The phone's half — an unpaced foreground warm that cut each channel's cache
+back to page 1 — is done (below). The hub re-parses the whole
 index per request and per 2 MB chunk (`ChannelIndex.loadSource` has no memo;
 `HubStoreCacheTest` already records why the config got one).
 
 **Design** — the footprint goes down, not up:
 
-- **Pace the warm.** `MainViewModel.warmCaches` takes the crawl's 4 s delay
-  and a per-refresh cap (`ContentWarm.PER_RUN`, stalest first); a channel the
-  kid just opened still jumps the queue in the interactive lane. Guard 72 and
-  `CrawlPacingTest` extend to `ContentWarm` and `warmCaches`. This is the
-  single most effective "do not look like a scraper" change available.
-- **The warm never truncates.** One write path for a feed page:
-  `VideoCache.mergePage1(new, existing)` — prepend what is new, keep the tail
-  to 500 — which `openChannel` already does and `ContentWarm` does not.
+- **Pace the warm; the warm never truncates.** **Done** (89dd1a6): `WarmPace`
+  in `:crawl` (4 s between channels, 12 a walk, nothing under 2 h old, 10
+  minutes on a pull, a stop at a bot wall or two failures in a row) is the one
+  loop the worker's `ContentWarm.run` and the home's `warmPass` / `warmCaches`
+  / `warmNew` walk, one walk per device at a time (`ContentWarm.walking`). A
+  refresh paints from `source_cache` through `ContentWarm.tileFor` (the
+  entry's label and drain rate on the cached tile), resolves only tiles with
+  no name or picture, and screens each channel's newest 30 cached rows; a
+  walked tile is refreshed for free. `VideoCache.mergePage1` is the only way
+  page 1 is written, so the new count survives a warm (`newSinceSeen`).
+  `CrawlPacingTest`, `WarmPaceTest` and guard 72 hold it, and the guard's two
+  new canary cases fire in both gates. For 50 channels: a cold launch 100
+  back-to-back fetches → 24; a launch inside the window → 0; parked on Home
+  ~500/h → ~50/h. Deliberately left: a `MainViewModel` test, because there is
+  no Robolectric (the guard holds the routing, pure tests the pieces);
+  `warmNew` outside the walk lock, so a child's newcomer never waits; and
+  per-refresh freshness, which is now bounded instead (up to 2 h plus 5
+  minutes per 12 channels while Home is up; a channel a kid opens is always
+  fetched live). **Follow-up:** build the Videos tab straight from the UC id
+  and skip `channelInfo`, which would halve every walk's fetches; it touches
+  extractor-sensitive code (Topic channels, non-UC ids, upstream bumps), so it
+  belongs in a change of its own.
 - **The hub keeps its own index current, inside the budget it already
   spends.** `HubCrawl` runs a `RefreshRun` after the index pass: one
   `uploadsPage` per channel per 24 h, 4 s apart, and a new video clears
@@ -1436,12 +1447,11 @@ index per request and per 2 MB chunk (`ChannelIndex.loadSource` has no memo;
 
 **Proof.** `RefreshRunTest` (a new upload un-completes a source; an unchanged
 page costs one fetch; a changed `videoCount` is the only thing that refetches
-a playlist); the pacing pins; an index-cache test modelled on
-`HubStoreCacheTest`; guard 7's canary against the env read.
+a playlist); an index-cache test modelled on `HubStoreCacheTest`; guard 7's
+canary against the env read.
 
-**Cost.** ~400 lines. YouTube traffic from a 50-channel family's phone drops
-from ~100 back-to-back requests per cold launch to a paced dozen; the hub's
-daily total drops as well.
+**Cost.** ~300 lines for what is left; the hub's daily total at YouTube drops
+as well.
 
 ### 10.6 The child's clock and state, legible on every face
 
