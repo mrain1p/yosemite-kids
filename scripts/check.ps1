@@ -3009,6 +3009,79 @@ if (-not $writer.Contains("degraded")) {
     Fail-Guard "SessionGuard.mirrorEveryKid no longer refuses a config that did not parse (store.degraded). An empty read written over the mirror is no rules on the box that does the stopping."
 }
 
+# 82. A log line names the things it is about.
+#     Four log lines shipped with a blank where every value should have been:
+#     LanClient.attempt's refusal and its unreachable line (no payload, no
+#     device, no HTTP code), ChannelIndex's quarantine (no channel, no file)
+#     and PlaylistCrawlRun's parked playlist (no playlist, no channel). The
+#     refusal is drawn on the Devices page, so a parent read it blank. Each
+#     was blank in the very commit that wrote it - not a refactor, and not
+#     rename.js, which rewrites only the old product name and cannot delete
+#     a dollar sign. It is what a Kotlin string template looks like after a
+#     PowerShell double-quoted string or an unquoted heredoc expanded it to
+#     nothing on the way into the file. The compiler is satisfied, no test
+#     read the text, and a log line is read only on the day something went
+#     wrong - which is the day these said nothing.
+#
+#     So, in every string literal inside a Diag.i/w/e, println (System.err's
+#     too) or Log.* call - its continuation lines included, up to four - three
+#     shapes fail: two spaces between two non-spaces; a space against the
+#     quote that ends an argument; a space against the quote that opens one.
+#     A space before a + is concatenation and fine. Log calls only, not every
+#     literal: the faces put two spaces around a middot or after a button
+#     glyph on purpose, and those are read by someone looking at them. A gap
+#     a log line means is written some other way - one space, or a separator.
+#     The guard holds the shape; two :crawl tests hold the values of the
+#     crawl's two lines, which is the half a pattern cannot see.
+#
+#     Line-based, like check.sh: a literal holding a nested literal (a
+#     template with a quoted default) is read in pieces, which can only make
+#     the guard see less, never invent a finding. Its canary strips one value
+#     from a single-line Diag.w and one from a continuation line.
+$logCall = '(Diag[.][iwe]|println|Log[.][iwedv])[(]'
+$logFiles = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "core/src/main", "crawl/src/main", "hub/src/main/kotlin") |
+    Select-String -CaseSensitive -Pattern $logCall -List | ForEach-Object { $_.Path })
+if ($logFiles.Count -eq 0) {
+    Fail-Guard "guard 82 found no log call in any module, so it is checking nothing. The way this codebase logs has changed; teach the guard the new call before trusting the gate."
+}
+$blankDiag = @(foreach ($lf in $logFiles) {
+    $rel = $lf.Replace((Get-Location).Path + "\", "").Replace("\", "/")
+    $logLines = @(Get-Content $lf)
+    $depth = 0
+    $left = 0
+    for ($i = 0; $i -lt $logLines.Count; $i++) {
+        $line = $logLines[$i]
+        $text = $null
+        if ($left -gt 0) {
+            $text = $line
+            $depth += ([regex]::Matches($line, '[(]')).Count - ([regex]::Matches($line, '[)]')).Count
+            $left--
+            if ($depth -le 0) { $left = 0 }
+        } else {
+            $call = [regex]::Match($line, $logCall)
+            if ($call.Success) {
+                $text = $line.Substring($call.Index)
+                $depth = ([regex]::Matches($text, '[(]')).Count - ([regex]::Matches($text, '[)]')).Count
+                if ($depth -gt 0) { $left = 4 } else { $left = 0 }
+            }
+        }
+        if ($null -eq $text) { continue }
+        # Escaped quotes out first; then every other piece between quotes is a literal.
+        $pieces = ($text -replace '\\"', '') -split '"'
+        for ($k = 1; $k -lt $pieces.Count - 1; $k += 2) {
+            if (($pieces[$k] -match '[^ ]  +[^ ]') -or
+                (($pieces[$k] -match ' $') -and ($pieces[$k + 1] -match '^ *[),]')) -or
+                (($pieces[$k] -match '^ ') -and ($pieces[$k - 1] -match '[(,] *$'))) {
+                "${rel}:$($i + 1): $($line.Trim())"
+                break
+            }
+        }
+    }
+})
+if ($blankDiag.Count -gt 0) {
+    Fail-Guard "a log line has lost an interpolation: $($blankDiag -join '; ') - two spaces in a row, or a space against the quote that opens or closes a message, is the gap a value leaves when a shell expanded it to nothing on its way into the file (a PowerShell double-quoted string or an unquoted heredoc). Put the value back, and write Kotlin with an editor rather than through a shell string. A gap that is meant is written some other way: one space, or a separator."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

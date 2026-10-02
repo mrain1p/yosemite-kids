@@ -258,6 +258,7 @@ CONSOLE=hub/src/main/resources/web/index.html
 ARCH=docs/ARCHITECTURE.md
 PROBE=app/src/test/java/io/yosemitekids/app/SingleChannelProbeTest.kt
 PAIRING=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+CHANIDX=crawl/src/main/kotlin/io/yosemitekids/app/data/ChannelIndex.kt
 HOMESTATE=app/src/main/java/io/yosemitekids/app/ui/HomeState.kt
 TILES=app/src/main/java/io/yosemitekids/app/ui/Tiles.kt
 CHUNKER=crawl/src/main/kotlin/io/yosemitekids/app/data/StreamChunker.kt
@@ -542,6 +543,18 @@ canary 81 "$GUARD" \
   "a second writer of the mirror, around the one that reads fresh" \
   "SessionGuard.saveLimits is no longer private" \
   'sed -i "s/^    private fun saveLimits(/    fun saveLimits(/" "$GUARD"'
+
+canary 82 "$PAIRING" \
+  "a refused push logged with the device's name stripped out of it" \
+  "has lost an interpolation" \
+  'sed -i "s/ to [^ ]* was refused/ to  was refused/" "$PAIRING"'
+
+# The continuation half: the literal sits on the line after its println(,
+# which is the logic most likely to drift between the awk and the PowerShell.
+canary 82 "$CHANIDX" \
+  "the index quarantine line losing the file it kept, on a continuation line" \
+  "has lost an interpolation" \
+  'sed -i "s/kept it as [^ ]* and ordered/kept it as  and ordered/" "$CHANIDX"'
 
 echo
 if [ "$failed" -gt 0 ]; then

@@ -167,9 +167,11 @@ deleting a kid revokes their browsers. What does not, today:
   return; a reinstalled phone lands in *pending* with nobody to approve it,
   and the only recovery is reinstalling the TV app, which wipes the curation.
 - **Revoked reads as asleep.** `fullStatus` sees the 403 and returns null; the
-  Devices row says "Offline — open Yosemite Kids on it". The one `Diag` line
-  written to tell the two apart lost its interpolations and logs
-  `" to  was refused with HTTP "`.
+  Devices row says "Offline — open Yosemite Kids on it". The evidence is on
+  the phone, just not on the row: a push the device refuses goes into the
+  diagnostic ring as `the settings to <device> was refused with HTTP 403 — it
+  no longer trusts this phone` (`LanClient.attempt`), which the Devices page's
+  "What went wrong" card shows and the next sweep drains to a hub.
 - **No inventory.** Nothing lists what a parent holds: the hub's enrolments,
   the TV's approvals and the phone's paired list are three lists on three
   boxes, and a dead device is indistinguishable from a quiet one.
@@ -625,8 +627,7 @@ Each is designed in `ROADMAP.md` §10; this is the index.
 - The browser enforces a strict subset of screen time and nothing declares it;
   three child vocabularies for one rule. → §10.2
 - Credentials have a minting half and no unmaking half; revoked reads as
-  asleep; two blank diagnostic lines; three 32-hex identities typed as
-  `String`. → §10.3
+  asleep; three 32-hex identities typed as `String`. → §10.3
 - Three answers to a deleted kid and the fail-open one wins; one stamp for a
   channel's restriction and its cosmetics; four add paths never ask who a
   channel is for; the filter triple copy-pasted fourteen times and wrong in

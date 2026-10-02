@@ -1738,7 +1738,10 @@ object LanClient {
         runCatching {
             call().use { resp ->
                 if (!resp.isSuccessful) {
-                    Diag.w(" to  was refused with HTTP ")
+                    // 401 or 403 is a dropped approval, never a network fault,
+                    // and this line is drawn on the Devices page: say which.
+                    val trust = if (resp.code == 401 || resp.code == 403) " — it no longer trusts this phone" else ""
+                    Diag.w("$what to ${device.name} was refused with HTTP ${resp.code}$trust")
                 }
                 resp.isSuccessful
             }
@@ -1747,7 +1750,8 @@ object LanClient {
             // warning and not an error - but it is the difference between "it
             // is asleep" and "it stopped trusting this phone", and a parent
             // reading the device page deserves to be able to tell.
-            Diag.w(" to  could not be sent: ", it)
+            // Diag appends the exception's class and message itself.
+            Diag.w("$what to ${device.name} could not be sent", it)
         }.getOrDefault(false)
 
     suspend fun pushConfig(device: PairedDevice, configJson: String): Boolean =

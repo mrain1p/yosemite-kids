@@ -123,7 +123,7 @@ object PlaylistCrawlRun {
                     }
                 } ?: continue
                 if (gone) {
-                    println("playlist  on  is gone from YouTube; parking it until the daily refresh")
+                    println("playlist ${ref.name} (${ref.id}) on ${source.name} is gone from YouTube; parking it until the daily refresh")
                 }
                 playlists = playlists.toMutableList().also { list ->
                     list[i] = list[i].copy(videoIds = videos.mapNotNull { it.videoId }.distinct())

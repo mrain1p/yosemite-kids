@@ -96,7 +96,7 @@ fun main() {
         println("Admin token: $admin")
         println("No password set yet. Open this hub in a browser and set one — the token above is what claims it.")
     } else if (System.getenv("YOSEMITE_KIDS_PRINT_ADMIN_TOKEN") == "1") {
-        println("Admin token: $admin  (printed because YOSEMITE_KIDS_PRINT_ADMIN_TOKEN=1)")
+        println("Admin token: $admin (printed because YOSEMITE_KIDS_PRINT_ADMIN_TOKEN=1)")
     } else {
         println(
             "Admin token: not shown, because a password is set. " +

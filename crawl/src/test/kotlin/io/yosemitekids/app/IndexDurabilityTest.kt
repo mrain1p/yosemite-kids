@@ -8,7 +8,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.PrintStream
 
 /**
  * The index survives the two ways it was losing a family's channels: a second
@@ -71,6 +73,29 @@ class IndexDurabilityTest {
         val rebuilt = ChannelIndex(dir).loadSource("UC1")
         assertEquals("and what arrived is kept rather than thrown away", 1, rebuilt.size)
         assertEquals("v6", rebuilt.first().videoId)
+    }
+
+    @Test
+    fun `the quarantine line names the channel and where the copy was kept`() {
+        // Guard 82 can only see the shape of this line; this sees its values.
+        // It shipped once as "index for  would not parse; kept it as  ...",
+        // which on the hub's console was a lost channel nobody could name.
+        val dir = tmp.newFolder("index")
+        ChannelIndex(dir).addVideos("UC1", listOf(video("v1")), complete = true)
+        File(dir, "UC1.json").writeText("""[{"id":"v1","t":"Vid""")
+
+        val said = ByteArrayOutputStream()
+        val was = System.err
+        System.setErr(PrintStream(said, true, "UTF-8"))
+        try {
+            ChannelIndex(dir).addVideos("UC1", listOf(video("v2")), append = true)
+        } finally {
+            System.setErr(was)
+        }
+
+        val log = said.toString("UTF-8")
+        val kept = File(dir, "UC1.json.corrupt").path
+        assertTrue(log, "index for UC1 would not parse; kept it as $kept and ordered a fresh crawl" in log)
     }
 
     @Test

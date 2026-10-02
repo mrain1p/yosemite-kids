@@ -554,7 +554,7 @@ class ChannelIndex(private val dir: File) {
         f.renameTo(bad)
         dropCursor(sourceId)
         System.err.println(
-            "index for  would not parse; kept it as  and ordered a fresh crawl"
+            "index for $sourceId would not parse; kept it as ${bad.path} and ordered a fresh crawl"
         )
         return emptyList()
     }

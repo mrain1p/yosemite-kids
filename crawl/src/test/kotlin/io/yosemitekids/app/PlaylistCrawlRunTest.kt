@@ -14,7 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.PrintStream
 
 /**
  * The playlist crawl's rules: a bounded budget that carries an unfinished
@@ -156,6 +158,32 @@ class PlaylistCrawlRunTest {
             delayMs = 0, now = { 2_000L }
         )
         assertEquals(0, again.fetches)
+    }
+
+    @Test
+    fun `a parked playlist is named in the hub's log, with the channel it belongs to`() = runBlocking {
+        // Guard 82 can only see the shape of this line; this sees its values -
+        // the playlist's name and id, and the channel by name, as HubCrawl
+        // names a gone channel. It shipped once as "playlist  on  is gone".
+        val bluey = Source("UC1", "https://www.youtube.com/channel/UC1", "Bluey", null, SourceKind.CHANNEL)
+        val gone = org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException(
+            "Got error: \"The playlist does not exist.\""
+        )
+        val said = ByteArrayOutputStream()
+        val was = System.out
+        System.setOut(PrintStream(said, true, "UTF-8"))
+        try {
+            PlaylistCrawlRun.run(
+                newIndex(), listOf(bluey),
+                listPlaylists = { listOf(ref("PLDEAD", "Old songs")) },
+                playlistVideos = { throw gone },
+                delayMs = 0, now = { 1_000L }
+            )
+        } finally {
+            System.setOut(was)
+        }
+        val log = said.toString("UTF-8")
+        assertTrue(log, "playlist Old songs (PLDEAD) on Bluey is gone from YouTube" in log)
     }
 
     @Test
