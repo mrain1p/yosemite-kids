@@ -1164,54 +1164,31 @@ and what it costs.
 
 ### 10.1 A rule reaches the enforcer on every path it can arrive by
 
-**Why.** `SessionGuard` enforces from a SharedPreferences mirror written by
-`saveLimits`, whose only caller is `MainViewModel.refresh()`. Of the three
-ways a config arrives, two never reach it: `LanServers.onSyncRequested` (the
-hub's nudge) and `ConfigSyncWorker` both call `ConfigSync.reconcile` with
-`onChanged` left at its default `{}`. The document merges, `applyArrived`
-posts the child "Screen time updated — 45 minutes left" from the *new* rule,
-and the next play press is judged against the *old* one — and because the
-document is now already merged, the five-minute sweep finds nothing changed
-and never fires `onChanged` either. A cap set in the hub console reaches a
-television's disk in seconds and its enforcer at the next app restart. This
-is the path the nudge exists to make fast, and it is the shape guard 79 was
-written for, one level above where guard 79 looks. Beside it:
-`KidNotices.configChange` says "paused screen time for today" for an
-open-ended pause, pinned by two tests; `PAUSE_UNTIL_RESUMED`'s KDoc names
-that line as the one place that must know the difference.
+**Done** (2bfcf58). `SessionGuard`'s rules mirror has one writer,
+`mirrorEveryKid`: it reads `config.json` fresh under one lock, writes every
+kid, and never writes from a config that did not parse.
+`ConfigSync.applyArrived` calls it on all three arrival paths (a phone's push,
+the hub's nudge, the worker), screen or none, before the kid's pill;
+`MainViewModel.refresh` calls it for a save made on the device; `saveLimits`
+is private. The mirror is one key, `l_json`, holding the wire's own limits
+object (`ConfigJson.limitsMirror` / `limitsFromMirror`); an older build's
+`l_*` keys are read until the first write, and a mirror that does not parse
+is rebuilt from the file. Guard 79 now proves four per-field places plus the
+mirror's structure, 49(b) is retired, and guard 81 holds the writer and its
+two callers. `KidNotices` announces a pause in `SessionGuard.pausedMessage`'s
+words, so an open-ended pause no longer says "for today". The gap was
+narrower and wider than this item said: with `MainActivity` up, the nudge and
+the worker did reach the mirror through `ConfigEvents`; with no activity
+alive, all three paths missed it, the direct push included.
 
-**Design.**
-
-- Enforcement convergence moves into the arrival path, where the three paths
-  meet: `ConfigSync.applyArrived(context, before, after)` already holds a
-  `SessionGuard`; it writes the mirror for the active kid
-  (`guard.saveLimits(guard.rulesFor(after, activeId))`) **and** for every
-  other kid with a registered suffix (`ProfileNamespace`), so a child never
-  picked on this device has rules the moment they are picked. `onChanged`
-  stays what its name says — a redraw — and enforcement no longer depends on
-  which caller remembered to pass it.
-- The mirror stops being a hand-copied field list. `saveLimits` serialises
-  the resolved `Limits` through `ConfigJson.limitsToJson` into one key
-  (`l_json`) and `limits()` parses it back, the way `l_windows` already
-  carries the window list. Guard 79's five places become three
-  (`limitsToJson`, `limitsFromJson`, `limitsCanon` + `sameRules`); the
-  per-kid prefs file stays, because the suffix is the enforcer's isolation.
-- `KidWords.pausedOpen` becomes the one sentence for an open-ended pause and
-  `KidNotices.configChange` branches on `pausedIndefinitely` like
-  `SessionGuard.pausedMessage` and `HubPolicy.clock` already do.
-  `KidNoticesTest` gains the open-ended case and loses the "for today" pin
-  on it.
-
-**Proof.** `SessionGuard` needs a `Context`, so the pin is a guard plus an
-emulator check. Guard 81: `applyArrived` names `saveLimits(`, and no caller
-of `ConfigSync.reconcile(` in `:app` other than `ConfigSync.kt` is needed for
-the mirror (the guard fails if `saveLimits(` leaves `applyArrived`). On the
-emulator with a throwaway hub: set a cap on the console, let the nudge land,
-and read the `limits[...] <-` line against the next `checkStart[...] ->` —
-the two log lines were put there for this question.
-
-**Cost.** ~150 lines in `:app`, one guard, one test change. No wire change,
-nothing touches YouTube.
+Deliberately left: the emulator-with-hub proof, because there is no
+Robolectric and a hub plus enrolment is too heavy for an unattended run
+(guard 81 holds the wiring, pure tests hold the logic); and
+`KidWords.pausedOpen`, because the sentence and the branch already each live
+in one place (`KidWords`, `pausedMessage`), so a third name would be a second
+spelling. The writer replaces the design's per-arrival
+`saveLimits(rulesFor(after, …))` on purpose: a document handed in can be
+older than the file by the time it is written.
 
 ### 10.2 One screen-time engine, both faces
 
@@ -1678,7 +1655,6 @@ fires: confirm the work is done, then delete the item and its row.
 | §9B home-load honesty | `function loadHome()` | code |
 | §9A extractor canary reaches the owner | `.github/workflows/extractor-smoke.yml` | path |
 | §9F TV service on a real TV | `class LanService` | code |
-| §10.1 mirror written on arrival | `onChanged: () -> Unit = {}` | code |
 | §10.2 one screen-time engine | `private fun liveWindows(` | code |
 | §10.3 the unmaking half | `suspend fun clearHub(` | code |
 | §10.4 one owner for a deleted kid | `const val PROFILE_NONE` | code |
