@@ -1,0 +1,629 @@
+# How Yosemite Kids works, end to end
+
+The other documents each own one slice: `ARCHITECTURE.md` says which file,
+`LAN-API.md` says which route, `HUB.md` says how the container is deployed,
+`SETUP.md` says what a parent presses. This one follows the *things* across
+every box in the house — a parent's tap, a child's play press, a minute of
+watching, a credential, a Docker image — and names the mechanism that carries
+each one and the file that owns it. It repeats as little as it can; where a
+section says "see X", X is the truth and this page is the connective tissue.
+
+Read this before changing anything that touches two faces, any clock, any
+credential, or anything a child is shown. The last section lists the seams
+this map found; the designs for closing them are `ROADMAP.md` §10.
+
+Depth, by topic: the merge rules are `.claude/skills/yosemite-kids-sync` (read
+it before touching config code); the wire is `LAN-API.md`; the deployment is
+`HUB.md`; which guard holds which rule is `GUARDS.md`.
+
+---
+
+## 1. The shape
+
+Three faces, four modules, two enforcers, three sync planes, one document.
+
+- **Faces.** The phone (a parent's admin surface *and* a kid player), the
+  television (kid only; its whole settings screen is a pairing QR), and the
+  browser the hub serves — a kid page at `/kid` and a parent console at `/`.
+  Phone and TV are one APK; `FormFactor` decides.
+- **Modules.** `:core` holds the model, the merge, the stamper, the manifests
+  (`KidSurface`, `SettingsSurface`) and the design tokens — no Android, no
+  disk, no clock. `:crawl` holds the extractor, the search index, the fetch
+  pacing and the one visibility predicate. `:app` is the Android app. `:hub`
+  is the container. Anything two faces both draw or both decide lives in
+  `:core` or `:crawl` first.
+- **Enforcers.** On a device `SessionGuard` stops a child; in a browser
+  `HubPolicy` decides and `HubStream.pump` stops. They are not peers (§7).
+- **Document.** `config.json`, one per peer, identical shape everywhere,
+  merged per unit. Nothing is authoritative; convergence is the merge (§3).
+
+Who initiates toward whom — the arrows are the trust model:
+
+```
+   parent phone ───── push on save · pull · grant · sweep every 5/15 min ─────▶ TV / kid tablet
+      │   ▲                                                                        │
+      │   │ nudge: POST /sync-now {}  (no data, no credential, "come and look")    │ sweep: /status,
+ enrol│   │                                                                        │ GET|POST /config,
+  +   ▼   │                                                                        ▼ /usage, /index
+    hub on the NAS ◀──────────── the TV sweeps the hub too, once the phone introduced it
+      │
+      ├── /kid   the child's page   (claim cookie, Path=/kid/)
+      └── /      the parent console (X-Session header, never a cookie)
+```
+
+Four rules follow from the arrows, and every reasoning error about the system
+comes from forgetting one of them:
+
+1. **A parent's phone initiates everything toward a kid device.** The phone
+   holds the TV in `paired`; the TV holds only the phone's token in
+   `approved`. A TV never pushes to a phone, so a compromised TV cannot drive
+   the fleet — and a TV with no hub does nothing on its own timer until a
+   phone sweeps it.
+2. **A device that has joined a hub initiates toward it.** The hub is "a peer
+   that never sleeps", enrolled as an ordinary `PairedDevice(isHub = true)`,
+   so every sync path that worked with a TV works with it unchanged.
+3. **The hub initiates nothing but a content-free nudge.** It holds no
+   credential on any device and must never acquire one — it is the box that
+   will face the internet one day. Guard 7 holds its outbound traffic to
+   YouTube's hosts plus `POST /sync-now`.
+4. **The hub is powerless as a peer and absolute as a face.** It cannot push
+   or command a device; for a child in a browser it *is* the device, the
+   player, the enforcer and the store. "The hub can't command anything" and
+   "a browser child is governed entirely by hub-local code" are both true, and
+   applying one where the other holds is how the browser came to enforce a
+   strict subset of the rules without anyone noticing (§7).
+
+Phones never pair with each other. Two parents' edits meet on a kid device
+that is switched on, or on the hub — which is why tombstones are permanent and
+why a family without a hub converges only while a television is awake.
+
+---
+
+## 2. Who trusts whom — the credential map
+
+Two things are **identities, not credentials**: a device's own pairing token
+(`PairingStore.deviceToken()`, 32 hex, minted once per install) and the hub's
+self token (`.hub` + 28 hex). No route accepts either. They exist so a peer can
+be *named* — `deviceProfiles` and `devicePaused` are keyed by the first,
+`masterDeviceToken` by either, and so are ledger cells and change-log lines.
+
+Everything else is a credential, and each is minted by the side granting access:
+
+| Credential | Minted where | Presented as | Stored | Lifetime, and how it is unmade |
+| --- | --- | --- | --- | --- |
+| A TV's **approved phone** | the TV, at `/pair-request` (first-admin bootstrap) or `/pair-approve` (an existing admin). It is the phone's own pairing token written into the TV's `approved` map | `X-Token` on every call to that TV | `pairing.xml` on the TV | never expires. `/admin-revoke` by another admin; `/admin-leave` by the phone itself (409 if it is the last admin) |
+| **Hub enrolment token** | the hub, at `POST /approve` (an 8-char code + the admin secret). The *approver* records `kind` = PARENT or DEVICE; unknown reads as DEVICE | `X-Token`, with `X-Device-Id` and `X-Device-Port` as claims | `devices.json` on the hub; the device's `paired` entry | never expires. Only the console's Devices → Revoke. The phone's "Disconnect the hub" POSTs `/admin-leave`, which the hub answers 404 — see §2.3 |
+| **Hub admin password** | the parent, first run of the console. PBKDF2-HMAC-SHA256, 210 000 iterations | `POST /login` body | `devices.json` `password` record | changed with the current one; 10 wrong guesses lock the password path 15 min, doubling to 6 h |
+| **Hub recovery token** | the hub (24 hex) at first password set or `POST /recovery`; or pinned by `YOSEMITE_KIDS_ADMIN_TOKEN` | `/login`; `X-Admin-Token` on `/approve` only while no password exists | `devices.json` `admin`; printed to the container log until a password exists | signs in and changes the password; cannot enrol a device once a password exists, so a leaked log line can take the hub over visibly but not quietly add a device |
+| **Console session** | the hub at `/login` (48 hex) | `X-Session` header — never a cookie (guard 59) | memory only | 12 h; a container restart signs everyone out |
+| **Enrolment code** | the hub at `POST /enrol` (8 chars, one no-look-alike alphabet) | `/approve` body | `devices.json` pending | 10 min; a wrong guess burns a try on *every* live code (5 total); 20 pending, refused at the cap rather than evicting |
+| **Browser claim code** | the console, `POST /api/browsers {claim}` (6 chars) → QR for `/kid?c=…` | `POST /kid/claim` | `browsers.json` pending | 10 min, 5 tries across all, 5 pending |
+| **Browser claim cookie** | the hub's `admit()` (32 hex) | `yk_kid` cookie, `HttpOnly`, `Path=/kid/` | `browsers.json`; the browser | 180 days sliding from last use (it was from the claim for one release, and cut off a daily tablet mid-afternoon); console Revoke; deleting the kid revokes every browser claimed for them |
+| **Kid web password** | the parent, on the kid's page (phone or console), min 4, same KDF record | `/kid/claim {kid, password}`; *also* the on-device picker's "Use the password instead" | `Profile.webPassword` in `config.json` — it travels | per-kid escalating lock on the hub; no throttle at all in the device picker |
+| **Kid direction PIN** | the parent, kid's page | the picker's four arrows | `Profile.pin`, plaintext in `config.json` on purpose | none |
+| **Parent PIN** | the parent, first Settings open; biometrics first where available | the settings gate on a phone or tablet. **A TV has no gate** (QR-only screen) | `settings.xml`, PBKDF2 | no reset path |
+| **AI API key** | the parent, phone or console | overlaid onto `GET /config` for a PARENT enrolment; onto a phone's push to its own TVs | `SecretStore` (Keystore) on a phone; `secrets.json` (chmod 600) on the hub; stripped from every stored `config.json` by one commit path per face | rotate anywhere. The `ai` unit's stamp must move — the hub does `edit(refresh = setOf(AI))` because the value is outside the document |
+
+Two short codes bridge the humans and the tokens; both are single-use, ten
+minutes, and spend a try on every outstanding code when guessed wrong.
+
+### 2.1 Four enrolment paths, one idea
+
+The thing joining can never say what it is; approval is always a second act by
+something that already holds a credential. Each path implements that separately.
+
+1. **Phone ↔ TV.** The TV's settings screen shows `yosemitekids://pair?name&host&port`
+   — no secret — and pumps `PairingWindow` while it is on screen (lapses 15 s
+   after). The phone's camera opens the deep link; the parent taps Pair;
+   `POST /pair-request {token, name}`. The TV answers one of four ways under a
+   lock: already approved; *pending* (an admin exists — approve from the TV's
+   device page on the admin's phone); *approved* (nobody approved yet **and**
+   the window is open: the first well-formed requester becomes admin and the
+   TV sets its own role to KID); or *closed*. The phone polls `/pair-status`
+   for five minutes; on approval it adopts the TV's config if its own is blank.
+2. **Phone ↔ hub.** `GET /health` then `/setup` decide whether the field says
+   "Hub password" or "Admin token". `POST /enrol {name}` mints a code;
+   the phone immediately `POST /approve {code, kind: "parent"}` with the
+   secret in `X-Admin-Token`. Stored as `PairedDevice(isHub = true,
+   secretless = …)`; role PARENT. From here the ordinary sweep treats the hub
+   as a peer — no hub-specific sync code anywhere.
+3. **TV ↔ hub, brokered by the phone.** A TV has nowhere to type an address.
+   For each TV whose `/status` does not already say `hub: true`, the phone
+   runs enrol + approve with `kind = "device"` (`HubEnrolment.tokenFor`) and
+   `POST /join-hub {host, port, token}` to the TV, which stores the hub as a
+   peer. A DEVICE-kind enrolment is never served the API key.
+4. **Browser ↔ hub.** A parent mints a code on the console; the QR's URL is
+   built from the parent's own `Host` header because the box does not
+   reliably know its own address. `POST /kid/claim {code}` — or `{kid,
+   password}` — trades it for the cookie. The child a cookie plays as is bound
+   at mint time and is never a request parameter (guard 60).
+
+### 2.2 What the hub may never do
+
+`POST /sync-now` on a device is unauthenticated on purpose. The nudge carries
+no data and grants nothing: the device runs the reconcile it would have run on
+its own timer, authenticating as it always does. The shape, not secrecy, is
+the defence — `nudgeVerdict` refuses anything carrying an `Origin` header or a
+non-JSON content type (a browser cannot send JSON cross-site without a
+preflight) and rate-limits one per caller per 10 s. The same JSON-and-no-Origin
+check is the whole drive-by defence on `/pair-request` and on the hub's
+`/enrol`, `/approve`, `/login`, `/password` and `/recovery`.
+
+### 2.3 Unmaking — the half that is not built
+
+Minting is exercised every time anyone develops; unmaking is what a family
+needs when a phone is lost or a child grows out of a device. What works:
+console Revoke for a device or a browser; `/admin-revoke` between admins;
+deleting a kid revokes their browsers. What does not, today:
+
+- **"Disconnect the hub" revokes nothing.** It POSTs `/admin-leave`, which is
+  in `HubServer.DEVICE_ONLY`; the hub answers 404 and the phone swallows it.
+  The orphaned PARENT row keeps receiving the API key on `GET /config`.
+- **Removing a hub leaves every TV pointed at it.** `POST /leave-hub` exists on
+  every device and `LanClient.clearHub` wraps it; nothing calls `clearHub`.
+- **A sole admin cannot hand a TV back.** `/admin-leave` answers `409 last
+  admin`, the phone forgets the TV anyway, and the TV's `approved` map is no
+  longer empty — so the bootstrap can never fire again. The same install can
+  return; a reinstalled phone lands in *pending* with nobody to approve it,
+  and the only recovery is reinstalling the TV app, which wipes the curation.
+- **Revoked reads as asleep.** `fullStatus` sees the 403 and returns null; the
+  Devices row says "Offline — open Yosemite Kids on it". The one `Diag` line
+  written to tell the two apart lost its interpolations and logs
+  `" to  was refused with HTTP "`.
+- **No inventory.** Nothing lists what a parent holds: the hub's enrolments,
+  the TV's approvals and the phone's paired list are three lists on three
+  boxes, and a dead device is indistinguishable from a quiet one.
+
+Also worth knowing: `pairing.xml` and `settings.xml` ride Google cloud backup
+and device-to-device transfer (`backup_rules.xml`). The AI key is excluded
+three times over; the pairing tokens are not. A restored phone keeps its device
+token and every peer's bearer token; a transfer to a new phone produces two
+phones with one identity, which the hub shows as `idConflict` and a hubless
+family never sees.
+
+---
+
+## 3. One document, three sync planes
+
+"Many push and pulls" is three disciplines, and only one of them has a design.
+
+| Plane | What travels | Discipline | Carried by | Designed? |
+| --- | --- | --- | --- | --- |
+| **1. Curation** — `config.json` | channels, kids, rules, blocks and allows, pins, home rows, grants, device assignment and pause, AI settings, the loose scalars | sectioned merge per *unit*: `sync.at` stamps, `sync.gone` tombstones, namespace floors, a 30-line change log; two fingerprints (`fingerprint` over content, `syncHash` over bookkeeping) that must both match; polarity per namespace (§8) | push on save; `GET|POST /config`; the hub's nudge; the 15-minute worker | yes — the sync skill, `ConfigMergeTest`, `MergeConvergenceTest`, a dozen guards |
+| **2. Kid state** — progress, Favorites, Watch later, hearted channels, searches | per kid, keyed by profile id (`profilesState`), legacy top-level keys still carrying the first kid | symmetric last-write-wins per video; a saved list is events with tombstone files, latest event wins; no document stamps; the browser's copies on the hub (`kid-lists/`, `kid-history.json`, `kid-searches.json`) **never meet** a device's copies | `WatchSync` over `/watchstate` (a DEVICE_ONLY route the hub answers 404) | partly — `KidSurface` records the browser gap and names the fix (move `/watchstate` off `DEVICE_ONLY`) |
+| **3. Counters** — the watch ledger, verdicts, the search index | `(kid, day, device) → minutes`; per-video verdicts by rules version; per-source index files | ledger: grow-only cells joined by `max`, 7-day trim, own day only (guard 44); verdicts: traded by rules version, deep over shallow one way; index: a master's push *replaces*, a pull *unions* | `GET|POST /usage`, `/verdicts`, `GET /index` + `/index-status` | yes for the ledger; by convention for the rest |
+
+Why a counter is not in the document: a counter has no *winner*, it has a
+*join*. Two devices that each played twenty minutes did not disagree, and
+last-writer-wins would throw twenty minutes away. And a stamp that moved once a
+minute would put every pair of peers into a merge once a minute and wipe the
+family's 30-line change history in half an hour (skill §2.12). The document is
+for what a parent *decides*; the ledger is for what a device *observes*.
+
+The clock to distrust: `toJson` stamps `updatedAt` at serialization, so on the
+wire it is the moment of handover, never the moment of an edit. The edit clock
+is `sync.at[unit]`, minted once per save by `ConfigStamp`, the only thing in
+the plane allowed to read a clock. `ConfigMerge.merge` takes no clock and the
+check scripts fail the build if it names one.
+
+---
+
+## 4. A change travels
+
+### 4a. A parent edits on the phone
+
+There is no Save button. A change in the form → 1.5 s debounce →
+`SettingsForm.saveForm` → `ConfigStore.save(current, base = baseline)`:
+
+1. Under `FILE_LOCK`, re-read the document as it is *now* (`previous`) — a
+   co-parent's `POST /config` can have landed under the open form.
+2. `ConfigStamp.stamped(previous, base, next, now, today, who, by)`: a
+   three-way diff. Touch what this parent changed, re-add what they added
+   (never clearing a tombstone), remove what they removed (polarity rule,
+   §8), carry what arrived underneath untouched, tombstone grants whose day
+   has passed and cards/rows whose kid or source went, append one change-log
+   line coalesced per device over five minutes.
+3. `commit()` strips `ai.apiKey` and writes temp-then-rename. The returned
+   bytes are the wire copy and carry the key; the disk copy never does.
+4. The screen adopts the **stamped** document as both its state and its
+   baseline, in one snapshot (guard 15). Adopting only one half is what once
+   tombstoned a co-parent's channel on the very next tap.
+5. `pushAll` POSTs those exact bytes to every paired device, retrying misses
+   twice at 20 s. Each device **merges, never replaces** (`POST /config` →
+   `ConfigStore.mergeIncoming` from the raw bytes) and answers
+   `{changed, peerBehind, hash, syncHash}`.
+6. On a device that changed: `ConfigEvents.onConfigChanged` →
+   `MainViewModel.refresh()` → `SessionGuard.saveLimits` writes the
+   enforcer's mirror (§7). A sleeping device gets it from the sweep later.
+
+### 4b. A parent edits in the hub console
+
+`POST /api/*` → `mutate` refuses outright while the stored document is
+unreadable (503 `config-unreadable`; a save over an unparseable file is what
+every device would merge next) → `HubStore.edit` under the hub's one lock,
+stamping with `previous == base` (the hub holds no form open across a push)
+→ `commit` strips the key, rotates the displaced copy into `versions/` when
+the *fingerprint* moved (ten-minute coalesce, five slots; bytes always differ)
+→ `outcome` compares fingerprint and syncHash → on a real change
+`HubNudge.changed()` coalesces a burst into one round and POSTs `{}` to
+`/sync-now` on every enrolled device whose `host:port` it learned from that
+device's own authenticated calls → each device runs its ordinary reconcile and
+pulls.
+
+**The gap on this path:** `LanServers.onSyncRequested` calls
+`ConfigSync.reconcile` with `onChanged` left at its default `{}`, and so does
+`ConfigSyncWorker`. The document converges; `SessionGuard`'s mirror is not
+rewritten; and because the document is now already merged, the next in-app
+sweep sees nothing changed either. A daily cap set in the console lands on the
+TV's disk and the TV goes on enforcing the old rule until a phone pushes
+directly or the app restarts. This is the path the nudge exists to make fast.
+→ `ROADMAP.md` §10.1.
+
+### 4c. The sweep — `ConfigSync.reconcile`
+
+Returns at once if nothing is paired (a TV with no hub sweeps nobody) or a
+sweep is already in flight (a nudge arriving mid-sweep is dropped; it was only
+latency). Then, for a parent, adopt any kid's pending restyle from each peer
+*first*, so the hash compared next already carries it. Per peer:
+
+- `GET /status`. On silence, `rediscover` scans the local /24 for a device
+  answering with the stored identity — never for a hub, whose address a human
+  typed — on a doubling backoff from five minutes.
+- Compute **inside the loop** (the second TV must be judged against the hash
+  the first one moved): `fingerprint(load(), includeSecrets = !secretless)`
+  and `syncHash()`.
+- `SyncDecision.syncAction`: both hashes match → nothing. Any difference
+  between two sectioned peers → `GET /config`, merge under the lock, commit,
+  `applyArrived` (config-carried grants applied idempotently by id, the peer
+  usage mirror, the kid's "your rules moved" pill), then push back when
+  `changed || peerBehind`. A peer with no `syncV` (legacy) → push whole if its
+  `updatedAt` is older, else leave it for the parent.
+
+After the loop: the master election against the peers that *answered this
+sweep* (a stamp is minted on the holder's clock and aged on the reader's, so a
+hub a day out would otherwise be claimed every quarter hour); the index pull
+from any hub (`X-Index-Pull: 1` is what arms the hub); the watch-ledger trade,
+last, because it must never delay the config.
+
+### 4d. Push is delivery; every timer is a backstop — except where it isn't
+
+The `ConfigSync` and `UsageSync` KDocs state the discipline in those words, and
+it holds for the document. Three places where the backstop *is* the delivery
+path, and is incomplete there:
+
+- the enforcer mirror on the nudge and worker paths (§4b);
+- grant expiry — only a phone's `ConfigStore.save` passes a non-null `today`
+  to the stamper; the hub passes none on purpose (a container's UTC day would
+  take a kid's minutes away at teatime), so a hub-mastered family never
+  tombstones a lapsed grant;
+- restyle adoption — parents only, on a phone.
+
+---
+
+## 5. What is automatic — every trigger, and what it refreshes
+
+| Trigger | Where | When | Refreshes |
+| --- | --- | --- | --- |
+| `ConfigSyncWorker` | every device | 15 min — WorkManager's floor, not a chosen number; Doze stretches it | config reconcile; master election (parents, never while degraded); index pull from a hub; ledger trade. **Not the enforcer mirror** |
+| in-app sweep | any device with the UI up — not role-gated | 5 min while `uiActive`, on any screen | the same reconcile with `onChanged = refresh()`; re-anchors the time pill |
+| launch / return to Home | device | `refreshIfIdle` (Home only), first composition | config reload → mirror; foreground warm; screening kick; one update check per process |
+| `POST /sync-now` | a device, nudged by the hub | after any console edit that moved the fingerprint; 10 s per caller | reconcile **without** `onChanged` |
+| `POST /config` | a device, pushed by a phone | on a phone's save, +2 retries at 20 s | merge → `onConfigChanged` → refresh → mirror |
+| `POST /grant` | a device, from a phone | the tap | immediate lift; the config copy arrives later and dedups by id (guard 21) |
+| `IndexCrawlWorker` | device, master only | 15 min; stands aside while something plays | 60 pages, 4 s apart (`CrawlPacingTest`, guard 72) |
+| `HubCrawl` | hub, master only | 60 s after boot, then 15 min after each run **ends**; stands aside while any browser beat is under 2 min old; pause file; backoff to 6 h | index pages, then the playlist pass (12 fetches) |
+| `HubMaster` | hub | 15 min | claim or heartbeat the master slot — only while *armed* (a device pulled within 24 h) and after `youtube.com/robots.txt` answers from the box |
+| `ContentWarmWorker` | device | 6 h, unmetered, battery not low | page 1 of the 12 stalest channels; no screening, no harvest |
+| foreground warm | device | ~3 s after every refresh | page 1 of **every** channel, back to back, unpaced; screening; page-1 harvest into the index. The product's largest burst at YouTube, and the one outside guard 72 |
+| player tick | device | 5 s while playing | progress; `NowPlaying`; `SessionGuard.tick` at the channel's drain rate; countdown; 5/1-minute warnings |
+| browser beat | hub | 20 s while playing — `BEAT_MS` in `kid.html` (`HubKidServer.BEAT_SECONDS` is read by nothing) | ledger credit for the gap the hub observed (≤ 2 min); the countdown. The *stop* comes from the next 2 MB chunk's gate, not the beat |
+| console poll | browser | 20 s while visible and nothing is being typed | `/api/state` |
+| midnight | device | on the next read | today's counters roll over in the **device's** zone; the ledger files under `homeZone` |
+| title screening | device | feed load, warm, channel open, search window; 30 per batch, 2 in flight | verdicts for every kid in one call. **The hub never calls the provider** (guard 7) |
+| deep check | device | first play press per video per rules version | transcript verdict; fail-open unless `reviewIncompleteChecks` |
+| update check | device | once per process, plus the button | `version.json` |
+| extractor canary | CI | 05:17 and 17:17 UTC | opens or closes the breakage issue |
+| hub image | CI | push to `main` touching hub/core/crawl/gradle | `:latest` and `:<sha>` to GHCR — **not gated on `build.yml`** |
+
+The enforcer mirror is refreshed by exactly three events: a direct push, the
+five-minute in-app sweep, and a kid being picked. Nothing else.
+
+---
+
+## 6. What a child sees
+
+### 6a. The configured half — how a channel gets in, and who gets it
+
+Five doors into the whitelist: paste or search on the phone; Suggested
+channels (the community directory); Discover with AI; Import from a file or
+link; and the console's one-URL-per-line textarea. Only the first goes through
+`rememberSourceAdder`, which with two or more kids asks "who is this for?".
+The other four append directly with `profileIds = emptySet()` — and an empty
+set means **everyone, including kids added later**. The bulk flows are the ones
+that add fifty channels at once.
+
+Per kid, a parent holds: `WhitelistEntry.profileIds`; per-video blocks and
+allows, family-wide or per kid (`for|`, `afor|` units; a block fails PRESENT);
+`Limits.minVideoMinutes`; AI verdicts (per kid inside one entry); the pinned
+hero (`home.pin|kid|source`) and home rows (`home.row`). Family-wide only:
+`channelOrder`, `channelLayout`, `pageSize`, `showVideoAge`, `suggestSimilar`.
+
+**The five filters are one function; the corpus is a parameter.** In order:
+`visibleTo(kid)` → `isBlockedFor` → `minVideoMinutes` → `Screening.isVisible`
+(fail-closed: no verdict means hidden) → `visibleSources` (phone only: a
+channel whose every *cached* video failed is dropped). Phone and TV apply them
+to `VideoCache` — page 1 per channel, up to 500 rows once browsed. The browser
+applies the same predicates to `ChannelIndex` through `HubPolicy.catalogueFor`
+— the whole crawled back catalogue. Same rules, different data, different
+shelves; `KidSurface` records the honest differences and the gate prints them.
+
+**A deleted kid is resolved three ways.** The merge rewrites an orphaned
+`profileIds` to the `PROFILE_NONE` sentinel — hidden from everyone, pinned by
+`ConfigMergeTest`. The console keeps the stale id — hidden by accident. The
+phone's autosave intersects the list down to **empty — visible to everyone**,
+1.5 s after any later edit, and that answer wins. → `ROADMAP.md` §10.4.
+
+### 6b. The automatic half — what reaches a child without a parent choosing it
+
+Nothing here asks YouTube for anything the whitelist does not name. There is
+no search API, no related-videos call, no recommendation feed anywhere on a
+child's path; one extractor, one shared client, one desktop user agent,
+`en-US`/`US` on all three boxes.
+
+Two fetch machines, easy to confuse:
+
+- **The search index** (`ChannelIndex`) is built by exactly one box — the
+  elected master — walking every source's back catalogue one page at a time,
+  4 s apart, 60 pages per 15-minute run, until the source is `complete`.
+  Playlists are indexed on the hub only (`PlaylistCrawlRun`), twenty per
+  channel, refreshed daily. Other boxes receive the index over the LAN: a
+  master phone pushes to older builds; every device pulls from a hub.
+  YouTube's rate limit is paid once.
+- **The video caches** (`VideoCache`, one TSV per source) are per device by
+  design: every device fetches page 1 of every channel for itself. The phone
+  and TV draw every kid-facing shelf from these.
+
+Master election: `sync.at["master"]` doubles as liveness (6-hour heartbeat,
+24-hour vacancy). A phone takes only a vacant slot; a hub takes a vacant slot
+*or a phone's*, because it is always on — but only while armed and after
+probing YouTube. A single-device family never elects at all (the election
+lives inside the sweep that returns early with nothing paired), so its deep
+crawl never runs and search covers only browsed depth.
+
+What keeps the index current is **browsing on a device**: `harvestPage1` on a
+feed refresh and `harvestHistory` as a kid scrolls, both in `:app`, both
+clearing `complete` when they meet an unknown video. The hub never does either.
+On a hub-mastered family a channel that finished crawling never gains another
+upload in the index — the browser's home, search and Surprise freeze at the
+crawl's high-water mark while the phone's page-1 cache stays fresh. And
+verdicts are minted only on devices, over what a device cached: with screening
+on, the browser shows only what some phone has already screened, and that gap
+grows with the index. → `ROADMAP.md` §10.5.
+
+Shelves, shared from `:core`/`:crawl` and fed differently per face:
+`KidHome` (Keep watching, suggestions by title-keyword overlap with history —
+no model, no network, 12 rows), `KidOrder` (channel order; favourites float on
+the browser only, because the phone never passes them), `SearchRank`/`SearchOrder`,
+`HomeSections` (the pinned hero joins against the already-filtered list and
+fails closed; the row list reconciles against this build's shelves). "New"
+has four meanings — the NEW badge and count (first cached url vs last seen),
+the New chip (a date sort on mixed lists, arrival order on one channel),
+"Just added" (when this device first saw the channel), the Newest search chip
+(undated rows last) — and none of them is the hub's, which has no per-device
+memory. Surprise is a seeded shuffle that agrees between phone and TV and not
+with the browser, whose pool is the whole index.
+
+A fourth content class: downloads and sideloaded files (`LocalLibrary`,
+`yosemitekids://local/<id>`) reach one device only, by design, and never the
+browser — a cached video keeps playing after a block.
+
+### 6c. The faces, side by side
+
+| | Phone / TV | Browser (hub) |
+| --- | --- | --- |
+| Corpus | `VideoCache`, page 1 per channel | `ChannelIndex`, the crawled catalogue |
+| Home channel rail | parent's `channelOrder` or the kid's chip | config order (the Channels tab honours the order; the home rail does not) |
+| Favourites float to the front | no (default argument never passed) | yes |
+| NEW badge, new count | yes | no, and says why |
+| Playlists | listed live per visit, 24 h cache | from the daily hub pass; empty with no hub |
+| "More like what you watch" switch | honoured | ignored (`honouredBy` undeclared, so guard 69 never looked) |
+| Suggestions pool | page-1 caches | whole index (the only place a back catalogue is reachable) |
+| History cap | 60 on the tab, 120 on See all | 60 unfolded in place |
+| Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
+| Countdown words | `remainingShort` ("15m", "1h 0m") | `KidWords.timeLeft` ("30 minutes left") |
+| Favorites / Watch later | synced between devices (`WatchSync`) | hub-local; never meet the devices' |
+| Downloads, PiP, listen-only windows | yes | no, by design |
+| Search | on submit | as you type |
+| Hearts, channel hold menu, Surprise, home rows, pins, page size, show-age | yes | yes |
+
+---
+
+## 7. Screen time — from a rule to a stopped video
+
+**Config.json is not what stops a child on a device.** `SessionGuard` rebuilds
+`Limits` from a per-kid SharedPreferences mirror (`limits{sfx}`, the `l_*`
+keys) written by `saveLimits`, whose only caller is `MainViewModel.refresh()`.
+A rule can be saved, fingerprinted, stamped, merged, pushed and sitting on the
+TV's disk and still not be enforced. Guard 79 holds every `Limits` scalar to
+the five places it must reach because the daily cap shipped with the document
+side perfect and the phone still allowing sittings × length. Nothing yet holds
+`saveLimits` to being *reached* on every arrival path (§4b).
+
+Two enforcers, not peers:
+
+- **Device: `SessionGuard`.** `checkStart` is a play *attempt* with side
+  effects (spends a break pass, lifts a lapsed lock, logs); `tick` re-checks
+  every 5 s at the channel's drain rate; `blockReason` is the read-only twin a
+  banner is drawn from. A screen that only looks must call `blockReason` —
+  drawing a home screen with `checkStart` would spend the parent's break pass.
+- **Browser: `HubPolicy.mayPlay`** returns a verdict and nothing else; the
+  stopping is `HubStream.pump`'s per-chunk gate, which re-asks before every
+  2 MB. The beat reply carries `allowed`/`reason` and the page reads neither,
+  so a child keeps watching what is buffered until the next chunk is refused
+  and the `<video>` errors.
+
+Shared arithmetic lives in `:core`: `Budget.dayMs` = min(sittings × length,
+daily cap) + bonus (guard 50); `Whitelist.limitsFor(kid, device)` resolves the
+family, kid and per-device pauses to the latest (on `:app` always through
+`limitsHere`, guard 80); `TimeWindows.activeAt`; `Grants`; `FamilyDay`;
+`KidWords`, the one vocabulary (guard 51).
+
+| Rule | Phone / TV | Browser |
+| --- | --- | --- |
+| Daily budget (cap, or sittings × length) | yes | yes, as one day total |
+| Sitting cap → forced break; break between sittings; "skip the next break" | yes | **no sitting, no break, no pass** — 30 min × 3 with a break is 90 minutes straight in a browser |
+| Blocked windows | yes; honours `passUntilMillis` ("skip tonight's bedtime") and `allowListening` (sound-only) | the raw window list: **no skip, no listening** |
+| A grant waives a window | yes (`windowPassUntil`) | **no** — the window is checked before the bonus is computed |
+| Pause: everyone / this kid / this device | yes / yes / yes | yes / yes / not applicable — a browser has no pairing token (declared, with reason) |
+| Minimum video length | a listing filter only; a saved list, queue or download can still play a short one | a **play refusal** — the browser is stricter here |
+| Which day it is | the device's own zone | `homeZone`, required for any window or budget; stamped only by a **phone** settings save, never settable, never from the console — so a console-only family that sets a bedtime turns every browser into "Something is not set up" with no switch to fix it |
+| Stop latency | 5 s | the next 2 MB chunk |
+| Sentences | `KidWords`, plus `SessionGuard.windowMessage`'s own two sentences and `KidNotices` | `KidWords` only — "It's bedtime, you can watch again at 7:00 🌙" on the TV is "It is not watching time right now." on the tablet |
+
+The minute of watching has four homes: `limits{sfx}.dailyWatchedMs`
+(milliseconds, the live figure), this device's own cell in `files/usage.json`
+(whole minutes), the hub's cell for that device in `/data/usage.json`, and
+`limits{sfx}.peerMs` (the sum of everyone else's cells). Beside them a 60-day
+per-day history string, the 7-day ledger and a 14-day digest. A device out of
+touch counts only its own minutes and gives the child *more* time, never less
+— the chosen direction of error throughout, because a wrongly taken minute is
+the failure a parent cannot debug.
+
+Grants travel two ways on purpose: `POST /grant` to whatever is awake (fast)
+and as a `Grant` with an id inside the merged config (durable, for the TV that
+was asleep); `Grants.unseen` dedups by id. Expiry is a phone's next save
+tombstoning past days; the hub never does.
+
+---
+
+## 8. The safety spine — which way each mechanism fails
+
+Decided per mechanism by different authors, each argued well in its own file;
+this is the table nobody had.
+
+| Mechanism | Fails | Why | Where |
+| --- | --- | --- | --- |
+| A removed channel, kid, card, row, grant or device assignment | **absent** | asserting presence against a tombstone needs proof | `ConfigMerge.safeState` |
+| A lifted block (family or per kid) | **present** | lifting needs proof of having *seen* the block; a re-block from a phone that never saw the lift is honoured | `ConfigMerge.safeState`, `decide` |
+| A verdict missing on a shelf | **closed** (hidden) | not yet proven safe | `Screening.isVisible` |
+| A deep check that cannot finish at play time | **open** (plays once, caches nothing) unless `reviewIncompleteChecks` | the child is not punished for an outage | `DeepCheck` |
+| Autoplay and "More from channel" rows | **open** to title-blocked rows | the two player rows skip the screener the shelves apply — a defect, not a decision | `PlayerActivity.channelCandidates` |
+| An enrolment `kind` an old or new build does not recognise | **DEVICE** (no API key) | failing open hands a credential to a television | `HubTokens` |
+| The hub's clock half with no `homeZone` | **closed** | thirteen hours wrong is worse than a refusal | `HubPolicy` |
+| A pause on a hub with no zone | checked anyway | an instant needs no calendar | `HubPolicy.clock` |
+| Budget edges; peers out of touch; a browser that stops beating | **more time** | a wrongly taken minute cannot be debugged | `UsageSync`, `HubWatchMeter` |
+| An orphaned `profileIds` | **closed** in the merge; closed by accident on the hub; **open** on the phone's autosave, which wins | the one genuine inversion in the product | `ConfigMerge`, `HubWeb`, `SettingsForm` |
+| A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
+| An unreadable `config.json` | **refuse** (503 on the hub; the worker is a no-op on a device) | writing emptiness over a real file is the one destructive outcome | `HubStore.degraded`, `ConfigStore` |
+| The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up (the TV's settings are ungated) | physical possession of the remote is the gate | `PairingWindow` |
+| `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict` |
+
+---
+
+## 9. Households — what each shape gets, and loses
+
+| Shape | Gets | Loses |
+| --- | --- | --- |
+| One device, the phone is the kid's too | everything local | never elects a master, so the deep crawl never runs; search covers browsed depth only; nothing to sync with |
+| Phone(s) + TVs, no hub | push and pull, grants, the ledger relayed by the phone, co-parents meeting on a TV | convergence while nobody is home; the browser face; the five-slot rollback ring; the diagnostics drain; playlists in any browser |
+| Phone(s) + TVs + hub, Android parents | everything | — (the browser's subset of the rules, §7; verdicts only as fresh as a phone's screening) |
+| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser); the index freezes at `complete`; `homeZone` is never stamped, so any window or budget refuses every browser play |
+| Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock | per-device pause, sittings and breaks, window skips, favourites that travel to the TV. AirPlay covers the television |
+
+---
+
+## 10. Where state lives
+
+**A device** (`files/` unless marked prefs; `{sfx}` is `""` for the first kid
+a device registered and `_<profileId>` after — `ProfileNamespace`):
+`config.json` · `screening.json` · `usage.json` + `usage-day.txt` (the ledger —
+not curation, guard 44) · `watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
+`channels{sfx}.tsv` and their `_removed` twins · `queue{sfx}.tsv` ·
+`video_cache/` · `search-index/` · `playlist_cache/` · `stats_cache/` and
+`digest` (parent's phone) · `local/` and downloads · prefs `pairing`,
+`settings`, `limits{sfx}`, `watch_history{sfx}`, `usage{sfx}` (tile opens, not
+minutes), `channel_usage{sfx}`, `kid_prefs{sfx}`, `search_history{sfx}`,
+`profile_ns`, `active_profile`, `profile_looks`, `source_cache`,
+`source_first_seen`, `sync_notices`, `updater`, `downloads`, `diag`, `backup`,
+`player`, and `secrets` / `secrets_plain` (the key; excluded from backup,
+guard 9). Three different things are called "usage". Cloud backup includes ten
+paths: it misses every sibling's suffixed stores and the watch-later and
+channels lists for everyone.
+
+**The hub's `/data`:** `config.json` · `devices.json` (self token, recovery
+token, password record, every enrolment — four credentials in one file, the
+one a locked-out parent is told to hand-edit) · `secrets.json` · `usage.json` ·
+`screening.json` · `browsers.json` · `kid-history.json` · `kid-searches.json` ·
+`kid-lists/` · `versions/` · `search-index/` (+ `playlists/`) · `crawl-paused`.
+Lose the volume and `config.json` refills from the first device that syncs;
+`devices.json` does not — everyone re-enrols, the password is gone, a new self
+token re-elects the master; the browser's state has no second copy anywhere.
+`GET /api/backup` carries the config only.
+
+Both faces write every document temp-then-rename; eleven stores do it by hand
+with a delete-then-rename fallback and no fsync, while the one shared
+`AtomicWrite` written to replace them is used by `ChannelIndex` alone.
+
+---
+
+## 11. The image and the release chain
+
+**The hub image.** A push to `main` touching `hub/`, `core/`, `crawl/` or the
+Gradle files runs `hub-image.yml`: build from the repo root (the image carries
+`:core` and `:crawl`), `linux/amd64` only, push `:latest` and `:<sha>` to
+GHCR. It is independent of `build.yml` — an image can publish from a commit
+whose gate failed; `:<sha>` is the rollback. The NAS only pulls (`docker
+compose pull && up -d`). On start the entrypoint runs as root, *proves* `/data`
+writable by creating a file under each candidate identity (a Synology share can
+be mode 000 with an ACL carrying the real permissions, where `chown` lies),
+then `setpriv`s so the JVM is PID 1; `DataDir` repeats the probe in-process;
+`Main` arms `Http.restrictTo(HUB_HOSTS)` before anything can fetch; one
+listener on 8765 carries `/`, `/kid` and every device route. `/health` →
+`{ok, version, configOk}`.
+
+**The app.** Bump `versionCode`, `versionName` and `hubVersion` together
+(guard 39), gate, commit, fast-forward `main`, push; `assembleRelease` with the
+one release key (the sole trust anchor for self-update); a GitHub release
+`vX.Y.Z` carrying the constant asset name; `version.json` at the repo root
+points at it. A device fetches `version.json` once per process; a phone can
+make a TV download and raise the installer (`POST /check-updates`) but cannot
+press it. `Updater` never installs an older `versionCode`, so a config format
+can never walk back — **plan every format change forward-only.**
+
+**Skew.** `HubStore.edit` re-serializes the whole document through the model,
+so a hub one release behind does not merely lack a control — it *drops* the
+field behind it the first time a parent saves anything on the console; new
+fields ride a two-release gate so that window is survivable. `hubVersion` is
+advertised on `/health`, `/status` and `/api/state` and read by nothing — a
+human notices. A legacy device's `GET /config` re-serializes through *its*
+model and launders the sync blob out, so a delete does not cross a legacy hop
+(the change log makes it visible). The Devices page shows device skew; the
+hub's own staleness, the one that destroys data, is invisible.
+
+---
+
+## 12. The seams this map found
+
+Each is designed in `ROADMAP.md` §10; this is the index.
+
+- A rule lands on disk and the enforcer keeps the old one on the hub-nudge and
+  worker paths; the kid's pill reads the new rule while the gate reads the old
+  (§4b, §7). → §10.1
+- The browser enforces a strict subset of screen time and nothing declares it;
+  three child vocabularies for one rule. → §10.2
+- Credentials have a minting half and no unmaking half; revoked reads as
+  asleep; two blank diagnostic lines; three 32-hex identities typed as
+  `String`. → §10.3
+- Three answers to a deleted kid and the fail-open one wins; one stamp for a
+  channel's restriction and its cosmetics; four add paths never ask who a
+  channel is for; the filter triple copy-pasted fourteen times and wrong in
+  two. → §10.4
+- The hub-mastered index freezes at `complete`; the browser sees only what a
+  phone screened; the foreground warm is the largest, unpaced burst at
+  YouTube and truncates a browsed cache back to page 1. → §10.5
+- A child meets two "left" clocks with no unit, a teal stop after an amber
+  warning, a page that stays lit during a break, a ▶ that opens a list, a
+  corner window that autoplays through a channel on the day's budget. → §10.6
+- A stale hub is invisible and its image is ungated; "fifteen minutes" is
+  spelled four times; eleven atomic writes; two config stores; five
+  throttles; two code state machines. → §10.7, §10.8

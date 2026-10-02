@@ -19,6 +19,20 @@ pairing, as they were first built - are in
 
 ## What changed
 
+### The end-to-end map, and the round it produced (docs, after 1.15.0)
+
+`docs/HOW-IT-WORKS.md` is new: the connective document that follows a parent's
+tap, a child's play press, a minute of watching, a credential and the Docker
+image across phone, television, hub and browser — the credential map, the
+three sync planes, every trigger and what it refreshes, the five filters with
+the corpus as a parameter, the two enforcers and what the browser does not
+enforce, the fail-open/fail-closed table, and what each household shape
+loses. It came out of an eleven-digest architecture map with file-and-line
+evidence and a walk of every face on a seeded family. What it found to change
+is `docs/ROADMAP.md` §10, ranked, with full designs for the first six.
+`ARCHITECTURE.md`'s sync-loop paragraph and screen-time table were brought
+back in line with the code at the same time.
+
 ### The hub's LAN-facing edges, and a version that says which build has them (1.1.0)
 
 Groundwork for a kid-facing web player the hub will serve, but each of these

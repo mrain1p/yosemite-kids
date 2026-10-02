@@ -1146,6 +1146,520 @@ in rough order of what it costs:
   gone-handling.
 - **The test list** (11 rows), led by `LanServer.handle` having no test at all.
 
+## 10. After the end-to-end map — what to improve, ranked (2026-10-02, after 1.15.0)
+
+`docs/HOW-IT-WORKS.md` is the map this round produced: eleven subsystem
+digests with file-and-line evidence, a completeness pass over them, and a
+walk of every face with a seeded family (42 phone shots, 7 television, 12
+browser; `build/shots/`). This section is what the map says to change, in
+order. The constraints every item was written under: no accounts, no cloud,
+the house works on its LAN with no internet, the hub stays optional, the
+config format moves forward only, and **nothing raises the YouTube footprint
+or looks like a scraper** — several items lower it. On the faces: intuitive,
+not minimal; nothing here strips a feature.
+
+The first six carry a full design; the rest are sketches with the evidence
+and the shape of the fix. Each full design says why, what, what proves it,
+and what it costs.
+
+### 10.1 A rule reaches the enforcer on every path it can arrive by
+
+**Why.** `SessionGuard` enforces from a SharedPreferences mirror written by
+`saveLimits`, whose only caller is `MainViewModel.refresh()`. Of the three
+ways a config arrives, two never reach it: `LanServers.onSyncRequested` (the
+hub's nudge) and `ConfigSyncWorker` both call `ConfigSync.reconcile` with
+`onChanged` left at its default `{}`. The document merges, `applyArrived`
+posts the child "Screen time updated — 45 minutes left" from the *new* rule,
+and the next play press is judged against the *old* one — and because the
+document is now already merged, the five-minute sweep finds nothing changed
+and never fires `onChanged` either. A cap set in the hub console reaches a
+television's disk in seconds and its enforcer at the next app restart. This
+is the path the nudge exists to make fast, and it is the shape guard 79 was
+written for, one level above where guard 79 looks. Beside it:
+`KidNotices.configChange` says "paused screen time for today" for an
+open-ended pause, pinned by two tests; `PAUSE_UNTIL_RESUMED`'s KDoc names
+that line as the one place that must know the difference.
+
+**Design.**
+
+- Enforcement convergence moves into the arrival path, where the three paths
+  meet: `ConfigSync.applyArrived(context, before, after)` already holds a
+  `SessionGuard`; it writes the mirror for the active kid
+  (`guard.saveLimits(guard.rulesFor(after, activeId))`) **and** for every
+  other kid with a registered suffix (`ProfileNamespace`), so a child never
+  picked on this device has rules the moment they are picked. `onChanged`
+  stays what its name says — a redraw — and enforcement no longer depends on
+  which caller remembered to pass it.
+- The mirror stops being a hand-copied field list. `saveLimits` serialises
+  the resolved `Limits` through `ConfigJson.limitsToJson` into one key
+  (`l_json`) and `limits()` parses it back, the way `l_windows` already
+  carries the window list. Guard 79's five places become three
+  (`limitsToJson`, `limitsFromJson`, `limitsCanon` + `sameRules`); the
+  per-kid prefs file stays, because the suffix is the enforcer's isolation.
+- `KidWords.pausedOpen` becomes the one sentence for an open-ended pause and
+  `KidNotices.configChange` branches on `pausedIndefinitely` like
+  `SessionGuard.pausedMessage` and `HubPolicy.clock` already do.
+  `KidNoticesTest` gains the open-ended case and loses the "for today" pin
+  on it.
+
+**Proof.** `SessionGuard` needs a `Context`, so the pin is a guard plus an
+emulator check. Guard 81: `applyArrived` names `saveLimits(`, and no caller
+of `ConfigSync.reconcile(` in `:app` other than `ConfigSync.kt` is needed for
+the mirror (the guard fails if `saveLimits(` leaves `applyArrived`). On the
+emulator with a throwaway hub: set a cap on the console, let the nudge land,
+and read the `limits[...] <-` line against the next `checkStart[...] ->` —
+the two log lines were put there for this question.
+
+**Cost.** ~150 lines in `:app`, one guard, one test change. No wire change,
+nothing touches YouTube.
+
+### 10.2 One screen-time engine, both faces
+
+**Why.** The browser enforces a strict subset of the rules and nothing says
+so. `HubPolicy.clock` checks pause, home zone, the *raw* window list and the
+day budget, then stops: no sitting cap, no forced break, no "skip the next
+break" pass, no `TimeWindow.passUntilMillis` ("skip tonight's bedtime"), no
+`allowListening`, and a grant does not waive a window because the window is
+checked before the bonus is computed. A child with 30-minute sittings, three
+a day and a 15-minute break is stopped at 30 on the television and watches
+90 straight on the tablet. None of it is declared: no `screen-time-rules`
+or `blocked-times` control carries `honouredBy`, and guard 69 inspects only
+controls that do. Two vocabularies as well — `SessionGuard.windowMessage`
+builds its own two sentences ("It's bedtime — you can watch again at 7:00
+🌙") that guard 51's grep cannot see, while the browser says "It is not
+watching time right now."
+
+**Design.**
+
+- `:core` gains `ScreenTime`, pure and clock-injected: `liveWindows(limits,
+  now, listening)` (moves out of `SessionGuard`), `SittingState(sittingMs,
+  lastWatchAt, lockUntil, breakPassSpentAt)`, `decide(limits, state,
+  spentMs, grants, today, dayOfWeek, minuteOfDay, now, listening)` returning
+  the `Decision` kinds `HubPolicy` already has plus `BREAK`, and
+  `afterTick(state, deltaMs, limits, now)`. `SessionGuard` becomes the
+  device's state holder — prefs in, prefs out — and calls it; `HubPolicy`
+  calls the same function with a per-viewer `SittingState` kept by
+  `HubWatchMeter`, which already observes every beat (a gap of the break
+  length starts a fresh sitting, exactly `startFreshSittingAfterGap`). The
+  hub's sitting state is in memory: a restart is a free fresh sitting, the
+  lenient direction the ledger already chose.
+- The grant's window waiver becomes a pure function of the config
+  (`Grants.passUntil(grants, today, now)`), so both faces compute the same
+  `windowPassUntil` and the device no longer needs its own prefs copy of it.
+- `windowMessage` moves to `KidWords.windowBlocked(label, reopensAt)`;
+  `/kid/home` carries `windows`, so the kid page draws the same bedtime chip
+  and the same banner *before* the tap instead of a one-line error under a
+  video that just stopped.
+- `honouredBy` stops being opt-in. Every control whose `writes` lands in a
+  field a kid route reads must declare it, or declare `parentOnly = true`;
+  guard 69 then prints the real list — today that list includes
+  `suggestSimilar`, `autoplayNext`, `sponsorSkip` and all five screen-time
+  controls, and prints nothing.
+- Guard 50 grows: `TimeWindows.activeAt` and `Budget.dayMs` are called from
+  `ScreenTime` only; `HubPolicy` and `SessionGuard` are held to
+  `ScreenTime.decide`.
+
+**Proof.** `HubPolicyTest` gains grant-during-window, pass-during-window and
+sitting-cap cases; `ScreenTimeTest` in `:core` drives the sequences that
+today need an emulator (a lock armed then the break rule turned off, a grant
+mid-break, a window opening mid-sitting). The gate's "kid-facing settings the
+browser does not honour" line becomes the honest list and shrinks as items
+land.
+
+**Cost.** ~400 lines move out of `SessionGuard`, ~150 new in `:core`, ~80 in
+`HubPolicy`/`HubWatchMeter`. The browser gets stricter, never looser, and
+only where the phone already is.
+
+### 10.3 Credentials get an unmaking half, and "revoked" gets a word
+
+**Why.** `HOW-IT-WORKS.md` §2.3: "Disconnect the hub" POSTs `/admin-leave`,
+a `DEVICE_ONLY` route, so the hub answers 404 and the PARENT enrolment —
+still served the API key — lives forever; `LanClient.clearHub` wraps
+`/leave-hub` and has no caller, so removing a hub leaves every TV pointed at
+it; a sole admin unpairing a TV gets `409 last admin`, forgets the TV anyway,
+and a reinstalled phone then lands in *pending* with nobody to approve it; a
+revoked phone reads "Offline — open Yosemite Kids on it" because `fullStatus`
+collapses the 403 to null; `LanClient.attempt`'s two `Diag` lines lost their
+`$` interpolations and log `" to  was refused with HTTP "`; pending pairing
+requests are visible only inside one device's page although
+`DeviceFleet.refreshOne` already holds them for every device; and a pairing
+token, an enrolment token and the hub's self token are all `String`, which is
+how "this device is for Emma" was filed under a key nothing read for a
+season.
+
+**Design.**
+
+- **Self-revoke on the hub.** `POST /leave` as a device route, authenticated
+  by the very token it revokes, JSON-only and `Origin`-free like `/sync-now`;
+  `HubTokens.revokeSelf(token)`. `LanClient.leave` sends `/leave` to a hub
+  and `/admin-leave` to a device. "Disconnect the hub" first `clearHub`s
+  every paired TV (best effort, reported as "told 2 of 3 TVs"), then revokes
+  its own enrolment.
+- **The sole-admin trap.** When `/admin-leave` answers 409 the phone keeps the
+  device and says why: "This phone is the only one that manages the TV.
+  Approve another phone first, or reinstall on the TV to start over."
+- **A fourth device state.** `DeviceSync.Revoked(code)`: `fullStatus`
+  returns a typed refusal for 401/403 instead of null; the row reads "This
+  device no longer trusts this phone — scan its QR again" (a hub: "Rejoin it
+  under App, hub & backup"); `rediscover` stops scanning for a revoked
+  device. The same state feeds the hub's report ring, so the console's
+  Devices page says it too.
+- **Diagnostics that name things.** Fix the two `Diag` lines and the two
+  blank crawl lines (`ChannelIndex`, `PlaylistCrawlRun`). Guard 82: no
+  `Diag.`/`println(` string literal contains two consecutive spaces or ends
+  with a space before its closing quote — lost interpolations fail the gate.
+- **Pending requests where the parent is.** A count on the Devices header
+  and an "asks to manage this" chip on the device row, from the
+  `pendingByDevice` the section already fills.
+- **Typed identities.** `@JvmInline value class PairingToken`,
+  `EnrolmentToken`, `HubSelfToken` in `:core`; `deviceProfiles` and
+  `devicePaused` keyed by `PairingToken`; `HubTokens.noteSeen` takes
+  `EnrolmentToken` and `PairingToken` by type. Still 32 hex on the wire; the
+  next `deviceProfiles` mix-up is a compile error.
+- **Two honest removals.** The console's "Approve" button mints a token no
+  device ever collects — remove it and keep the pending list read-only. With
+  `YOSEMITE_KIDS_ADMIN_TOKEN` pinned, `POST /recovery` and the first password
+  set answer `{pinned: true}` and the page says so, instead of handing a
+  parent a recovery token that can never sign in.
+- **An inventory.** The Devices page gets "What this phone holds": the hub
+  enrolment, each TV and the co-parents on it; `/api/state` already lists
+  enrolments and browsers — the console shows kind and last seen beside each.
+
+**Proof.** `HubServerTest`: `/leave` revokes exactly the caller and a replay
+is 401. `SettingsDevices` state tests for `Revoked`. The canary case for
+guard 82 is one stripped `$`.
+
+**Cost.** ~500 lines across `:app` and `:hub`; the value classes touch many
+signatures but no behaviour. Forward-only: an old build never sees `/leave`.
+
+### 10.4 What one child sees has one owner
+
+**Why.** A deleted kid is resolved three ways and the fail-open one wins:
+`ConfigMerge.scrubReferences` writes `PROFILE_NONE` (hidden, test-pinned),
+`HubWeb.applyPatch` keeps the stale id (hidden by accident),
+`SettingsForm.toConfig` intersects to **empty — visible to everyone** 1.5 s
+after any later edit on an admin phone. `src|<id>` is one stamp for a
+channel's restriction *and* its multiplier, note, label and playlists, so two
+parents editing one channel lose one edit and it may be the restriction. Four
+of the five add paths (Suggested channels, Discover with AI, Import, the
+console textarea) never ask who a channel is for and land it on every kid —
+the bulk paths most. The filter triple `blockedVideoIds · tooShort ·
+screener.isVisible` is copy-pasted fourteen times in `MainViewModel` and
+`PlayerActivity`, and the two player rows (`channelCandidates`,
+`loadSimilar`) omit the screener — so a title-blocked video can autoplay
+during a provider outage. `HomeRows.withOrder` fails open on the phone (a
+`playlist:` row fetches from YouTube with no `visibleTo`) while the hub's
+fails closed. The first Settings open invents a kid named "Kid" and moves the
+family's rules onto it; a second kid starts with `Limits()` — "No limits set".
+From the walk: the parent's channel list shows letter avatars for art the
+child's rail already has; "50 sources · showing first 30"; adding is an
+unlabelled "+"; the add sheet never mentions which child.
+
+**Design.**
+
+- **One filter.** `:core` `KidFilter(blocked, minSeconds, screener)` with
+  `passes(video)` — every shelf, both player rows, `customRows`, search, and
+  the hub's `catalogueFor` call it. Guard 46 grows: no `blockedVideoIds`
+  membership test and no `tooShort(` outside `KidFilter`.
+- **One scrub.** `Whitelist.withoutKid(id)` in `:core` — the only place a
+  kid is removed from a document; `SettingsForm.toConfig`,
+  `HubWeb.applyPatch` and `ConfigMerge.scrubReferences` all call it;
+  `PROFILE_NONE` is the only representable orphan state. `SourceFilter.Nobody`
+  becomes a real, stable tab — "Reserved for a kid who is gone: pick who gets
+  these" — instead of a label that lives for a second and a half.
+- **One stamp per decision.** `src.kids|<id>` splits out of `src|<id>` (one
+  namespace, one `safeState` row, ABSENT), the way `kid.pin` was split from
+  `kid` for the same reason the stamper's own comment gives.
+- **Rows fail closed everywhere.** `HomeRows.withOrder(…, sources)` filters
+  `channel:`/`playlist:` refs by `visibleTo`; the stamper tombstones a row
+  whose source died, as it already does for a pinned card.
+- **One door, and the question first.** `rememberSourceAdder` is the only way
+  a source enters the list — Suggested, Discover, Import and the console paste
+  all go through it. With two or more kids the add sheet's **first** step is
+  "Who is this for?" (chips: Everyone / Emma / Leo, defaulting to the last
+  answer; the console textarea gets the same chips). The list shows channel
+  art, scrolls without a page cap, and has a labelled Add button.
+- **A first run that says what it does.** The invented "Kid" becomes an
+  explicit "Add your first kid" card (name, age, colour) on the Settings
+  root; a second kid starts with "Same rules as Emma" pre-ticked. The
+  migration of a kid-less config stays for the fleet that already has one.
+- **The two switches the browser ignores.** With `honouredBy` required
+  (10.2), `HubKidHome.home` reads `suggestSimilar` and `kid.html` reads
+  `autoplayNext` from `/kid/home`.
+
+**Proof.** `ConfigMergeTest` and `MergeConvergenceTest` gain the `src.kids`
+namespace; `WithoutKidTest` drives the three former writers through one
+function and asserts the sentinel; guard 46's canary strips one call site.
+
+**Cost.** ~600 lines, most of them deletions of copies. Forward-only: a
+legacy peer carries one more unit namespace it does not read.
+
+### 10.5 Every face stays fresh, and the app gets quieter at YouTube
+
+**Why.** The page-1 harvest that keeps the search index current
+(`IndexCrawler.harvestPage1`, `harvestHistory`) runs only in `:app`, on a
+feed refresh and as a kid scrolls. The hub never calls it, `IndexCrawlRun`
+skips `complete` sources, and only an append-harvest clears `complete` — so
+on a hub-mastered family (the common one: a hub preempts a phone) the
+browser's home, search and Surprise freeze at the crawl's high-water mark
+while the phone's page-1 cache stays fresh. Verdicts are minted only on
+devices, over what a device cached, so with screening on the browser shows
+only what some phone already screened, and the gap grows with the index.
+Meanwhile the phone's **foreground warm** fetches page 1 of *every* channel,
+back to back, unpaced, about three seconds after every refresh — the
+product's largest burst at YouTube, outside guard 72 — and overwrites a
+channel's accumulated 500-row cache with page 1, shrinking Surprise,
+suggestions and Keep watching under the child. The hub re-parses the whole
+index per request and per 2 MB chunk (`ChannelIndex.loadSource` has no memo;
+`HubStoreCacheTest` already records why the config got one).
+
+**Design** — the footprint goes down, not up:
+
+- **Pace the warm.** `MainViewModel.warmCaches` takes the crawl's 4 s delay
+  and a per-refresh cap (`ContentWarm.PER_RUN`, stalest first); a channel the
+  kid just opened still jumps the queue in the interactive lane. Guard 72 and
+  `CrawlPacingTest` extend to `ContentWarm` and `warmCaches`. This is the
+  single most effective "do not look like a scraper" change available.
+- **The warm never truncates.** One write path for a feed page:
+  `VideoCache.mergePage1(new, existing)` — prepend what is new, keep the tail
+  to 500 — which `openChannel` already does and `ContentWarm` does not.
+- **The hub keeps its own index current, inside the budget it already
+  spends.** `HubCrawl` runs a `RefreshRun` after the index pass: one
+  `uploadsPage` per channel per 24 h, 4 s apart, and a new video clears
+  `complete` exactly as `harvestPage1` does. It is paid for by the playlist
+  pass, which today re-fetches every playlist of every channel daily (1 + N
+  fetches per channel); re-list a channel's playlists only when its page 1
+  changed, and re-fetch a playlist only when its `videoCount` moved (the
+  listing already carries it). Net: roughly one fetch per channel per day
+  from the hub instead of one plus its playlists.
+- **Screening the hub's catalogue without the hub calling anyone.** The hub
+  exposes `GET /index-unscreened?kid=…&limit=…` to PARENT enrolments: ids in
+  the index with no current verdict. The phone's sweep screens one batch (30)
+  per sweep through the existing `Screener` and pushes verdicts back through
+  `/verdicts` as it already does. Opt-in — "Also screen the hub's catalogue"
+  on the AI page — because it spends the parent's API balance. For the
+  console-only household (an iPhone parent), where no phone exists to screen:
+  `YOSEMITE_KIDS_AI_HOST=<host>` widens guard 7's allow-list by exactly that
+  one host at runtime and lets `HubCrawl` run the same batch after a crawl.
+  Off by default; guard 7 holds the list to `HUB_HOSTS` plus that single
+  environment read.
+- **Memoise the index read.** `ChannelIndex.loadSource` cached on
+  `(mtime, length)` with the four properties `HubStoreCacheTest` pins;
+  `HubKidHome.playlistsFor` builds `rowsById` once per request.
+- **The dead cadence constant.** `/kid/home` carries `beatMs`; the page reads
+  it; `HubKidServer.BEAT_SECONDS` becomes the live value.
+
+**Proof.** `RefreshRunTest` (a new upload un-completes a source; an unchanged
+page costs one fetch; a changed `videoCount` is the only thing that refetches
+a playlist); the pacing pins; an index-cache test modelled on
+`HubStoreCacheTest`; guard 7's canary against the env read.
+
+**Cost.** ~400 lines. YouTube traffic from a 50-channel family's phone drops
+from ~100 back-to-back requests per cold launch to a paced dozen; the hub's
+daily total drops as well.
+
+### 10.6 The child's clock and state, legible on every face
+
+**Why** (the walk, `build/shots/ux-*.png`): the player pill counts the
+*sitting* ("15m") and the picker counts the *day* ("45 min left today") with
+no unit word, and the browser says "30 minutes left" — three formats, two
+clocks, one child; the You tab's schedule card is headed "VIDEOS ARE OFF"
+while a video plays in the corner; the one-minute warning is amber and the
+break that follows is teal, the app's "go" colour; a page in a break stays
+fully lit, ▶ and all; the lock and the alarm are emoji glyphs where every
+other icon is from the set; the pinned hero's big orange ▶ opens a *list*;
+the channel count reads 48, 46 or 44 depending on whether the pins have
+resolved; the Android PiP window autoplays through a channel with no
+controls while nobody watches, spends the day's budget invisibly (15 → 1 min
+in one walk), and drifts over dialogs; the direction-PIN screen says "Press
+the secret buttons on the remote" on a phone, and the parent keypad shows
+"▲▼ choose a row".
+
+**Design.**
+
+- **One clock vocabulary.** `KidWords.timeLeft` on every face
+  (`remainingShort`/`remainingLabel` in `Theme.kt` go; guard 51 extends to
+  `Theme.kt`). The pill names its clock: "15 min this sitting" while a
+  sitting runs, "45 min today" otherwise; the picker says "45 min today"; the
+  browser says the same words.
+- **A resting page.** `KidState` (Watching / Break until / Out of time /
+  Window(label, until) / Paused / Paused open-ended) computed once from
+  `blockReason` and drawn by the whole home: cards dim to `--yk-watched-dim`,
+  every ▶ is hidden, the banner carries the clock, and warning-to-stop uses
+  one colour scale (amber warning → amber stop, never teal). The schedule
+  card becomes the schedule: "Videos off 7:30pm–7am", never a present-tense
+  claim.
+- **Icons from the set.** `KidSurface` icon names gain `lock` and `break`;
+  emoji appear only inside `KidWords` sentences.
+- **PiP that cannot spend a budget unseen.** At a video's end in
+  picture-in-picture the player finishes instead of advancing (autoplay only
+  while full-screen); the PiP window carries `RemoteAction`s for pause and
+  close; opening Settings, the picker or any dialog finishes a live PiP
+  (`PlayerActivity.live`).
+- **▶ plays.** The hero's play circle plays the channel's newest video
+  (`actions.onPlayNewest`); the art and name open the channel; on TV, OK
+  plays and a long OK opens.
+- **One count, settled.** "N channels" is the tiles this child can see,
+  pinned ones included, computed in one place and shown only once resolution
+  has settled; while channels are still resolving the rail shows "N more
+  loading…"; the skeleton takes the final shape (rail then feed) and the
+  header draws before content lands, so a tap during load cannot hit the
+  wrong thing.
+- **Words that know the face.** `KidWords.pinPrompt(face)` — "Tap the secret
+  arrows" on touch, "Press the secret buttons on the remote" on a TV; the
+  parent keypad drops the d-pad hints on a phone; the on-screen OK is not
+  drawn as primary when the code submits without it.
+- **Dialogs that belong.** The hold menus and "Done with this one?" use the
+  app's 12–16 dp radius (the `RectangleShape` was a TV-focus choice; keep it
+  on the TV, record the reason in `KidSurface`), show the video's thumbnail,
+  and give the common verb primary weight.
+
+**Proof.** Emulator shots against the same seed, side by side with
+`ux-07`, `ux-15`, `ux-18`, `ux-25`, `ux-26`, `ux-30`, `ux-31`; `KidWordsTest`
+for the sitting/day sentences; the TV walk for first focus.
+
+**Cost.** UI-only, ~500 lines; nothing on the wire.
+
+### 10.7 A stale hub is visible, and its image is gated
+
+The hub is the one peer whose staleness destroys data (`HubStore.edit`
+re-serialises and drops unknown fields) and the one whose version nothing
+reads. The phone's sweep already receives `/status.hubVersion`: show it on
+the hub card with the same "older build than this phone" treatment devices
+get, and have the phone refuse to *push* a document whose `rulesVersion`
+gate the hub cannot hold. `hub-image.yml` runs on `workflow_run` of
+`build.yml` succeeding, so `:latest` cannot publish from a failed gate;
+`:<sha>` stays the rollback. The compose file's image name is computed from
+the repo owner or documented as the one thing a fork edits; `HUB.md`'s
+volume list gains the seven files it is missing and its `/health` sample is
+current; `linux/arm64` is added or the "a Pi" sentence goes. Also
+`hub/build.gradle.kts`'s header, which still says the hub does not feed the
+TVs.
+
+### 10.8 Second copies are the maintainability bill
+
+Every finding of this kind has the same shape — a correct edit to one copy
+produces a wrong system — and the fixes are mechanical: a `SyncCadence`
+object in `:core` for the four spellings of fifteen minutes (and the two
+20-minute URL TTLs); `AtomicWrite` for the eleven hand-rolled temp-and-rename
+writes, including both `config.json` copies and `devices.json`; one
+`DocumentStore` core under `ConfigStore` and `HubStore` (lock, strip-on-commit,
+degraded read, fingerprint before/after); one `RateWindow` for the five
+throttles; one two-phase code machine for `HubTokens` and `HubBrowsers`;
+`KidCap` read by `:app` instead of three private constants (and `SAVED_MAX`
+either applied or deleted); `KidSurface.emptyText` read by `:app`;
+`KidSurface.forTv()` wired into what builds the rail; `Pairing.kt` split
+along its five responsibilities with `LanServer.handle` as a route table;
+`CHANNEL_LAYOUT_PLAYLISTS` retired; a guard for a KDoc detached from its
+declaration (53 today, several load-bearing). Guard 62(b)/(d) match
+non-comment text only.
+
+### 10.9 Every silent state gets a sentence
+
+The diagnostics drain exists (`Diag` ring → `POST /report` → the hub's
+Devices page and the phone's "What went wrong" card); what is missing is six
+states that today have no words anywhere: *this peer revoked us* (10.3);
+*the hub is behind* (10.7); *the crawl has stood aside N ticks for a
+watching child*; *hidden: no verdict yet* versus *blocked*, on the parent's
+channel page; *needs a home zone*, on the console (today `todayJson` skips
+the kid and shows no bar); *a nudge was dropped mid-sweep*. One report line
+each, one row each on both Devices pages.
+
+### 10.10 The parent's faces
+
+From the walk: "Pause today" promises less than the control does — "Turn
+off watching"; "AI screening · Off" tile and "Content screening · Off" row
+are one fact twice; the sync fingerprint is shown as a bare hash — say
+"same on every device" when it is and name the odd one out when it is not;
+"changed app settings" in Recent changes names nothing — one line per
+scalar; rows reorder by chevron pairs — drag handles; "Hide" text links where
+a switch would show state; the page titled "How videos are listed" opens on
+pins and rows. Console: a desktop layout (list and detail) instead of a
+790 px column on a 1280 px canvas; a hub name and mark on the sign-in and
+first-run pages; copy and download for the recovery token; the Devices
+page's "point it at the QR below" after the control that creates it; two
+"Ada's browser" rows named by first seen; "Counts as 1x" says what it counts;
+the console can set an open-ended pause for a kid and for everyone as the
+phone can.
+
+### 10.11 The browser face, brought level
+
+The one face Apple devices get, and the weakest in the walk: emoji tab
+glyphs where phone and TV use the icon set (ship the same icon names as SVG
+sprites from `KidSurface.icon`); a saturated full-strength colour band where
+the TV tints gently (use `kidTinted`'s blend); a 96 px picker tile; a tablet
+grid that leaves two thirds of the width empty; the You-tab chip strip the
+phone removed as noise; search as a full-width field on the home where the
+phone has a page; a channel tile with no art drawn as an empty rectangle; a
+radial gradient that renders as a dark blob at 1024 px. Plus the two ignored
+switches (10.4) and the favourites that never travel (move `/watchstate` off
+`DEVICE_ONLY`, as `KidSurface` already prescribes).
+
+### 10.12 The television
+
+First focus lands on the rail's Home, not the page's Newest — a child who
+presses OK on arrival leaves the page; rows scroll so the row above is cut
+through its art (snap); focused titles marquee (fade instead — a child cannot
+pause a marquee); the focused Surprise tile clips its label; "See all" ends
+inside the 5 % overscan band (the 33 dp rule is written and unhonoured); a
+black stage with a spinner for twelve seconds (draw the poster and title
+under it, on the phone too).
+
+### 10.13 Backup that covers what it says
+
+`backup_rules.xml` includes ten paths and claims to cover "the precious,
+hand-curated state"; it misses every sibling's suffixed stores and the
+watch-later and channels lists for everyone. A `DeviceStores` registry in
+`:app` naming every prefs file and path with its three decisions (backed up?
+suffixed? travels?) gives guard 9 something to check completeness against;
+the `<device-transfer>` block joins the comparison. Decide `pairing.xml`
+(convenience versus two phones on one identity) and write the decision where
+the AI key's is written three times. On the hub, either `GET /api/backup`
+grows `kid-lists`, `kid-history.json` and `kid-searches.json`, or `HUB.md`
+says plainly that a browser's state has no backup.
+
+### 10.14 Small, sharp, profile and hub
+
+`ProfileNamespace.register` races on a fresh instance per caller (the lock
+guards a throwaway); the device picker verifies the kid web password with no
+throttle and compares the direction PIN with `==`; a restore on a degraded
+hub answers 500 because `apply` reloads the file it is meant to replace — and
+the test that appears to cover it posts `{}`, which `BackupFile.configIn`
+rejects before the path is reached; `HubStore.commit` reads the wall clock
+while everything around it takes `now`, so the versions ring's coalesce has
+no test; `/health` takes the store lock.
+
+### 10.15 Text that now says the wrong thing
+
+Fixed with this round: `ARCHITECTURE.md`'s sync-loop paragraph and screen-
+time table. Still to fix, each a few lines: the data-on-disk table (sixteen
+stores missing; `HOW-IT-WORKS.md` §10 is the inventory until then);
+`HUB.md`'s volume list and `/health` sample; `LAN-API.md`'s `/login` and
+`/logout` rows (a cookie the hub never sets); `hub/build.gradle.kts`'s
+header; `Whitelist.pins` and `MainViewModel.pinnedUrls` KDocs ("nothing sets
+it yet" — the editor shipped); `MainActivity`'s "once-a-day" update comment;
+guard 36's TEMPORARY note whose exemption list is empty; `SettingsSurface`'s
+`channelOrder` caveat (Latest video does not fall back); `KidSurface`'s
+history "same cap" (120 vs 60); `DesignTokens`' `KidGeometryParityTest`,
+which does not exist; `HubServer`'s displaced `/enrol` KDoc and two
+pre-single-port comments.
+
+### 10.16 The gate's reach
+
+Forty-seven guards have no canary case: raise guard 65's floor from 56 to 1
+over a few sessions (five minutes a case on Windows, seconds on CI).
+`honouredBy` required (10.2) and guard 62(b)/(d) on non-comment text close
+the two declaration holes the map found.
+
+### 10.17 Apple
+
+No native app. An iPad child uses the kid page as a PWA with Guided Access;
+the television is AirPlay; an Apple parent uses the console. 10.11 is the
+Apple strategy. A native client would be a thin shell over the kid routes and
+`/kid/media`, TestFlight-only (App Review would not pass a YouTube
+front-end), a Mac and a yearly account to keep it alive — not worth it while
+the PWA can be made good.
+
 ## Anchors
 
 Each row names code an item above depends on. **`scripts/check.*` fails if one
@@ -1164,3 +1678,9 @@ fires: confirm the work is done, then delete the item and its row.
 | §9B home-load honesty | `function loadHome()` | code |
 | §9A extractor canary reaches the owner | `.github/workflows/extractor-smoke.yml` | path |
 | §9F TV service on a real TV | `class LanService` | code |
+| §10.1 mirror written on arrival | `onChanged: () -> Unit = {}` | code |
+| §10.2 one screen-time engine | `private fun liveWindows(` | code |
+| §10.3 the unmaking half | `suspend fun clearHub(` | code |
+| §10.4 one owner for a deleted kid | `const val PROFILE_NONE` | code |
+| §10.5 the hub keeps its index fresh | `suspend fun harvestPage1(` | code |
+| §10.6 one clock vocabulary | `fun remainingShort(` | code |

@@ -35,7 +35,8 @@ only after this page has said which one, and open a slice, not the whole.
 | Screen time | `docs/ARCHITECTURE.md` "Screen time in one table" | `app/.../data/SessionGuard.kt`, `core/.../data/UsageLedger.kt` |
 | The player | `app/.../ui/PlayerActivity.kt` (4,285 lines: grep for the function, read that) | `hub/.../HubStream.kt` + the player half of `kid.html` for the browser |
 | A guard | `docs/GUARDS.md` (the index: number, rule, files it reads) | `scripts/check.sh` at `# <n>.` for the paragraph; mirror it in `check.ps1`; a case in `scripts/guard-canary.sh` |
-| Docs | `docs/ROADMAP.md` is the only forward-looking doc; `docs/ARCHITECTURE.md` the map; `docs/archive/` is finished history and is never updated | |
+| A flow across faces (pairing, a credential, sync, enforcement, the crawl, the image) | `docs/HOW-IT-WORKS.md` — the section for that flow, not the file | The files it names; `docs/LAN-API.md` for the routes |
+| Docs | `docs/ROADMAP.md` is the only forward-looking doc; `docs/ARCHITECTURE.md` the map of where; `docs/HOW-IT-WORKS.md` the map of how; `docs/archive/` is finished history and is never updated | |
 
 ## Reading cheaply
 

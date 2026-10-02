@@ -14,7 +14,9 @@ HTTP server (`data/Pairing.kt`). Sideloaded only — never shipped to a store.
   each kind of change and which files never to read end to end; `docs/GUARDS.md`
   is the index of every source guard (number, rule, files it reads).
 - **Map first:** `docs/ARCHITECTURE.md` (what lives where, data flow, "where
-  to change what"), `docs/LAN-API.md` (every LAN route), `docs/HUB.md`
+  to change what"), `docs/HOW-IT-WORKS.md` (how a pairing, a credential, a
+  setting, a minute and the image travel across phone, TV, hub and browser —
+  read before touching two faces), `docs/LAN-API.md` (every LAN route), `docs/HUB.md`
   (deploying the Docker hub, and the volume-permission trap that will
   otherwise cost you an evening), `docs/FORK-NOTES.md`
   (what this fork changed, why, and the backlog), `docs/DEV.md` (toolchain).

@@ -43,7 +43,8 @@ The app is sideloaded only; it is not in a store and will not be.
   real keystore (`YOSEMITE_KIDS_KEYSTORE` and friends in `local.properties`);
   there is deliberately no debug-key fallback.
 - `docs/ROADMAP.md` says what is next; `docs/FORK-NOTES.md` what changed and
-  why; `docs/ARCHITECTURE.md` where things live.
+  why; `docs/ARCHITECTURE.md` where things live; `docs/HOW-IT-WORKS.md` how
+  it all fits together, end to end.
 
 ## When YouTube extraction breaks
 

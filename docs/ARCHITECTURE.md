@@ -24,6 +24,12 @@ keep the two faces saying the same thing. It holds no credential on any device
 by design: it answers, and it nudges. `docs/HUB.md` is the deployment and
 parent-facing half.
 
+This file is the map of *where*. `docs/HOW-IT-WORKS.md` is the map of *how*:
+it follows a pairing, a credential, a saved setting, a minute of watching, the
+crawl and the Docker image across phone, television, hub and browser, and
+lists every trigger and what it refreshes. Read it before changing anything
+that touches two faces.
+
 ## Source layout
 
 Four Gradle modules. `:app` is the Android app. `:core` is the pure config
@@ -408,11 +414,12 @@ PlayerActivity.onCreate
 
 | Rule | Where set | Where enforced | Where shown |
 | --- | --- | --- | --- |
-| Session length × sessions/day | `Limits` in config, per kid | `SessionGuard.tick` | TimeChip, "N min left" picker line, player chip |
-| Break between sittings | `Limits.breakMinutes` | `SessionGuard.checkStart/tick` (lockUntil) | BlockedBanner, BlockedCard |
-| Blocked windows (bedtime…) | `Limits.windows` | `SessionGuard.activeWindow` | BlockedBanner, BlockedCard, listen-only card |
-| Grants (+15/30/60) | `/grant` from phone | `grantExtraMinutes` (bonusMs, windowPassUntil) | KidNotices pill |
-| Pause for today | `Limits.pausedUntilMillis` | `isPaused` | BlockedBanner |
+| Daily budget: the plain cap (weekday/weekend minutes) or session length × sessions/day, whichever is smaller — `Budget.dayMs` | `Limits` in config, per kid | `SessionGuard.tick`/`checkStart` on a device; `HubPolicy.clock` for a browser, as one day total | TimeChip, "N min left" picker line, player chip, the browser's day bar |
+| Break between sittings, and "skip the next break" | `Limits.breakMinutes`, `breakPassUntilMillis` | `SessionGuard.checkStart/tick` (lockUntil). **Not on the hub** — a browser is never made to take a break | BlockedBanner, BlockedCard |
+| Blocked windows (bedtime…), and "skip tonight's" | `Limits.windows`, `TimeWindow.passUntilMillis` | `SessionGuard.activeWindow` (honours the skip and `allowListening`); `HubPolicy.clock` on the raw list (honours neither) | BlockedBanner, BlockedCard, listen-only card |
+| Grants (+15/30/60) | `/grant` from a phone (fast) **and** `Whitelist.grants` in the config (durable, for the TV that was asleep); dedup by id, guard 21 | `SessionGuard.applyGrants` → `lift` (bonusMs, windowPassUntil); on the hub `Budget.bonusMs` only — a grant never waives a window there | KidNotices pill |
+| Pause — everyone, this kid, or this device; until midnight or until resumed (`PAUSE_UNTIL_RESUMED`) | `Limits.pausedUntilMillis` (family or kid), `Whitelist.devicePaused` (unit `dev.pause`) | `Whitelist.limitsFor` resolves the three to the latest; `isPaused` on a device, first thing in `HubPolicy.clock` on the hub (a browser has no device pause) | BlockedBanner, the kid's pill |
+| Minimum video length | `Limits.minVideoMinutes`, per kid | a listing filter on a device; a play refusal on the hub | — |
 | Per-channel multiplier | `WhitelistEntry.timeMultiplierPercent` | `tick(deltaMs * percent/100)` | Price tag on tiles |
 
 `SessionGuard.checkStart` is a *play attempt* (may spend a break pass, lifts
@@ -425,9 +432,10 @@ the same day. The raw counter has exactly one reader (`ownWatchedMs`) and guard
 45 holds it there, because seven enforcement sites and half a dozen screens all
 deriving from it is precisely how a home screen ends up promising forty minutes
 in front of a player that stops at ten. The peers' half is zero for every family
-today unless a parent has shared a budget: `Limits.budgetScope` is the switch
-that does it, it has shipped since 1.3.0, and `UsageSync` is what carries the
-peers' halves between devices (`SessionGuard.peerMs`).
+today unless a parent has shared a budget: `Limits.budgetScope` is the field
+that does it (carried and merged since 1.3.0; no face offers the switch yet —
+roadmap item J), and `UsageSync` is what carries the peers' halves between
+devices (`SessionGuard.peerMs`).
 
 The **day** those counters bucket into is `FamilyDay`'s, and only ever moves
 forward: `FamilyDay.rollover` keeps the later of the stored day and the clock's,
@@ -447,10 +455,18 @@ Settings.kt SettingsFlow
      Save & close → ConfigStore.save → LanClient.pushConfig to every device
 ```
 
-Sync loops in `MainViewModel` (parent role, every 5 minutes while home is up):
+The sync has four triggers, and the in-app one is not role-gated:
 
-- `syncConfigState` — hash compare, push if ours is newer, re-discover a
-  device that moved (`LanClient.rediscover`, per-device cooldown).
+- `syncConfigState` in `MainViewModel` every 5 minutes while the UI is up, on
+  any screen and on any device (a TV sits on its home for hours);
+  `ConfigSyncWorker` every 15 minutes whether or not the app is open; a
+  parent's save, which pushes at once; and the hub's `POST /sync-now` nudge.
+  All four run `ConfigSync.reconcile`: between two sectioned peers
+  `syncAction` answers only "nothing" or "merge" — it pushes a whole document
+  only to a legacy peer with no `syncV`. A device that moved is re-found with
+  `LanClient.rediscover` on a doubling per-device backoff. Which of the four
+  also rewrites the enforcer's prefs mirror is the subject of
+  `docs/HOW-IT-WORKS.md` §4 and `docs/ROADMAP.md` §10.1.
 - `syncWatchState` — pull+merge each device's watch state and verdicts, push
   the merged result back, cache stats.
 - `syncIndex` — master only: diff per-source index hashes, push changed sources.
@@ -475,6 +491,10 @@ Sync loops in `MainViewModel` (parent role, every 5 minutes while home is up):
 
 `{sfx}` is `""` for the first kid a device ever registered (it inherits the
 pre-profile stores) and `"_<profileId>"` for the rest — see `ProfileNamespace`.
+
+The table is the first kid's core stores. The full inventory — every prefs
+file and folder on a device and on the hub's volume, what rides cloud backup
+and what travels — is `docs/HOW-IT-WORKS.md` §10.
 
 ## Where to change what
 
