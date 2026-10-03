@@ -81,8 +81,13 @@ fun orderChannels(
     latestUpload: (String) -> Long?,
     seed: Long,
     addedAt: (String) -> Long = { 0L },
-    /** The kid's favourite channels, by url: first under every sort, in that sort's own order among themselves. */
-    favourites: Set<String> = emptySet()
+    /**
+     * The kid's favourite channels, by url: first under every sort, in that
+     * sort's own order among themselves. Required, with no default: the
+     * phone left it at none for a release, so its hearts never moved a tile
+     * while the browser's floated.
+     */
+    favourites: Set<String>
 ): List<Source> {
     val ordered = when (sort) {
         CHANNEL_ORDER_ALPHA -> channels.sortedBy { it.name.lowercase() }
@@ -135,12 +140,14 @@ fun defaultFilterFor(channelLayout: String): String =
 /**
  * The Surprise mix: every video a kid may see, shuffled — **seeded**.
  *
- * `MainViewModel` called bare `shuffled()`, which is the one ordering in the
- * product that cannot be shared by construction: two faces asked for "a
- * surprise" would produce two different surprises, and a child who reloaded
- * would get a third. A seed makes it a shuffle that holds still for a sitting
- * and is the same on the television and the tablet, which is what the chip
- * already promises everywhere else ([orderChannels]'s random, [filterVideos]'s).
+ * `MainViewModel` called bare `shuffled()`, so a child who backed out and
+ * came back got a different surprise. A seed makes it a shuffle that holds
+ * still for a sitting, which is what the chip already promises everywhere
+ * else ([orderChannels]'s random, [filterVideos]'s). The same pool and the
+ * same seed give the same mix on any face, but the faces never hold the same
+ * pool — a device draws from its own cached pages, the browser from the
+ * whole index — and each sitting mints its own seed. What the faces share
+ * is this rule, not a mix.
  *
  * Deduplicated by url first: a video on two of a family's channels should not
  * get two chances to come up.

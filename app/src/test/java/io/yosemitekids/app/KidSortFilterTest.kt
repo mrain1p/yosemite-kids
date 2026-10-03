@@ -38,7 +38,7 @@ class KidSortFilterTest {
     fun mostWatchedIsMostOpened() {
         assertEquals(
             listOf("UCa", "UCc", "UCb"),
-            orderChannels(channels, CHANNEL_ORDER_WATCHED, { opens[it] ?: 0 }, { latest[it] }, 1L).map { it.id }
+            orderChannels(channels, CHANNEL_ORDER_WATCHED, { opens[it] ?: 0 }, { latest[it] }, 1L, favourites = emptySet()).map { it.id }
         )
     }
 
@@ -46,7 +46,7 @@ class KidSortFilterTest {
     fun alphabeticalIgnoresCase() {
         assertEquals(
             listOf("Arthur", "Bluey", "Curious George"),
-            orderChannels(channels, CHANNEL_ORDER_ALPHA, { 0 }, { null }, 1L).map { it.name }
+            orderChannels(channels, CHANNEL_ORDER_ALPHA, { 0 }, { null }, 1L, favourites = emptySet()).map { it.name }
         )
     }
 
@@ -54,13 +54,13 @@ class KidSortFilterTest {
     fun reverseAlphabeticalIsTheAlphabetBackwards() {
         assertEquals(
             listOf("Curious George", "Bluey", "Arthur"),
-            orderChannels(channels, CHANNEL_ORDER_ALPHA_DESC, { 0 }, { null }, 1L).map { it.name }
+            orderChannels(channels, CHANNEL_ORDER_ALPHA_DESC, { 0 }, { null }, 1L, favourites = emptySet()).map { it.name }
         )
         // Not merely "the A-to-Z list reversed by accident of stability": the
         // two must be exact mirrors of each other for a distinct name set.
         assertEquals(
-            orderChannels(channels, CHANNEL_ORDER_ALPHA, { 0 }, { null }, 1L).reversed(),
-            orderChannels(channels, CHANNEL_ORDER_ALPHA_DESC, { 0 }, { null }, 1L)
+            orderChannels(channels, CHANNEL_ORDER_ALPHA, { 0 }, { null }, 1L, favourites = emptySet()).reversed(),
+            orderChannels(channels, CHANNEL_ORDER_ALPHA_DESC, { 0 }, { null }, 1L, favourites = emptySet())
         )
     }
 
@@ -79,13 +79,13 @@ class KidSortFilterTest {
         val added = mapOf(src("UCc", "Curious George").url to 5_000L)
         assertEquals(
             listOf("UCc", "UCb", "UCa"),
-            orderChannels(channels, CHANNEL_ORDER_ADDED, { 0 }, { null }, 1L, addedAt = { added[it] ?: 0L })
+            orderChannels(channels, CHANNEL_ORDER_ADDED, { 0 }, { null }, 1L, addedAt = { added[it] ?: 0L }, favourites = emptySet())
                 .map { it.id }
         )
         // With nothing stamped at all the order is exactly the list's.
         assertEquals(
             channels.map { it.id },
-            orderChannels(channels, CHANNEL_ORDER_ADDED, { 0 }, { null }, 1L).map { it.id }
+            orderChannels(channels, CHANNEL_ORDER_ADDED, { 0 }, { null }, 1L, favourites = emptySet()).map { it.id }
         )
     }
 
@@ -93,17 +93,17 @@ class KidSortFilterTest {
     fun latestVideoFirstAndUndatedLast() {
         assertEquals(
             listOf("UCb", "UCa", "UCc"),
-            orderChannels(channels, CHANNEL_ORDER_LATEST, { 0 }, { latest[it] }, 1L).map { it.id }
+            orderChannels(channels, CHANNEL_ORDER_LATEST, { 0 }, { latest[it] }, 1L, favourites = emptySet()).map { it.id }
         )
     }
 
     @Test
     fun randomHoldsStillForOneSeedAndMovesForAnother() {
-        val once = orderChannels(channels, CHANNEL_ORDER_RANDOM, { 0 }, { null }, 42L)
-        assertEquals(once, orderChannels(channels, CHANNEL_ORDER_RANDOM, { 0 }, { null }, 42L))
+        val once = orderChannels(channels, CHANNEL_ORDER_RANDOM, { 0 }, { null }, 42L, favourites = emptySet())
+        assertEquals(once, orderChannels(channels, CHANNEL_ORDER_RANDOM, { 0 }, { null }, 42L, favourites = emptySet()))
         assertEquals(channels.toSet(), once.toSet())
         // Some seed produces a different order (three items have six orders).
-        val orders = (1L..40L).map { orderChannels(channels, CHANNEL_ORDER_RANDOM, { 0 }, { null }, it) }.toSet()
+        val orders = (1L..40L).map { orderChannels(channels, CHANNEL_ORDER_RANDOM, { 0 }, { null }, it, favourites = emptySet()) }.toSet()
         assertNotEquals(1, orders.size)
     }
 

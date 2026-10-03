@@ -252,6 +252,21 @@ class HubKidHomeTest {
         assertEquals(0, setUp().search(leo, "  ").getJSONArray("videos").length())
     }
 
+    @Test
+    fun `search finds exactly what the index's rule finds in this kid's rows`() {
+        // The hub had its own copy of the match; now it runs ChannelIndex.search,
+        // the phone's, over the rows catalogueFor let through. "o" matches a
+        // row on every channel, the sibling's included, so the cut is visible.
+        val home = setUp()
+        for (q in listOf("mario kart", "o", "KART dinosaurs")) {
+            val hits = ids(home.search(leo, q).getJSONArray("videos")).toSet()
+            val rule = ChannelIndex.search(q, policy.catalogueFor(leo).flatMap { it.videos }).map { it.videoId }.toSet()
+            assertEquals(q, rule, hits)
+            assertFalse(q, "teenstuff01" in hits)
+        }
+        assertTrue(ChannelIndex.search("o", index.loadSource("UC2")).isNotEmpty())
+    }
+
     // --- what the payload carries that nothing else would notice ----------
 
     @Test

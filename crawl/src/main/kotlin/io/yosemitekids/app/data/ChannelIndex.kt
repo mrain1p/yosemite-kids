@@ -175,20 +175,11 @@ class ChannelIndex(private val dir: File) {
     /**
      * Token match over title + channel name, restricted to [visibleSourceIds]
      * (the active kid's whitelist view + parent rulings applied by the caller).
-     * Pure in-memory — fast enough to run per keystroke if we ever want to.
+     * The rule is the companion's [ChannelIndex.Companion.search]; this only
+     * streams the stored files through it, one source in memory at a time.
      */
-    fun search(query: String, visibleSourceIds: Set<String>): List<IndexedVideo> {
-        val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (terms.isEmpty()) return emptyList()
-        val out = mutableListOf<IndexedVideo>()
-        for (sourceId in visibleSourceIds) {
-            for (v in loadSource(sourceId)) {
-                val hay = (v.title + " " + v.channelName).lowercase()
-                if (terms.all { it in hay }) out += v
-            }
-        }
-        return out
-    }
+    fun search(query: String, visibleSourceIds: Set<String>): List<IndexedVideo> =
+        match(SearchRank.terms(query), visibleSourceIds.asSequence().flatMap { loadSource(it).asSequence() })
 
     // ---- storage ---------------------------------------------------------
 
@@ -639,5 +630,25 @@ class ChannelIndex(private val dir: File) {
 
         /** Live last-run info, so the settings line updates the moment a run lands. */
         val lastRun = kotlinx.coroutines.flow.MutableStateFlow<RunInfo?>(null)
+
+        /**
+         * The one search match: every term of [query] ([SearchRank.terms]) in
+         * the row's title or channel name, any case. The phone runs it over
+         * the stored files (the instance [search]); the hub over the rows
+         * `HubPolicy.catalogueFor` already let through, which it holds in
+         * memory. The hub had its own copy of the rule, identical until one
+         * of the two was changed.
+         */
+        fun search(query: String, rows: Iterable<IndexedVideo>): List<IndexedVideo> =
+            match(SearchRank.terms(query), rows.asSequence())
+
+        // A Sequence so the phone's file walk stays lazy: one source's rows in
+        // memory at a time, never the whole index flattened first.
+        private fun match(terms: List<String>, rows: Sequence<IndexedVideo>): List<IndexedVideo> =
+            if (terms.isEmpty()) emptyList()
+            else rows.filter { v ->
+                val hay = (v.title + " " + v.channelName).lowercase()
+                terms.all { it in hay }
+            }.toList()
     }
 }

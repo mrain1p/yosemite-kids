@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.CHANNEL_LAYOUT_POPULAR
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA_DESC
 import io.yosemitekids.app.data.CHANNEL_ORDER_LATEST
+import io.yosemitekids.app.data.CHANNEL_ORDER_RANDOM
 import io.yosemitekids.app.data.CHANNEL_ORDER_WATCHED
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.Profile
@@ -203,5 +204,32 @@ class HubKidListingTest {
         assertEquals(listOf("Zebras", "Mangoes", "Apples"), names(h.channels(leo, sort = CHANNEL_ORDER_ALPHA_DESC, seed = 1L).getJSONArray("channels")))
         // A sibling's channel cannot be hearted from here.
         assertNull(h.channelRow(leo, "UC9"))
+    }
+
+    @Test
+    fun `the home rail is in the Channels tab's order, hearts first, and says which are hearted`() {
+        // Config order is Apples, Zebras, Mangoes; the family asked for Z to A.
+        // The rail used to walk the config, so neither the family's order nor
+        // a heart ever reached it.
+        val h = home { it.copy(channelOrder = CHANNEL_ORDER_ALPHA_DESC) }
+        assertEquals(listOf("Zebras", "Mangoes", "Apples"), names(h.home(leo, null).getJSONArray("channels")))
+        lists.set(leo, HubSavedLists.Which.CHANNELS, h.channelRow(leo, "UC1")!!, true)
+        val rail = h.home(leo, null).getJSONArray("channels")
+        assertEquals(names(h.channels(leo, sort = null, seed = 1L).getJSONArray("channels")), names(rail))
+        assertEquals(listOf("Apples", "Zebras", "Mangoes"), names(rail))
+        // The hold menu opened from the rail can take the heart away again.
+        assertTrue(rail.getJSONObject(0).getBoolean("fav"))
+        assertFalse(rail.getJSONObject(1).getBoolean("fav"))
+        assertFalse(rail.getJSONObject(2).getBoolean("fav"))
+    }
+
+    @Test
+    fun `a family order of Random holds the home rail still from one visit to the next`() {
+        // /kid/home takes no seed, and a rail that reshuffled on every return
+        // from a video would reorder under the child's thumb.
+        val h = home { it.copy(channelOrder = CHANNEL_ORDER_RANDOM) }
+        val first = names(h.home(leo, null).getJSONArray("channels"))
+        repeat(5) { assertEquals(first, names(h.home(leo, null).getJSONArray("channels"))) }
+        assertEquals(setOf("Apples", "Mangoes", "Zebras"), first.toSet())
     }
 }

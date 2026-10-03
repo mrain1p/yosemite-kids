@@ -272,7 +272,9 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 ├── ChannelIndex.kt / IndexCrawler.kt / IndexCrawlRun.kt / IndexPull.kt
 │                       The index keeps each video's date and view count (roadmap
 │                       2M); a source YouTube refuses is marked gone, skipped for
-│                       a day and never a failed run
+│                       a day and never a failed run. ChannelIndex.search is the
+│                       one search match, over files on a device, over the
+│                       catalogue's rows on the hub
 ├── PlaybackCache.kt    Resolved streams for twenty minutes, keyed on page URL and
 │                       ceiling, forgotten whole on a playback failure
 ├── AiScreener.kt / ScreeningStore.kt   The screener and the verdict store
@@ -282,12 +284,15 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 ├── KidFilter.kt        The one row rule — the parent's blocks, the minimum
 │                       length, screening — that every shelf, both player rows,
 │                       search and the hub's catalogue run (guard 46); and
-│                       KidReach, which of the family's tiles a kid can reach
+│                       KidReach, which of the family's tiles, a channel's
+│                       own playlist rows and a shared device's downloads a
+│                       kid can reach
 ├── SearchRank.kt / SearchOrder.kt   How good a hit is for this child, and the
 │                       orders the results screen can honestly offer, with their
 │                       words (label); "Newest" since the index kept its dates
 ├── KidHome.kt          What a kid's home is made of, for both faces: keep
-│                       watching, history, suggestions, interleave, and
+│                       watching, history, suggestions, interleave,
+│                       channelAffinity (search's and suggestions' weight), and
 │                       FINISHED_FRACTION - the line between "watched" and "in
 │                       progress" that the shelves and the end card agree on
 ├── StreamChunker.kt    The range arithmetic googlevideo serves at speed, in one
@@ -570,7 +575,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change a kid-facing colour or the type scale | `core/.../ui/DesignTokens.kt` — `KidHues` (the four signals), `KID_DARK` / `KID_LIGHT` (the two looks), `KidType` (the ladder). `Theme.kt` and `KidTokens.kt` only bind them to Compose, and `:hub:generateKidTokensCss` writes the same table out as `/kid-tokens.css` for the browser. Guard 48 fails if either face states a value of its own; `KidTokensParityTest` fails if the two derivations disagree. The parent-facing palette (`AdminDarkColors`, `Settings*`) is still Theme.kt's own |
 | Change playback quality (Auto or a ceiling) | `NetworkQuality.kt` `QualityTargets` (`userMaxHeight`, `effectiveMaxHeight`), `Whitelist.qualityTv/qualityPhone`, the Playback settings page, `PlayerActivity.setQuality` |
 | Change how many videos a grid shows before "Show more" | `Whitelist.pageSize` → `UiState.pageSize` → `VideoGrid(pageSize = …)` |
-| Change the kid's sort/filter chips or their defaults | `HomeState.orderChannels` / `filterVideos` (pure), `KidPrefs` (per-kid persistence), `MainViewModel.setChannelSort` / `setHomeFilter` / `setChannelFilter`; chips in `HomeScreens.kt` (`ChannelSortChips`, `VideoFilterChips`) and `HomeShelves.kt` (`FeedControlRow`) |
+| Change the kid's sort/filter chips or their defaults | `orderChannels` / `filterVideos` in `:crawl` `ui/KidOrder.kt` (pure; favourites is a required argument, and the hub's home rail and Channels tab share `HubKidHome.ordered`), `KidPrefs` (per-kid persistence), `MainViewModel.setChannelSort` / `setHomeFilter` / `setChannelFilter`; chips in `HomeScreens.kt` (`ChannelSortChips`, `VideoFilterChips`) and `HomeShelves.kt` (`FeedControlRow`) |
 | Add, reorder or restyle a home shelf | `core/.../ui/HomeSections.kt` (the id, the catalogue and its title in `homeShelfTitle` — one list, so a browser home gets the shelf too), then its branch in `HomeShelves.kt` `drawShelves`, its branch in `kid.html`, and its count in `HomeShelfCounts.kt` — guard 33 fails if you do only one, guard 47 if the model comes back into `:app`. A parent's arrangement is `Whitelist.homeRows` (one `HomeRow` per shelf per home, edited only through `HomeRows.withOrder`, guard 70), read by every face through `homeRowsFor`; the editors are `cardRows` in the console and the phone's Listing page Sizes are `homeMetrics`; the hero is `PinnedHeroCarousel` (phone) / `PinnedHeroRow` (TV) |
 | Change what the pinned hero shows | Read: `Whitelist.pinsFor` → `MainViewModel.pinnedUrls` / `pinnedRow` → `resolvePins` in `:core` (fail-closed, generic over `PinnableSource` so the hub can call it, `core/src/test/HomeSectionsTest`). Write: `Pins.withRow` in `:core` — the only place a rank is minted, the cap applied or an invisible source refused (`PinsEditorTest`, guard 42) — reached from `SettingsPins.kt` on the phone and `cardPins()` in the hub's `index.html`, both declared as `listing-pins` in `SettingsSurface` |
 | Change what a kid is allowed to see | `KidFilter` in `:crawl` — the parent's blocks (`Whitelist.blockedIdsFor`), the minimum length and `Screening.isVisible`, the one row rule every shelf, both player rows, search and the hub's `catalogueFor`/`mayPlay` run (`KidFilterTest`, guard 46); which channels is `visibleTo`, joined to tiles by `KidReach.tilesFor`. `Screening.isVisible` / `needsScreening` is the verdict half (`ScreeningVisibilityTest`); `:app`'s `Screener` owns only the mutable state, the batching and the retries |

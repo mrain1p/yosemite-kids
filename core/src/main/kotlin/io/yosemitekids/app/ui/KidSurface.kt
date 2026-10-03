@@ -266,7 +266,7 @@ object KidSurface {
             emptyText = "Nothing found. Try another word.",
             kind = SurfaceKind.SCREEN,
             screen = "SearchResults",
-            rules = listOf("SearchRank.rank", "SearchRank.terms", "KidFilter"),
+            rules = listOf("SearchRank.rank", "SearchRank.terms", "ChannelIndex.search", "KidHome.channelAffinity", "KidFilter"),
             route = "/search",
             webReady = true
         ),
@@ -424,7 +424,9 @@ object KidSurface {
             route = "/surprise",
             rules = listOf("surpriseMix", "KidFilter"),
             webReady = true,
-            why = "Seeded on both faces now. :app called a bare shuffled(), which cannot agree between two faces by construction."
+            why = "Seeded on both faces, so a mix holds still for a sitting. The faces share the " +
+                "rule, not the mix: a device draws from its own cached pages and the browser from " +
+                "the whole index."
         ),
         KidSurfaceDef(
             id = "playlists",

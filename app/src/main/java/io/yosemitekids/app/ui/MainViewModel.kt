@@ -183,9 +183,12 @@ class MainViewModel(
      * screener (the tests) it consults no screening, as before.
      */
     private fun kidFilter(): KidFilter = screener?.let { rowRules.withRules(it.rules) } ?: rowRules
-    /** Channels that exist in the family config but belong to other kids —
-     *  used to keep their downloads off this kid's offline shelf. */
-    private var hiddenChannelNames: Set<String> = emptySet()
+    /**
+     * The tiles of channels in the family config that belong to other kids
+     * (KidReach.siblingTiles) — whose cached and indexed rows place a
+     * sibling's downloads, to keep them off this kid's offline shelf.
+     */
+    private var hiddenTiles: List<Source> = emptyList()
 
     /** The unfiltered videos behind the current screen; progress/filtering applied on top. */
     private var rawVideos: List<Video> = emptyList()
@@ -198,11 +201,22 @@ class MainViewModel(
     /**
      * The offline shelf through this kid's eyes: YouTube downloads follow
      * their channel's per-kid switches, local folders their own visibility.
+     *
+     * A download is placed by VIDEO ID ([siblingsDownloads]): it records its
+     * video and the uploader's name, never its source, and the name join this
+     * replaced lost both ways — a parent's label on a restricted channel
+     * renamed its tile, so that channel's downloads reached a sibling, and a
+     * download from one of this kid's own playlists vanished when its
+     * uploader shared a name with a sibling's channel. A
+     * download no source on the device holds stays: the parent approved it
+     * for this device. Cache and index reads — call off-main.
      */
-    private fun visibleDownloads(): List<Video> =
-        downloadStore?.downloadedVideos().orEmpty()
-            .filter { it.channelName !in hiddenChannelNames } +
+    private fun visibleDownloads(): List<Video> {
+        val done = downloadStore?.downloadedVideos().orEmpty()
+        val hide = siblingsDownloads(done.mapNotNullTo(HashSet()) { it.videoId })
+        return done.filter { v -> v.videoId.let { it == null || it !in hide } } +
             localLibrary?.videos(activeProfileId).orEmpty()
+    }
 
     private fun visibleDownloadUrls(): Set<String> =
         visibleDownloads().map { it.url }.toSet()
@@ -210,14 +224,35 @@ class MainViewModel(
     /**
      * Downloads still on their way — waiting on the parent's approval, queued,
      * or fetching. Not playable yet, which the card says with a percentage
-     * over a scrim; the same hold menu still cancels them.
+     * over a scrim; the same hold menu still cancels them. A sibling's are
+     * placed by video id, as in [visibleDownloads].
      */
-    private fun downloadsInFlight(): List<Video> =
-        downloadStore?.entries().orEmpty()
-            .filter { it.status != DownloadStatus.DONE }
-            .filter { it.video.channelName !in hiddenChannelNames }
+    private fun downloadsInFlight(): List<Video> {
+        val waiting = downloadStore?.entries().orEmpty().filter { it.status != DownloadStatus.DONE }
+        val hide = siblingsDownloads(waiting.mapNotNullTo(HashSet()) { it.video.videoId })
+        return waiting
+            .filter { e -> e.video.videoId.let { it == null || it !in hide } }
             .sortedByDescending { it.requestedAt }
             .map { it.video }
+    }
+
+    /**
+     * Which of [ids] only a sibling's source holds (KidReach.siblingsOnly).
+     * Reads nothing while the device has no downloads or the family has no
+     * restricted channels, and this kid's own rows only once a sibling's
+     * placed one. Each source counts its cached page and its index rows.
+     */
+    private fun siblingsDownloads(ids: Set<String>): Set<String> {
+        val theirs = hiddenTiles
+        if (ids.isEmpty() || theirs.isEmpty()) return emptySet()
+        // Lazy to the file: a source's index rows are parsed only if its
+        // cached page did not already settle every id in question.
+        fun on(s: Source): Sequence<String> = sequence {
+            for (v in videoCache.load(s.id)) v.videoId?.let { yield(it) }
+            channelIndex?.loadSource(s.id)?.forEach { yield(it.videoId) }
+        }
+        return KidReach.siblingsOnly(ids, theirs.asSequence().flatMap(::on), sources.asSequence().flatMap(::on))
+    }
 
     /** Downloaded video URL → bytes on disk, for the "channel · 142 MB" line. */
     private fun downloadSizes(): Map<String, Long> =
@@ -369,8 +404,13 @@ class MainViewModel(
      * kid's thumb each time is a bug, not a surprise. It moves on a
      * pull-to-refresh and on a fresh press of the Random chip ("mix again").
      * Cache reads for "latest video" — call off-main.
+     *
+     * [favourites] are the kid's hearted channels (urls), floated first as
+     * the browser floats them. This left them out for a release, so a heart
+     * changed the icon and never moved the tile; a caller passes the set it
+     * already holds, since the store is a file and goHome sorts on main.
      */
-    private fun sortByUsage(channels: List<Source>) =
+    private fun sortByUsage(channels: List<Source>, favourites: Set<String>) =
         orderChannels(
             channels, effectiveChannelSort(),
             opens = { usage.opens(it) },
@@ -378,7 +418,8 @@ class MainViewModel(
             seed = shuffleSeed,
             // By URL. See orderChannels: an id join here silently loses every
             // @handle entry the moment resolution canonicalizes it.
-            addedAt = { url -> firstSeen?.addedAt(url) ?: 0L }
+            addedAt = { url -> firstSeen?.addedAt(url) ?: 0L },
+            favourites = favourites
         )
 
     private fun effectiveChannelSort(): String = kidChannelSort ?: channelOrder
@@ -459,25 +500,31 @@ class MainViewModel(
             screen = Screen.SearchResults(q), loading = true, videos = emptyList(),
             held = 0, searchScreening = null, error = null
         )
-        val visibleIds = withContext(Dispatchers.IO) {
-            visibleSources(sources).map { it.id }.toSet()
+        val visible = withContext(Dispatchers.IO) { visibleSources(sources) }
+        val visibleIds = visible.map { it.id }.toSet()
+        // Dedup: the same video indexed under two sources is one result.
+        val hits = withContext(Dispatchers.IO) {
+            index.search(q, visibleIds).map { it.toVideo() }.distinctBy { it.url }
         }
-        val hits = withContext(Dispatchers.IO) { index.search(q, visibleIds) }
         val terms = io.yosemitekids.app.data.SearchRank.terms(q)
         // What this kid's own history says, gathered once for the whole result
-        // set rather than per candidate. Affinity is keyed by channel NAME
-        // because that is what a result carries; `opens` is stored per source
-        // id, so the two are joined here, in the one place that holds both.
+        // set rather than per candidate. Affinity is KidHome.channelAffinity,
+        // the browser's own: watched videos per channel, joined by url to the
+        // rows this face holds (the visible caches and the hits themselves).
+        // It was tile opens here, which the hub cannot know, so one query
+        // ranked differently on a tablet and in a browser.
         val signals = withContext(Dispatchers.IO) {
+            val watchedNow = history.all()
             io.yosemitekids.app.data.SearchRank.Signals(
-                channelAffinity = sources.associate { it.name to usage.opens(it.id) },
+                channelAffinity = KidHome.channelAffinity(
+                    watchedNow.watchPoints(), visible.flatMap { videoCache.load(it.id) } + hits
+                ),
                 favourites = watchlistStore.urls(),
-                watched = history.all().keys
+                watched = watchedNow.keys
             )
         }
-        // Dedup: the same video indexed under two sources is one result.
-        //
-        // The index match is a bare "every term appears somewhere in the title
+        // The index match (ChannelIndex.search, the browser's rule too) is a
+        // bare "every term appears somewhere in the title
         // or the channel name", which is the right filter and a useless order —
         // it returned the family's whole back catalogue in whatever order the
         // sources iterated. A child looking for something she loves had to
@@ -491,7 +538,7 @@ class MainViewModel(
         // queue below walks them.
         val f = kidFilter()
         searchMatches = io.yosemitekids.app.data.SearchRank.rank(
-            hits.map { it.toVideo() }.distinctBy { it.url }.filterNot(f::ruledOut),
+            hits.filterNot(f::ruledOut),
             terms, q, signals
         ) { io.yosemitekids.app.data.SearchRank.Key(it.title, it.channelName, it.url) }
         searchWindow = 0
@@ -790,6 +837,8 @@ class MainViewModel(
         val rows = LinkedHashMap<String, List<VideoItem>>()
         val titles = LinkedHashMap<String, String>()
         val f = kidFilter()
+        // Built only if a playlist row is on this home.
+        val reach by lazy { playlistReach() }
         for (section in _state.value.homeSections) {
             if (!section.enabled || !HomeRowKind.isCustom(section.id)) continue
             val ref = HomeRowKind.refOf(section.id) ?: continue
@@ -803,8 +852,13 @@ class MainViewModel(
                 title = channels.firstNotNullOfOrNull { ch ->
                     playlistsCache?.load(ch.id)?.firstOrNull { it.id == ref }?.name
                 } ?: "Playlist"
-                videos = videoCache.load(ref)
-                if (videos.isEmpty() && requestedPlaylistRows.add(ref)) fetchPlaylistRow(ref, title)
+                val cached = videoCache.load(ref)
+                if (cached.isEmpty() && requestedPlaylistRows.add(ref)) fetchPlaylistRow(ref, title)
+                // A channel's playlist made a home row is cut to this kid's
+                // reach, as its page is (KidReach.keeps). A playlist the parent
+                // added as a source is one of theirs, so every row of it is
+                // already on their sources and stays.
+                videos = cached.filter(reach::keeps)
             }
             val items = videos.asSequence()
                 .filter(f::passes)
@@ -838,12 +892,13 @@ class MainViewModel(
         val distinct = channels.distinctBy { it.id }
         // Tiles/rows/badges all re-read every source's cache file — a whole
         // whitelist of disk reads, so computed off-main, applied in one write.
+        // The hearts are read first: they order the tiles as well as drawing them.
+        val favouriteChannels = withContext(Dispatchers.IO) { channelFavStore?.urls().orEmpty() }
         val (tiles, keepWatching, badges) = withContext(Dispatchers.IO) {
-            Triple(sortByUsage(visibleSources(distinct)), keepWatchingRow(), computeNewBadges())
+            Triple(sortByUsage(visibleSources(distinct), favouriteChannels), keepWatchingRow(), computeNewBadges())
         }
         val time = withContext(Dispatchers.IO) { screenTime() }
         val (feed, recent) = withContext(Dispatchers.IO) { buildFeed(tiles) to historyRow() }
-        val favouriteChannels = withContext(Dispatchers.IO) { channelFavStore?.urls().orEmpty() }
         val suggested = withContext(Dispatchers.IO) { suggestionsRow(tiles) }
         // Pins resolve against `tiles`, never against `sources` or the
         // whitelist: `tiles` is what this kid may actually see.
@@ -1197,7 +1252,7 @@ class MainViewModel(
                 tileByUrl = list.sources.associate { e -> e.url to ContentWarm.tileFor(e, cachedByUrl[e.url]) }
                 settleTiles()
                 publishChannels(sources)
-                // hiddenChannelNames just settled — re-derive the offline badges.
+                // hiddenTiles just settled — re-derive the offline badges.
                 refreshDownloadState()
                 _state.value = _state.value.copy(refreshing = false) // pull completes here
                 refreshInFlight = false
@@ -1257,7 +1312,7 @@ class MainViewModel(
     }
 
     /**
-     * Sets what the tiles decide: the names hidden from this kid, the channel
+     * Sets what the tiles decide: the tiles hidden from this kid, the channel
      * notes, and the visible subset that is published. The full entry list
      * resolves and caches (tile art is shared by every kid); only the active
      * kid's subset is published. Matched by URL, never id: resolution
@@ -1265,13 +1320,9 @@ class MainViewModel(
      * silently drops every non-UC entry once its real identity comes back.
      */
     private fun applyTiles(list: Whitelist, all: List<Source>) {
-        val byUrl = all.associateBy { it.url }
-        // Which channel names belong to entries this kid can't see —
-        // resolved from whatever names we have at this point.
-        hiddenChannelNames = list.sources
-            .filterNot { it.visibleTo(activeProfileId) }
-            .mapNotNull { e -> byUrl[e.url]?.name ?: e.label }
-            .toSet()
+        // The tiles of entries this kid can't see, by URL like the visible
+        // ones: their rows are what place a sibling's downloads.
+        hiddenTiles = KidReach.siblingTiles(list, activeProfileId, all)
         // Channel notes ride the same name resolution as the tiles:
         // verdict-time lookups only have a video's uploader name, so the map
         // re-derives whenever the resolved names improve.
@@ -1499,7 +1550,7 @@ class MainViewModel(
             val includeFinished = includeFinishedNow()
             // Tiles and the resume row walk the per-source cache files — off-main.
             val (tiles, keepWatching) = withContext(Dispatchers.IO) {
-                sortByUsage(visibleSources(sources.distinctBy { it.id })) to keepWatchingRow()
+                sortByUsage(visibleSources(sources.distinctBy { it.id }), _state.value.favouriteChannels) to keepWatchingRow()
             }
             // A channel re-splits instead: writing the flat list here first
             // would flash every watched video back into the grid for a frame.
@@ -1531,8 +1582,16 @@ class MainViewModel(
             // (every return from the player) must not empty the shelf.
             _state.value.screen == Screen.History
 
-    /** Raw videos on the current screen hidden by the screener (no verdict yet or held for review). */
-    private fun heldByScreening(): Int = rawVideos.count(kidFilter()::held)
+    /**
+     * Raw videos on the current screen hidden by the screener (no verdict yet
+     * or held for review). On a channel's own playlist, only those the kid
+     * could reach: a stranger's video is not "waiting" for them.
+     */
+    private fun heldByScreening(): Int {
+        val f = kidFilter()
+        val reach = ownPlaylistReach()
+        return rawVideos.count { f.held(it) && reach?.keeps(it) != false }
+    }
 
     /**
      * Which of this channel's videos were already finished when it opened —
@@ -1554,7 +1613,12 @@ class MainViewModel(
         // just dim); the parent's layout setting only reorders. The watched
         // ones are *also* the History tile that leads the grid — a place to
         // find "that one again", not a shelf they were exiled to.
-        val items = orderForLayout(annotated(includeFinished = true))
+        val all = orderForLayout(annotated(includeFinished = true))
+        // The pump measures the grid before a channel's own playlist is cut
+        // to this kid's reach, so it asks YouTube for exactly the pages it
+        // asked for before the cut existed - never more to make up the gap.
+        gridFill = all.size
+        val items = ownPlaylistReach()?.let { r -> all.filter { r.keeps(it.video) } } ?: all
         val watched = orderByWatched(items.filter { it.isFinished() }) { url ->
             history.progress(url)?.lastWatchedAt ?: 0L
         }
@@ -1601,8 +1665,8 @@ class MainViewModel(
         // here is the whole point.
         val recent = watched.entries.sortedByDescending { it.value.lastWatchedAt }
         val titles = recent.mapNotNull { byUrl[it.key]?.title }.take(SUGGEST_HISTORY_DEPTH)
-        val affinity = recent.mapNotNull { byUrl[it.key]?.channelName }
-            .groupingBy { it }.eachCount()
+        // The same affinity search ranks by, on this face and the browser's.
+        val affinity = KidHome.channelAffinity(watched.watchPoints(), known)
 
         val candidates = known.asSequence()
             .filter { it.url !in watched }
@@ -1785,6 +1849,7 @@ class MainViewModel(
      */
     fun openChannel(source: Source, parent: Source? = null) = viewModelScope.launch {
         playlistParent = parent
+        ownPlaylist = null
         usage.bump(source.id)
         // A fresh visit is a fresh mix for the Random chip.
         channelShuffleSeed = kotlin.random.Random.nextLong()
@@ -1816,7 +1881,18 @@ class MainViewModel(
         // time — see [finishedOnArrival].
         finishedOnArrival.clear()
         gridTarget = SCREENFUL
+        gridFill = 0
         pagesThisPump = 0
+        // A channel's own playlist can hold anyone's videos - a collab, a
+        // favourite of the channel's, a stranger - so its page shows only
+        // what this kid can already reach (KidReach.keeps). A playlist the
+        // parent added as a source is one of this kid's sources and is
+        // shown whole. Tested against the sources rather than [parent]: the
+        // all-playlists page and a home row open a channel's playlist with
+        // no parent at all.
+        if (source.kind == SourceKind.PLAYLIST && sources.none { it.id == source.id || it.url == source.url }) {
+            ownPlaylist = source.id to withContext(Dispatchers.IO) { playlistReach() }
+        }
 
         // Paint instantly from the last visit; refresh silently underneath.
         val cachedVideos = withContext(Dispatchers.IO) { videoCache.load(source.id) }
@@ -1920,6 +1996,23 @@ class MainViewModel(
     /** Which channel a playlist page was opened from, so back returns there rather than home. */
     private var playlistParent: Source? = null
 
+    /**
+     * The open page's source id and what of it this kid can reach, when that
+     * page is a channel's own playlist (see openChannel); null on any other
+     * page. Keyed by id so a later screen never inherits the cut.
+     */
+    private var ownPlaylist: Pair<String, KidReach>? = null
+
+    /** [ownPlaylist]'s reach while its page (or that page's Watched shelf) is the one showing. */
+    private fun ownPlaylistReach(): KidReach? =
+        ownPlaylist?.takeIf { (id, _) -> channelSource()?.id == id }?.second
+
+    /**
+     * This kid's reach over their own sources' cached rows (KidReach.of):
+     * the rule a channel's playlist is cut by. Cache reads — call off-main.
+     */
+    private fun playlistReach(): KidReach = KidReach.of(sources.map { it to videoCache.load(it.id) })
+
     /** The same, for a Surprise drawn from one channel's page. Null for the app-wide one. */
     private var surpriseParent: Source? = null
 
@@ -1952,9 +2045,15 @@ class MainViewModel(
                 videos = page.videos
             }
             val items = withContext(Dispatchers.IO) {
+                // The channel's own playlist, so cut to what this kid can
+                // reach, as the playlist's page is (KidReach.keeps). Taken per
+                // row: on a cold channel its page 1 may land between rows, and
+                // with it the channel's own uploader name.
+                val reach = playlistReach()
                 videos.asSequence()
                     .filter { it.durationSeconds !in 1..60 }
                     .filter(kidFilter()::passes)
+                    .filter(reach::keeps)
                     .map { VideoItem(it, history.progress(it.url)?.fraction) }
                     .filter { !it.isFinished() }
                     .take(YOU_PAGE_MAX)
@@ -2045,9 +2144,11 @@ class MainViewModel(
         // Instant pool from the per-channel disk caches; fall back to a live fetch.
         val diskPool = withContext(Dispatchers.IO) { channels.flatMap { videoCache.load(it.id) } }
         if (diskPool.isNotEmpty()) {
-            // Seeded, so this sitting's mix holds still across a redraw and is
-            // the same mix the browser would produce from the same seed. A bare
-            // shuffled() is the one ordering that cannot be shared by construction.
+            // Seeded, so this sitting's mix holds still across a redraw. It is
+            // not the browser's mix and cannot be: this pool is this device's
+            // cached pages, the hub's is the whole crawled index, and every
+            // sitting on either face mints its own seed. What the faces share
+            // is the rule (surpriseMix): deduplicated, seeded, capped.
             rawVideos = surpriseMix(diskPool, surpriseSeed)
             _state.value = _state.value.copy(loading = false, videos = annotated(includeFinished = false), held = heldByScreening())
             kickScreening(rawVideos)
@@ -2093,7 +2194,7 @@ class MainViewModel(
         // Fresh demand: aim a screenful past what's showing and restore the
         // page budget, including while a fetch is already in flight — that one
         // will pick the raised target up when it lands.
-        gridTarget = maxOf(gridTarget, _state.value.videos.size + SCREENFUL)
+        gridTarget = maxOf(gridTarget, gridFill + SCREENFUL)
         pagesThisPump = 0
         fetchNextPage()
     }
@@ -2142,7 +2243,7 @@ class MainViewModel(
      */
     private fun pumpUntilFilled() {
         val source = (_state.value.screen as? Screen.ChannelVideos)?.source ?: return
-        if (_state.value.videos.size < gridTarget &&
+        if (gridFill < gridTarget &&
             uploadsNextPage != null &&
             pagesThisPump < MAX_PAGES_PER_PUMP
         ) {
@@ -2159,6 +2260,13 @@ class MainViewModel(
 
     /** How much new grid one scroll nudge (or a channel opening) should buy. */
     private var gridTarget = 0
+
+    /**
+     * How long the open grid is before a channel's own playlist is cut to
+     * this kid's reach — what [gridTarget] is measured against (publishChannel
+     * sets it). On every other page it is simply the grid's length.
+     */
+    private var gridFill = 0
 
     /** Pages spent since the last nudge — see [pumpUntilFilled]. */
     private var pagesThisPump = 0
@@ -2607,12 +2715,13 @@ class MainViewModel(
         uploadsNextPage = null
         finishedOnArrival.clear()
         gridTarget = 0
+        gridFill = 0
         pagesThisPump = 0
         _state.value = _state.value.copy(
             screen = Screen.Home, videos = emptyList(), held = 0, loading = false, error = null,
             channelWatched = emptyList(), watchedTileAt = null, scrollTo = null,
             // Re-rank right away so a freshly opened channel climbs immediately.
-            channels = sortByUsage(_state.value.channels)
+            channels = sortByUsage(_state.value.channels, _state.value.favouriteChannels)
         )
         // Called synchronously from BackHandler — the rows re-read every source's
         // cache file, so they refresh off-main after the screen has switched.

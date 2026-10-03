@@ -28,7 +28,11 @@ object SearchRank {
      * stays testable without a device.
      */
     data class Signals(
-        /** Channel name to a monotone "how much this kid watches it" score. */
+        /**
+         * Channel name → how many of its videos this kid has watched. Build it
+         * with [KidHome.channelAffinity], the one derivation every face uses
+         * (it was tile opens on the phone and watch counts on the hub).
+         */
         val channelAffinity: Map<String, Int> = emptyMap(),
         /** Video urls the kid hearted. */
         val favourites: Set<String> = emptySet(),

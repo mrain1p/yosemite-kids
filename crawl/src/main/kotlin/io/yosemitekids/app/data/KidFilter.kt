@@ -121,20 +121,97 @@ class KidFilter(
 }
 
 /**
- * Which of the cached tiles a kid can reach. The tile cache is the whole
- * family's — every refresh saves every entry's tile — so a reader that
- * takes it whole reaches a sibling's channels: the player's Similar row did,
- * and it found autoplay's source by uploader name across the same list.
+ * Which of the family's tiles, playlist rows and downloads a kid can reach.
+ * The tile cache is the whole family's — every refresh saves every entry's
+ * tile — so a reader that takes it whole reaches a sibling's channels: the
+ * player's Similar row did, and it found autoplay's source by uploader name
+ * across the same list.
+ *
+ * An instance answers one narrower question, for a channel's OWN playlist
+ * (one opened from a channel's page or made a home row, never one the
+ * parent added as a source): a channel curates whatever it likes into its
+ * playlists, a stranger's videos included, and the kid's rows must not reach
+ * past their own channels through it. [keeps] a row whose uploader is one
+ * of this kid's channels, or that already sits on one of their sources. The
+ * browser gets the same answer another way — it only ever draws a playlist's
+ * indexed rows that are in the kid's catalogue. The uploader half exists
+ * because a phone's caches are shallow: catalogue membership alone would
+ * empty a channel's playlist of its own back catalogue.
  */
-object KidReach {
+class KidReach(
+    /** Uploader names of this kid's CHANNEL sources, from their cached rows (never the tile name, which a label renames). */
+    private val uploaders: Set<String>,
+    /** Every video id on any of this kid's sources. */
+    private val videoIds: Set<String>
+) {
 
-    /**
-     * The tiles of entries visible to [kidId], in [tiles]' order. Joined by
-     * URL, never by id or name: resolution canonicalizes `@handle` and
-     * `user/` ids to their UC… form, and a parent's label renames a tile.
-     */
-    fun tilesFor(config: Whitelist, kidId: String?, tiles: List<Source>): List<Source> {
-        val mine = config.sources.filter { it.visibleTo(kidId) }.mapTo(HashSet()) { it.url }
-        return tiles.filter { it.url in mine }
+    fun keeps(v: Video): Boolean {
+        val id = v.videoId
+        return (v.channelName.isNotBlank() && v.channelName in uploaders) || (id != null && id in videoIds)
+    }
+
+    companion object {
+
+        /**
+         * The tiles of entries visible to [kidId], in [tiles]' order. Joined by
+         * URL, never by id or name: resolution canonicalizes `@handle` and
+         * `user/` ids to their UC… form, and a parent's label renames a tile.
+         */
+        fun tilesFor(config: Whitelist, kidId: String?, tiles: List<Source>): List<Source> {
+            val mine = config.sources.filter { it.visibleTo(kidId) }.mapTo(HashSet()) { it.url }
+            return tiles.filter { it.url in mine }
+        }
+
+        /**
+         * The reach of a kid whose sources and their cached rows are [mine].
+         * Only a CHANNEL source vouches for its uploader: a playlist source's
+         * rows can be anyone's, so they count by id alone.
+         */
+        fun of(mine: List<Pair<Source, List<Video>>>): KidReach {
+            val uploaders = HashSet<String>()
+            val ids = HashSet<String>()
+            for ((source, rows) in mine) {
+                for (v in rows) {
+                    if (source.kind == SourceKind.CHANNEL && v.channelName.isNotBlank()) uploaders += v.channelName
+                    v.videoId?.let { ids += it }
+                }
+            }
+            return KidReach(uploaders, ids)
+        }
+
+        /**
+         * The tiles of entries [kidId] may NOT see — what [tilesFor] leaves
+         * out, minus any URL that a visible entry also names (two entries for
+         * one channel, one of them restricted, is still a channel they have).
+         */
+        fun siblingTiles(config: Whitelist, kidId: String?, tiles: List<Source>): List<Source> {
+            val (mine, theirs) = config.sources.partition { it.visibleTo(kidId) }
+            val mineUrls = mine.mapTo(HashSet()) { it.url }
+            val theirUrls = theirs.mapTo(HashSet()) { it.url }.apply { removeAll(mineUrls) }
+            return tiles.filter { it.url in theirUrls }
+        }
+
+        /**
+         * Which of the downloads [want] (video ids) belong to a sibling: held
+         * by a source only they may see ([theirs]) and by none of this kid's
+         * ([mine]). A download records its video and uploader name, never its
+         * source, so the video id is the only join every cache row, index row
+         * and download shares — and a parent's label renames a channel, which
+         * is how a name join let a restricted channel's downloads through.
+         * A download no source holds stays: the parent approved it for this
+         * device, as they did a sideloaded file. Neither sequence is read
+         * when there is nothing to place, and [mine] only when [theirs]
+         * placed something.
+         */
+        fun siblingsOnly(want: Set<String>, theirs: Sequence<String>, mine: Sequence<String>): Set<String> {
+            if (want.isEmpty()) return emptySet()
+            val placed = theirs.filterTo(HashSet()) { it in want }
+            if (placed.isEmpty()) return emptySet()
+            val alsoMine = HashSet<String>()
+            for (id in mine) {
+                if (id in placed && alsoMine.add(id) && alsoMine.size == placed.size) break
+            }
+            return placed - alsoMine
+        }
     }
 }

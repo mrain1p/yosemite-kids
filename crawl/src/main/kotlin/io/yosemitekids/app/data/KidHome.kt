@@ -163,6 +163,30 @@ object KidHome {
     }
 
     /**
+     * Which channels this kid lives in: channel name → how many distinct
+     * videos of it they have watched, joined to [known] by url (first match
+     * wins, as in [history]). A watch the caller holds no row for counts for
+     * nothing — there is no channel name to credit it to.
+     *
+     * Built from watch history because that is the one thing every face
+     * has. The phone's search used to weigh by tile opens, which the hub
+     * cannot know, so the same query ranked differently on a tablet and in
+     * a browser; suggestions already counted watches, spelled out twice.
+     * Search ([SearchRank.Signals.channelAffinity]) and [suggestions] both
+     * take this, on every face.
+     */
+    fun channelAffinity(watched: Map<String, WatchPoint>, known: List<Video>): Map<String, Int> {
+        if (watched.isEmpty()) return emptyMap()
+        val byUrl = HashMap<String, Video>(known.size)
+        for (v in known) byUrl.putIfAbsent(v.url, v)
+        return watched.entries.asSequence()
+            .filter { it.value.lastWatchedAt > 0 }
+            .mapNotNull { byUrl[it.key]?.channelName }
+            .groupingBy { it }
+            .eachCount()
+    }
+
+    /**
      * Keep watching: partially-watched, unfinished videos, most recently
      * watched first.
      *

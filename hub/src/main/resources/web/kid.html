@@ -770,8 +770,10 @@
         if (r) channel.fav = r.on;
         dlg.close();
         // Redrawn from the hub in the order the kid had: the heart moves the
-        // channel to the front, and that is the hub's doing, not this page's.
+        // channel to the front, on the Channels tab and on the home rail
+        // alike, and that is the hub's doing, not this page's.
         if (state.view === "channels") loadChannels(state.channelsSort, state.channelsSeed);
+        if (state.view === "home") loadHome();
       });
     };
     rows.appendChild(b);

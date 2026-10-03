@@ -241,13 +241,23 @@ class HubKidHome(
         out.put("pinned", pins)
 
         // --- the channels rail ------------------------------------------
+        // The Channels tab's own order ([ordered]), hearts first, as the
+        // phone's rail. No sort, because /kid/home takes none: the family's
+        // order, or A to Z where this box cannot produce it. The seed is this
+        // kid's and never moves, so a family order of Random is one shuffle
+        // that holds across every return from a video - a rail that reorders
+        // under a thumb is a bug - and the Channels tab still mixes on demand.
+        // Each row says `fav`, so the hold menu opened here can take a heart
+        // away as well as give one.
+        val rail = ordered(kidId, catalogue, sort = null, seed = kidId.hashCode().toLong())
         val channels = JSONArray()
-        for (source in catalogue) {
+        for (source in rail.rows) {
             channels.put(
                 JSONObject()
                     .put("id", source.entry.id)
                     .put("name", nameOf(source))
                     .put("count", source.videos.size)
+                    .put("fav", source.entry.url in rail.favourites)
                     // The channel's picture since 1.11.0 (the crawl keeps it); its
                     // newest video only for a channel indexed before that.
                     .put("thumb", policy.index.state(source.entry.id)?.avatarUrl ?: source.videos.firstOrNull()?.thumbnailUrl.orEmpty())
@@ -295,8 +305,7 @@ class HubKidHome(
                     watchedTitles = recent.mapNotNull { byUrl[it.key]?.title },
                     candidates = videos.filter { it.url !in watched }.distinctBy { it.url },
                     video = { it },
-                    channelAffinity = recent.mapNotNull { byUrl[it.key]?.channelName }
-                        .groupingBy { it }.eachCount(),
+                    channelAffinity = KidHome.channelAffinity(watched, videos),
                     limit = KidHome.SUGGEST_ROW_MAX
                 ).map { it to 0f },
                 watched,
@@ -412,7 +421,38 @@ class HubKidHome(
      * the way the phone reads its cache, the newest ten rows of each channel.
      */
     fun channels(kidId: String, sort: String?, seed: Long): JSONObject {
-        val catalogue = policy.catalogueFor(kidId)
+        val ordered = ordered(kidId, policy.catalogueFor(kidId), sort, seed)
+        val arr = JSONArray()
+        for (row in ordered.rows) {
+            arr.put(
+                JSONObject()
+                    .put("id", row.entry.id)
+                    .put("name", nameOf(row))
+                    .put("count", row.videos.size)
+                    .put("fav", row.entry.url in ordered.favourites)
+                    .put("thumb", policy.index.state(row.entry.id)?.avatarUrl ?: row.videos.firstOrNull()?.thumbnailUrl.orEmpty())
+            )
+        }
+        return JSONObject()
+            .put("sort", ordered.sort)
+            .put("seed", seed)
+            .put("channels", arr)
+            .put("sorts", JSONArray().put(sortJson(CHANNEL_ORDER_ALPHA, "A to Z"))
+                .put(sortJson(CHANNEL_ORDER_ALPHA_DESC, "Z to A"))
+                .put(sortJson(CHANNEL_ORDER_RANDOM, "Random"))
+                .put(sortJson(io.yosemitekids.app.data.CHANNEL_ORDER_LATEST, "Latest video")))
+    }
+
+    /** This kid's channels in order: the sort actually used, the rows, and the hearts that floated. */
+    private class Ordered(val sort: String, val rows: List<HubPolicy.VisibleSource>, val favourites: Set<String>)
+
+    /**
+     * The hub's one channel order, [orderChannels] from `:crawl` with this
+     * kid's hearts. The home rail and the Channels tab both ask here: the
+     * rail used to walk the catalogue in config order, so a heart never
+     * moved it and the family's order never reached it.
+     */
+    private fun ordered(kidId: String, catalogue: List<HubPolicy.VisibleSource>, sort: String?, seed: Long): Ordered {
         // No sort asked for is the parent's "Channel row order" - the same
         // family default the phone and the television open on (honouredBy in
         // SettingsSurface). Where the parent chose an order this box cannot
@@ -444,26 +484,7 @@ class HubKidHome(
             seed = seed,
             favourites = favourites
         )
-        val arr = JSONArray()
-        for (source in ordered) {
-            val row = byId[source.id] ?: continue
-            arr.put(
-                JSONObject()
-                    .put("id", source.id)
-                    .put("name", source.name)
-                    .put("count", row.videos.size)
-                    .put("fav", source.url in favourites)
-                    .put("thumb", policy.index.state(source.id)?.avatarUrl ?: row.videos.firstOrNull()?.thumbnailUrl.orEmpty())
-            )
-        }
-        return JSONObject()
-            .put("sort", effective)
-            .put("seed", seed)
-            .put("channels", arr)
-            .put("sorts", JSONArray().put(sortJson(CHANNEL_ORDER_ALPHA, "A to Z"))
-                .put(sortJson(CHANNEL_ORDER_ALPHA_DESC, "Z to A"))
-                .put(sortJson(CHANNEL_ORDER_RANDOM, "Random"))
-                .put(sortJson(io.yosemitekids.app.data.CHANNEL_ORDER_LATEST, "Latest video")))
+        return Ordered(effective, ordered.mapNotNull { byId[it.id] }, favourites)
     }
 
     private fun sortJson(id: String, label: String) =
@@ -486,10 +507,11 @@ class HubKidHome(
     /**
      * A random mix across every channel this kid may see — [surpriseMix].
      *
-     * Seeded, which is the whole reason that function exists: the phone called
-     * a bare `shuffled()`, and a shuffle with no seed is the one ordering two
-     * faces cannot agree on. The page sends the seed back on a reload so a
-     * child's mix holds still for the sitting.
+     * Seeded, so a mix holds still for a sitting: the page sends the seed back
+     * on a reload and omits it to ask for a new one. It is not the phone's
+     * mix and cannot be - this pool is the whole crawled index, a device's is
+     * its own cached pages, and every sitting on either face mints its own
+     * seed. What the faces share is the rule: deduplicated, seeded, capped.
      */
     fun surprise(kidId: String, seed: Long): JSONObject {
         val watched = history.pointsFor(kidId)
@@ -661,15 +683,15 @@ class HubKidHome(
         val catalogue = policy.catalogueFor(kidId)
         val watched = history.pointsFor(kidId)
         val saved = savedFor(kidId)
-        val videos = catalogue.flatMap { it.videos }.map { it.toVideo() }.distinctBy { it.url }
-        val hits = if (terms.isEmpty()) emptyList() else videos.filter { v ->
-            val hay = (v.title + " " + v.channelName).lowercase()
-            terms.all { it in hay }
-        }
+        val rows = catalogue.flatMap { it.videos }
+        val videos = rows.map { it.toVideo() }.distinctBy { it.url }
+        // The phone's two functions over the rows catalogueFor let through:
+        // ChannelIndex.search is the match (this file had its own copy of
+        // the rule) and KidHome.channelAffinity the weight, so one query
+        // ranks the same on a tablet and here.
+        val hits = ChannelIndex.search(query, rows).map { it.toVideo() }.distinctBy { it.url }
         val signals = SearchRank.Signals(
-            channelAffinity = watched.entries.sortedByDescending { it.value.lastWatchedAt }
-                .mapNotNull { e -> videos.firstOrNull { it.url == e.key }?.channelName }
-                .groupingBy { it }.eachCount(),
+            channelAffinity = KidHome.channelAffinity(watched, videos),
             // A hearted video ranks higher here as it does on the phone; the
             // page used to send an empty set (roadmap 2N).
             favourites = saved.favorites,

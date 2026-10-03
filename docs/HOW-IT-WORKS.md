@@ -436,8 +436,11 @@ grows with the index. → `ROADMAP.md` §10.5.
 
 Shelves, shared from `:core`/`:crawl` and fed differently per face:
 `KidHome` (Keep watching, suggestions by title-keyword overlap with history —
-no model, no network, 12 rows), `KidOrder` (channel order; favourites float on
-the browser only, because the phone never passes them), `SearchRank`/`SearchOrder`,
+no model, no network, 12 rows), `KidOrder` (channel order; hearted channels
+float first on every face, because favourites is a required argument),
+`SearchRank`/`SearchOrder` (the hit rule is `ChannelIndex.search` on both
+faces, and channel affinity is `KidHome.channelAffinity` over the kid's watch
+history on both faces; suggestions weigh by the same function),
 `HomeSections` (the pinned hero joins against the already-filtered list and
 fails closed; the row list reconciles against this build's shelves). "New"
 has four meanings — the NEW badge (first cached url vs last seen) and the
@@ -445,20 +448,33 @@ count (the last-seen video's position in the cache, or its upload date when
 the channel pulled it, or no number at all: `newSinceSeen`), the New chip (a date sort on mixed lists, arrival order on one channel),
 "Just added" (when this device first saw the channel), the Newest search chip
 (undated rows last) — and none of them is the hub's, which has no per-device
-memory. Surprise is a seeded shuffle that agrees between phone and TV and not
-with the browser, whose pool is the whole index.
+memory. Surprise is a seeded shuffle that holds still for a sitting. It
+agrees with no other face, and cannot: each device draws from its own cached
+pages, the browser from the whole index, and every sitting mints its own seed.
+The shared part is the rule, `surpriseMix`.
+
+A channel's own playlist shows only what the kid can already reach — videos
+by one of their channels, or already on one of their sources (`KidReach.keeps`,
+on the playlist's page, the channel page's playlist rows and a home row made
+of one); the browser can only draw a playlist's indexed rows from the kid's
+catalogue, which is the same rule. A playlist the parent added as a source is
+shown whole. The cut comes after the grid is measured, so a page asks YouTube
+for exactly what it asked before.
 
 A fourth content class: downloads and sideloaded files (`LocalLibrary`,
 `yosemitekids://local/<id>`) reach one device only, by design, and never the
-browser — a cached video keeps playing after a block.
+browser — a cached video keeps playing after a block. Downloads are
+device-wide; a sibling's stays off this kid's shelf by video id — hidden when
+only a source this kid may not see holds it (`KidReach.siblingsOnly`). A
+download no source holds stays, as a sideloaded file does.
 
 ### 6c. The faces, side by side
 
 | | Phone / TV | Browser (hub) |
 | --- | --- | --- |
 | Corpus | `VideoCache`, newest page merged over browsed depth (≤ 500 a channel) | `ChannelIndex`, the crawled catalogue |
-| Home channel rail | parent's `channelOrder` or the kid's chip | config order (the Channels tab honours the order; the home rail does not) |
-| Favourites float to the front | no (default argument never passed) | yes |
+| Home channel rail | parent's `channelOrder` or the kid's chip, hearts first | the family's `channelOrder` through the same `orderChannels` (A to Z where this box cannot produce it), hearts first; the kid's chip lives on the Channels tab |
+| Favourites float to the front | yes (`orderChannels`, a required argument) | yes |
 | NEW badge, new count | yes | no, and says why |
 | Playlists | listed live per visit, 24 h cache | from the daily hub pass; empty with no hub |
 | "More like what you watch" switch | honoured | ignored (`honouredBy` undeclared, so guard 69 never looked) |
@@ -570,6 +586,7 @@ this is the table nobody had.
 | Budget edges; peers out of touch; a browser that stops beating | **more time** | a wrongly taken minute cannot be debugged | `UsageSync`, `HubWatchMeter` |
 | An orphaned `profileIds` | **closed** in the merge; closed by accident on the hub; **open** on the phone's autosave, which wins | the one genuine inversion in the product | `ConfigMerge`, `HubWeb`, `SettingsForm` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
+| A download no source on this device holds | **shown** on the offline shelf | the parent approved it, as they did a sideloaded file; a sibling's download is placed by video id and hidden | `MainViewModel.visibleDownloads`, `KidReach.siblingsOnly` |
 | An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore` |
 | A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
@@ -678,7 +695,8 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   asleep; three 32-hex identities typed as `String`. → §10.3
 - Three answers to a deleted kid and the fail-open one wins; one stamp for a
   channel's restriction and its cosmetics; four add paths never ask who a
-  channel is for. → §10.4
+  channel is for; channel notes and two phone lookups still join by tile
+  name, which a label renames. → §10.4
 - The hub-mastered index freezes at `complete`; the browser sees only what a
   phone screened. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber
