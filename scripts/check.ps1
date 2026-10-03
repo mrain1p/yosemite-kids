@@ -3620,6 +3620,52 @@ if ($idsMiss.Count -gt 0) {
     Fail-Guard "identities are mixed at a seam: $($idsMiss -join ' | '). A pairing token names a screen (deviceProfiles, devicePaused, X-Device-Id); an enrolment token is a hub credential (X-Token at the hub); the self token names the hub in masterDeviceToken. Keep the seam typed: when the compiler refuses, the code is about to file something under a key nothing reads."
 }
 
+# 89. The one door that grants admin with no credential is decided in one tested place.
+#     (Same paragraph as check.sh: the first-admin bootstrap is the only grant
+#     made to a caller holding nothing; LanServer.pairVerdict decides it and
+#     PairBootstrapTest states it. Three ways back: the branch deciding inline,
+#     a second reader of the window, a third caller of approvePhone. The window
+#     is read on the verdict's own line, which is how a line-based check knows
+#     the one is the other's argument.)
+# Case-sensitive throughout (.Contains, -cnotmatch), as grep is.
+$pairing89 = @(Get-Content "app/src/main/java/io/yosemitekids/app/data/Pairing.kt")
+$prStart89 = -1; $prEnd89 = -1
+for ($i = 0; $i -lt $pairing89.Count; $i++) {
+    if ($prStart89 -lt 0 -and $pairing89[$i].Contains('path == "/pair-request"')) { $prStart89 = $i; continue }
+    if ($prStart89 -ge 0 -and $pairing89[$i].Contains('path == "/pair-status"')) { $prEnd89 = $i; break }
+}
+if ($prStart89 -lt 0 -or $prEnd89 -lt 0) { Fail-Guard "guard 89 cannot find the /pair-request branch in Pairing.kt; it is blind." }
+$prBranch89 = ($pairing89[$prStart89..($prEnd89 - 1)] -join "`n")
+if (-not $prBranch89.Contains('pairVerdict(')) {
+    Fail-Guard "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
+}
+$cmt89 = '^\s*(//|\*|/\*)'
+$root89 = (Get-Location).Path + [System.IO.Path]::DirectorySeparatorChar
+$appKt89 = @(Get-ChildItem -Recurse -File -Include *.kt -Path app/src/main)
+function Find-Lines89($needle, $skip) {
+    @($appKt89 | ForEach-Object {
+        $rel = $_.FullName.Replace($root89, "").Replace("\", "/")
+        $n = 0
+        foreach ($line in (Get-Content $_.FullName)) {
+            $n++
+            if ($line -cnotmatch $cmt89 -and $line.Contains($needle) -and -not ($skip -and $line.Contains($skip))) { "${rel}:${n}: $($line.Trim())" }
+        }
+    })
+}
+$windowReads89 = @(Find-Lines89 'PairingWindow.isOpen(' $null)
+$windowArg89 = @($windowReads89 | Where-Object { $_.Contains('pairVerdict(') })
+if ($windowReads89.Count -ne 1 -or $windowArg89.Count -ne 1) {
+    Fail-Guard "PairingWindow.isOpen( is read $($windowReads89.Count) time(s) in app/src/main and must be read exactly once, as pairVerdict's argument on the same line: $($windowReads89 -join '; '). A second reader of the window is a second door to the admin slot."
+}
+$approvers89 = @(Find-Lines89 'approvePhone(' 'fun approvePhone(')
+if ($approvers89.Count -ne 2) {
+    Fail-Guard "approvePhone( is called $($approvers89.Count) time(s) in app/src/main; want 2 - pairVerdict's BOOTSTRAP arm and POST /pair-approve, where an admin approves: $($approvers89 -join '; '). Any other approval is a grant nobody decided."
+}
+$bootTest89 = "app/src/test/java/io/yosemitekids/app/PairBootstrapTest.kt"
+if (-not (Test-Path $bootTest89) -or -not (Get-Content $bootTest89 -Raw).Contains('pairVerdict(')) {
+    Fail-Guard "$bootTest89 is missing or no longer calls pairVerdict(. The one grant made to a caller holding nothing is stated by a test, not only by the route."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

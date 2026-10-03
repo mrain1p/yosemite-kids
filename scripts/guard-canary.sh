@@ -760,6 +760,19 @@ canary 88 "$HUBSRV" \
   "X-Device-Id must be read once" \
   'sed -i "s/PairingToken.parse(ex.requestHeaders/PairingToken(ex.requestHeaders/" "$HUBSRV"'
 
+# The first-admin bootstrap decided inline in the route again, out of reach of
+# the test that states it.
+canary 89 "$PAIRING" \
+  "the pairing route deciding the first admin inline again" \
+  "no longer asks LanServer.pairVerdict" \
+  'sed -i "s/pairVerdict(phoneToken, pairingStore/inlineVerdict(phoneToken, pairingStore/" "$PAIRING"'
+
+# A second reader of the pairing window: a second door to the admin slot.
+canary 89 "$PAIRING" \
+  "a second reader of the pairing window" \
+  "must be read exactly once" \
+  'sed -i "s/^        openUntil = 0L$/        openUntil = 0L; if (PairingWindow.isOpen()) Unit/" "$PAIRING"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

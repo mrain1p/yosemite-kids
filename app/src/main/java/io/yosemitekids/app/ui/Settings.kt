@@ -95,8 +95,20 @@ fun SettingsFlow(
     var stage by remember {
         mutableStateOf(
             when {
-                // TV shows only the pairing QR — nothing editable to gate. (Trade-off:
-                // the QR token is a pairing credential; fine while the kids are young.)
+                // A TV has no gate, on purpose. Its screen holds no credential
+                // and nothing to edit: the QR says where to ASK and carries no
+                // secret, then the fingerprint, the build, and Update, which
+                // only raises the system installer for this project's signed
+                // release, and the person at the TV still confirms it. Its one
+                // exposure is the first-admin window (PairingWindow), and only
+                // on a TV no phone manages yet: once a phone is approved a
+                // request lands in pending (LanServer.pairVerdict), and a sole
+                // admin cannot take itself off (/admin-leave answers 409), so a
+                // managed TV never re-arms the window. A PIN pad driven by a
+                // remote would guard nothing further and cost every parent at
+                // the TV. A "forget all phones" button here was rejected for
+                // the same reason: it would hand the admin slot to whoever
+                // holds the remote.
                 isTv -> Stage.Editor
                 biometricsAvailable -> Stage.Biometric
                 settings.hasPin() -> Stage.Enter

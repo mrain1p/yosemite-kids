@@ -399,22 +399,24 @@ object ConfigEvents {
  * screen goes away.
  */
 object PairingWindow {
-    private const val LINGER_MS = 15_000L
+    internal const val LINGER_MS = 15_000L
 
     @Volatile
     private var openUntil = 0L
 
     // elapsedRealtime, not wall clock: an NTP correction or timezone change
     // while the QR is up must not silently close (or stretch) the window.
-    fun keepOpen() {
-        openUntil = android.os.SystemClock.elapsedRealtime() + LINGER_MS
+    // The clock is a parameter so PairBootstrapTest can state the lapse on
+    // the JVM; every caller in the app takes the default.
+    fun keepOpen(now: Long = android.os.SystemClock.elapsedRealtime()) {
+        openUntil = now + LINGER_MS
     }
 
     fun close() {
         openUntil = 0L
     }
 
-    fun isOpen(): Boolean = android.os.SystemClock.elapsedRealtime() < openUntil
+    fun isOpen(now: Long = android.os.SystemClock.elapsedRealtime()): Boolean = now < openUntil
 }
 
 /**
@@ -772,55 +774,42 @@ class LanServer(
         // Unauthenticated pairing endpoints: requesting is open (approval is the
         // security), so a photographed QR grants nothing by itself.
         if (method == "POST" && path == "/pair-request") {
-            // Drive-by defence. A page open in a browser anywhere on this LAN
-            // can post here — a simple cross-site POST triggers no preflight —
-            // and on a TV with no admin yet that is enough to take the slot.
-            // A browser cannot send application/json cross-site without a
-            // preflight, and always tells us where it came from.
-            if (hasOrigin || !contentType.startsWith("application/json")) {
-                discardBody()
-                respond(403, "forbidden"); return
-            }
-            // One request per address every few seconds: the pending list is
-            // five slots deep, and a loop on the LAN shouldn't get to churn it.
+            // Drive-by defence and the per-address throttle, decided by
+            // pairGate (see its KDoc): a browser on the LAN cannot reach the
+            // admin slot, and a loop cannot churn the five pending slots.
             val caller = sock.inetAddress?.hostAddress ?: "?"
             val now = System.currentTimeMillis()
-            val last = pairRequestAt[caller] ?: 0L
-            if (now - last < PAIR_REQUEST_MIN_GAP_MS) {
+            val gate = pairGate(hasOrigin, contentType, now - (pairRequestAt[caller] ?: 0L))
+            if (gate != 200) {
                 discardBody()
-                respond(429, "slow down"); return
+                respond(gate, if (gate == 429) "slow down" else "forbidden"); return
             }
             pairRequestAt[caller] = now
             if (pairRequestAt.size > 256) pairRequestAt.clear()
             val json = runCatching { JSONObject(readBody()) }.getOrNull()
             val phoneToken = json?.optString("token").orEmpty()
             val phoneName = json?.optString("name").orEmpty().ifEmpty { "Phone" }
-            if (!Regex("^[0-9a-f]{32}$").matches(phoneToken)) {
+            if (!isPairToken(phoneToken)) {
                 respond(400, "bad token"); return
             }
             // One decision at a time: two requests racing through the
             // empty-approved check would otherwise both bootstrap as admin.
-            val status = synchronized(pairingStore) {
-                when {
-                    pairingStore.isApproved(phoneToken) -> "approved"
-                    pairingStore.approvedPhones().isNotEmpty() -> {
-                        pairingStore.addPendingRequest(phoneToken, phoneName)
-                        "pending"
+            // pairVerdict decides; this block only carries out what it said,
+            // and the window is read on the verdict's own line (guard 89).
+            val verdict = synchronized(pairingStore) {
+                pairVerdict(phoneToken, pairingStore.approvedPhones().keys, PairingWindow.isOpen()).also { v ->
+                    when (v) {
+                        PairVerdict.PENDING -> pairingStore.addPendingRequest(phoneToken, phoneName)
+                        PairVerdict.BOOTSTRAP -> {
+                            pairingStore.approvePhone(phoneToken, phoneName.take(40))
+                            // Accepting an admin makes this device a managed (kid) one.
+                            pairingStore.setRole(PairingStore.Role.KID)
+                        }
+                        PairVerdict.KNOWN, PairVerdict.CLOSED -> Unit
                     }
-                    // Bootstrap: the very first phone becomes the admin, but only
-                    // while the TV is showing its pairing QR — see [PairingWindow].
-                    PairingWindow.isOpen() -> {
-                        pairingStore.approvePhone(phoneToken, phoneName.take(40))
-                        // Accepting an admin makes this device a managed (kid) one.
-                        pairingStore.setRole(PairingStore.Role.KID)
-                        "approved"
-                    }
-                    // Nothing to approve against and no open window: say so rather
-                    // than parking the request where no one can ever reach it.
-                    else -> "closed"
                 }
             }
-            respond(200, JSONObject().put("status", status).toString())
+            respond(200, JSONObject().put("status", verdict.wire).toString())
             return
         }
         if (method == "GET" && path == "/pair-status") {
@@ -1118,6 +1107,36 @@ class LanServer(
         }
     }
 
+    /**
+     * What `POST /pair-request` decided about a phone, and the word it
+     * answers with. [grants] says whether the phone leaves holding a
+     * credential it did not hold when it asked.
+     */
+    internal enum class PairVerdict(val wire: String, val grants: Boolean) {
+        /** Already approved here: told so, and given nothing new. */
+        KNOWN("approved", false),
+
+        /**
+         * A phone already manages this device, so the request waits in the
+         * pending list for an admin to approve it on their own phone.
+         */
+        PENDING("pending", false),
+
+        /**
+         * The first phone of an unmanaged device, while its QR is on screen,
+         * becomes its admin. The only arm anywhere in the product that grants
+         * a credential to a caller holding none, which is why it is decided
+         * here and nowhere else (guard 89).
+         */
+        BOOTSTRAP("approved", true),
+
+        /**
+         * Nobody manages this device and its QR is not up: said plainly,
+         * rather than parking the request where no one can ever reach it.
+         */
+        CLOSED("closed", false)
+    }
+
     companion object {
         /** Where the server may live: first free port wins. One spelling for
          *  the bind loop and the re-discovery sweep, so they can't drift. */
@@ -1225,7 +1244,9 @@ class LanServer(
 
         /** How much of a refused body is read before answering (see discardBody). */
         private const val MAX_DISCARD_BYTES = 256 * 1024
-        private const val PAIR_REQUEST_MIN_GAP_MS = 3_000L
+
+        /** One /pair-request per address every few seconds is plenty. */
+        internal const val PAIR_REQUEST_MIN_GAP_MS = 3_000L
 
         /**
          * A nudge is cheap to send and costs a full peer sweep to honour, so
@@ -1251,14 +1272,59 @@ class LanServer(
         ): Int = when {
             // Drive-by defence, as on /pair-request. A page open in a browser
             // on this LAN must not be able to put every TV in the house into a
-            // sweep on a timer. A browser cannot send application/json
-            // cross-site without a preflight, and always says where it came
-            // from — so requiring both closes it.
-            hasOrigin -> 403
-            !contentType.startsWith("application/json") -> 403
+            // sweep on a timer.
+            fromABrowser(hasOrigin, contentType) -> 403
             sinceLastFromCaller < SYNC_NUDGE_MIN_GAP_MS -> 429
             else -> 200
         }
+
+        /**
+         * A browser cannot send application/json cross-site without a
+         * preflight, and always says where it came from, so requiring both
+         * closes the no-preflight cross-site POST. One spelling for the two
+         * unauthenticated writes, /sync-now and /pair-request.
+         */
+        private fun fromABrowser(hasOrigin: Boolean, contentType: String): Boolean =
+            hasOrigin || !contentType.startsWith("application/json")
+
+        /**
+         * Whether to look at a `POST /pair-request` at all: 200, 403 or 429.
+         * Pure for the reason [nudgeVerdict] is: the route needs a
+         * ConfigStore, and therefore Android, and this is the whole of what
+         * stands in front of the admin slot before a token is read.
+         *
+         * @param sinceLastFromCaller ms since this address last asked.
+         */
+        internal fun pairGate(hasOrigin: Boolean, contentType: String, sinceLastFromCaller: Long): Int = when {
+            fromABrowser(hasOrigin, contentType) -> 403
+            sinceLastFromCaller < PAIR_REQUEST_MIN_GAP_MS -> 429
+            else -> 200
+        }
+
+        private val PAIR_TOKEN = Regex("^[0-9a-f]{32}$")
+
+        /** Only a token shaped like one every build has minted is considered: 32 lowercase hex. */
+        internal fun isPairToken(token: String): Boolean = PAIR_TOKEN.matches(token)
+
+        /**
+         * The first-admin bootstrap, decided: what a well-formed
+         * `/pair-request` from [phoneToken] gets on a device whose approved
+         * phones are [approved], while the pairing window is [windowOpen].
+         *
+         * The one path in the product that grants a credential to a caller
+         * holding none ([PairVerdict.BOOTSTRAP]), so it is pure and pinned
+         * (PairBootstrapTest) rather than eight lines inside a route the JVM
+         * cannot reach. The order is the rule: a known phone is told so; a
+         * managed device never bootstraps, whatever the window says; only an
+         * unmanaged one with its QR up grants.
+         */
+        internal fun pairVerdict(phoneToken: String, approved: Set<String>, windowOpen: Boolean): PairVerdict = when {
+            phoneToken in approved -> PairVerdict.KNOWN
+            approved.isNotEmpty() -> PairVerdict.PENDING
+            windowOpen -> PairVerdict.BOOTSTRAP
+            else -> PairVerdict.CLOSED
+        }
+
         /** Source ids are YouTube ids or URL-path forms — nowhere near this. */
         private const val MAX_SOURCE_ID_CHARS = 64
 

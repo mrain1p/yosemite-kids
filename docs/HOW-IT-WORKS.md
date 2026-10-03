@@ -115,7 +115,7 @@ Everything else is a credential, and each is minted by the side granting access:
 | **Browser claim cookie** | the hub's `admit()` (32 hex) | `yk_kid` cookie, `HttpOnly`, `Path=/kid/` | `browsers.json`; the browser | 180 days sliding from last use (it was from the claim for one release, and cut off a daily tablet mid-afternoon); console Revoke; deleting the kid revokes every browser claimed for them |
 | **Kid web password** | the parent, on the kid's page (phone or console), min 4, same KDF record | `/kid/claim {kid, password}`; *also* the on-device picker's "Use the password instead" | `Profile.webPassword` in `config.json` — it travels | per-kid escalating lock (`GuessLock`: five wrong, then a minute, doubling to fifteen) on every door that takes it — the hub's in memory and keyed only by kids with a password (every other name shares one door, so names invented off the wire cannot crowd a kid's count out), the device picker's in `guess_lock` prefs, counted together with the direction PIN; both faces tell the child the wait in `KidWords.tooManyTries`, from the miss that closes the door |
 | **Kid direction PIN** | the parent, kid's page | the picker's four arrows | `Profile.pin`, plaintext in `config.json` on purpose | counted with the password in the picker's per-kid lock, kept across a restart; compared in constant time (`directionPinMatches`, never `==` — guard 83) |
-| **Parent PIN** | the parent, first Settings open; biometrics first where available | the settings gate on a phone or tablet. **A TV has no gate** (QR-only screen) | `settings.xml`, PBKDF2 | no reset path. Five wrong close the PIN path for a minute, doubling to five (its own `GuessLock` in `guess_lock` prefs, so a child's guessing at a sibling's code never touches it); a biometric unlock clears it, and biometrics are never counted |
+| **Parent PIN** | the parent, first Settings open; biometrics first where available | the settings gate on a phone or tablet. **A TV has no gate**, on purpose; see §2.1 | `settings.xml`, PBKDF2 | no reset path. Five wrong close the PIN path for a minute, doubling to five (its own `GuessLock` in `guess_lock` prefs, so a child's guessing at a sibling's code never touches it); a biometric unlock clears it, and biometrics are never counted |
 | **AI API key** | the parent, phone or console | overlaid onto `GET /config` for a PARENT enrolment; onto a phone's push to its own TVs | `SecretStore` (Keystore) on a phone; `secrets.json` (chmod 600) on the hub; stripped from every stored `config.json` by one commit path per face | rotate anywhere. The `ai` unit's stamp must move — the hub does `edit(refresh = setOf(AI))` because the value is outside the document |
 
 Two short codes bridge the humans and the tokens; both are single-use, ten
@@ -133,8 +133,23 @@ something that already holds a credential. Each path implements that separately.
    lock: already approved; *pending* (an admin exists — approve from the TV's
    device page on the admin's phone); *approved* (nobody approved yet **and**
    the window is open: the first well-formed requester becomes admin and the
-   TV sets its own role to KID); or *closed*. The phone polls `/pair-status`
+   TV sets its own role to KID); or *closed*. That decision is
+   `LanServer.pairVerdict`, pure and pinned by `PairBootstrapTest`, because it
+   is the one grant in the product made to a caller holding nothing; the
+   route only carries it out, and guard 89 holds it there (one reader of the
+   window, two callers of `approvePhone`). The phone polls `/pair-status`
    for five minutes; on approval it adopts the TV's config if its own is blank.
+
+   **A TV's settings screen has no gate, on purpose.** It holds no credential
+   and nothing to edit: the QR (where to *ask*, no secret), the fingerprint,
+   the build, and Update, which only raises the system installer for this
+   project's signed release, and the person at the TV still confirms it. Its
+   one exposure is the first-admin window, and only on a TV no phone manages
+   yet: once a phone is approved a request lands in *pending*, and a sole
+   admin cannot take itself off (`/admin-leave` answers 409), so a managed TV
+   never re-arms the window. A PIN pad driven by a remote would guard nothing
+   further and cost every parent at the TV; a "forget all phones" button was
+   rejected because it would hand the admin slot to whoever holds the remote.
 2. **Phone ↔ hub.** `GET /health` then `/setup` decide whether the field says
    "Hub password" or "Admin token". `POST /enrol {name}` mints a code;
    the phone immediately `POST /approve {code, kind: "parent"}` with the
@@ -705,7 +720,7 @@ this is the table nobody had.
 | A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
 | A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
-| The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up (the TV's settings are ungated) | physical possession of the remote is the gate | `PairingWindow` |
+| The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up, and only until a phone is approved (a managed TV never re-arms it) | physical possession of the remote is the gate | `LanServer.pairVerdict` (guard 89), `PairingWindow` |
 | `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict` |
 
 ---

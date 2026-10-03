@@ -3251,6 +3251,40 @@ enrolment token is a hub credential (X-Token at the hub); the self token names
 the hub in masterDeviceToken. Keep the seam typed: when the compiler refuses,
 the code is about to file something under a key nothing reads."
 
+# 89. The one door that grants admin with no credential is decided in one tested place.
+#     POST /pair-request on a device no phone manages yet makes the first
+#     well-formed requester its admin while the device's QR is on screen. It
+#     is the only path in the product that grants a credential to a caller
+#     holding none, and for a season it was eight lines inside
+#     LanServer.handle - which needs a ConfigStore, and so Android - with no
+#     test at all. LanServer.pairVerdict is the decision, pure, and
+#     PairBootstrapTest states it. Three ways back, each silent: the branch
+#     deciding inline again, a second reader of the window (a second door),
+#     and a third caller of approvePhone (a grant nobody decided). The window
+#     is read on the same line as the verdict on purpose: that is how this
+#     line-based check knows the one is the other's argument.
+pairing=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+pr_branch=$(awk -v a="path == ${q}/pair-request${q}" -v b="path == ${q}/pair-status${q}" 'index($0, a) { f = 1 } f && index($0, b) { exit } f { print }' "$pairing")
+[ -n "$pr_branch" ] || guard_fail "guard 89 cannot find the /pair-request branch in $pairing; it is blind."
+grep -qF "pairVerdict(" <<<"$pr_branch" ||
+  guard_fail "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
+window_reads=$(grep -rnF --include=*.kt "PairingWindow.isOpen(" app/src/main | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
+n_window=$(grep -cF "PairingWindow.isOpen(" <<<"$window_reads" || true)
+n_window_arg=$(grep -F "pairVerdict(" <<<"$window_reads" | grep -cF "PairingWindow.isOpen(" || true)
+[ "$n_window" -eq 1 ] && [ "$n_window_arg" -eq 1 ] ||
+  guard_fail "PairingWindow.isOpen( is read $n_window time(s) in app/src/main and must be read exactly once, as pairVerdict's argument on the same line:
+$window_reads
+A second reader of the window is a second door to the admin slot."
+approvers=$(grep -rnF --include=*.kt "approvePhone(" app/src/main | grep -vF "fun approvePhone(" | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
+n_approvers=$(grep -cF "approvePhone(" <<<"$approvers" || true)
+[ "$n_approvers" -eq 2 ] ||
+  guard_fail "approvePhone( is called $n_approvers time(s) in app/src/main; want 2 - pairVerdict's BOOTSTRAP arm and POST /pair-approve, where an admin approves:
+$approvers
+Any other approval is a grant nobody decided."
+boot_test=app/src/test/java/io/yosemitekids/app/PairBootstrapTest.kt
+[ -f "$boot_test" ] && grep -qF "pairVerdict(" "$boot_test" ||
+  guard_fail "$boot_test is missing or no longer calls pairVerdict(. The one grant made to a caller holding nothing is stated by a test, not only by the route."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 
