@@ -52,6 +52,21 @@ class DeviceFleetTest {
     }
 
     @Test
+    fun aDeviceThatRefusedThisPhoneSaysSoInAmber() {
+        // It used to read "Offline — open Yosemite Kids on it", which sent a
+        // parent to a television that was on, answering, and refusing.
+        val (line, amber) = deviceStatusLine(
+            DeviceSync.Revoked(403), answer(), now, inSync = false, isHub = false, myVersionCode = 49, now = now
+        )
+        assertEquals("No longer trusts this phone · 0.12.2-fork", line)
+        assertTrue(amber)
+        val (hubLine, _) = deviceStatusLine(
+            DeviceSync.Revoked(401), null, null, inSync = false, isHub = true, myVersionCode = 49, now = now
+        )
+        assertTrue(hubLine, hubLine.startsWith("No longer knows this phone"))
+    }
+
+    @Test
     fun checkingIsNeverAmber() {
         val (line, amber) = deviceStatusLine(null, null, null, inSync = false, myVersionCode = 49, now = now)
         assertEquals("Checking…", line)

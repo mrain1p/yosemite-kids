@@ -3285,6 +3285,65 @@ boot_test=app/src/test/java/io/yosemitekids/app/PairBootstrapTest.kt
 [ -f "$boot_test" ] && grep -qF "pairVerdict(" "$boot_test" ||
   guard_fail "$boot_test is missing or no longer calls pairVerdict(. The one grant made to a caller holding nothing is stated by a test, not only by the route."
 
+# 90. Every credential has an unmaking half, and every half has a caller.
+#     Minting was exercised every time anyone developed; unmaking is what a
+#     family needs when a phone is lost, and it was built as halves with no
+#     other half. The phone's Disconnect posted /admin-leave, which the hub
+#     answers 404, so the PARENT enrolment kept being served the API key;
+#     clearHub had no caller, so removing a hub left every TV pointed at it;
+#     a revoked phone read as asleep; and the console's Approve minted a
+#     token no device ever collected. Each compiled and passed every test it
+#     had. Five clauses: (a) the hub forgets the one who asks and nobody
+#     else; (b) the phone says the right word to each kind of peer; (c) both
+#     callers of clearHub; (d) a refusal is read on both paths that ask;
+#     (e) no console control mints a credential nobody collects.
+hubsrv=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
+pairing=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+code_only() { grep -vE "^[[:space:]]*(//|[*]|/[*])" "$1" || true; }
+#    (a) Registered in guard 29's one-line shape, so the handler can be found.
+unenrol_reg=$(grep -F "createContext(${q}/unenrol${q})" "$hubsrv" || true)
+[ -n "$unenrol_reg" ] ||
+  guard_fail "the hub no longer registers /unenrol. Without it a phone's Disconnect revokes nothing, and its PARENT enrolment keeps being served the API key."
+unenrol_fn=$(sed -nE "s/.*guarded\(ex\) \{ ([a-zA-Z]+)\(ex\).*/\1/p" <<<"$unenrol_reg")
+unenrol_body=$(awk -v f="    private fun ${unenrol_fn:-none}(ex: HttpExchange)" 'index($0, f) == 1 { inside = 1 } inside { print; if (inside && /^    }$/) exit }' "$hubsrv")
+[ -n "$unenrol_body" ] || guard_fail "guard 90 cannot find the /unenrol handler in $hubsrv; it is blind."
+grep -qF "authorised(ex)" <<<"$unenrol_body" &&
+  grep -qF "tokens.revokeSelf(enrolmentOf(ex))" <<<"$unenrol_body" ||
+  guard_fail "/unenrol must call authorised(ex) and revoke exactly the token it authenticated, on one line: tokens.revokeSelf(enrolmentOf(ex)). A token from anywhere else lets one device end another's access."
+self_callers=$(grep -rnF --include=*.kt "revokeSelf(" hub/src/main/kotlin | grep -vF "fun revokeSelf(" | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
+n_self=$(grep -cF "revokeSelf(" <<<"$self_callers" || true)
+[ "$n_self" -eq 1 ] ||
+  guard_fail "revokeSelf( is called $n_self time(s) under hub/src/main/kotlin (want 1, in the /unenrol handler):
+$self_callers
+Removing somebody else is the console's Remove, behind a session."
+#    (b) /unenrol to a hub, /admin-leave to a television.
+leave_body=$(awk 'index($0, "    suspend fun leave(") == 1 { f = 1 } f { print; if (/^    }$/) exit }' "$pairing")
+[ -n "$leave_body" ] || guard_fail "guard 90 cannot find LanClient.leave in $pairing; it is blind."
+for w in "${q}/unenrol${q}" "${q}/admin-leave${q}" "isHub"; do
+  grep -qF "$w" <<<"$leave_body" ||
+    guard_fail "LanClient.leave no longer names $w. It sends /unenrol to a hub and /admin-leave to a device; a hub answers /admin-leave with a 404 and revokes nothing."
+done
+n_admin_leave=$(code_only "$pairing" | grep -cF "${q}/admin-leave${q}" || true)
+[ "$n_admin_leave" -eq 2 ] ||
+  guard_fail "${q}/admin-leave${q} appears on $n_admin_leave code lines of $pairing (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
+#    (c) The disconnect tells the devices, and the sweep tells the ones that were off.
+for f in app/src/main/java/io/yosemitekids/app/data/HubEnrolment.kt app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt; do
+  grep -qF "LanClient.clearHub(" <<<"$(code_only "$f")" ||
+    guard_fail "$f no longer calls LanClient.clearHub(. HubEnrolment.leave tells every device this phone manages to leave the hub, and ConfigSync tells the ones that were off; without either, removing a hub leaves TVs pointed at it."
+done
+#    (d) A refusal is not silence.
+for f in app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt app/src/main/java/io/yosemitekids/app/ui/SettingsDevices.kt; do
+  grep -qF "StatusAnswer.Refused" <<<"$(code_only "$f")" ||
+    guard_fail "$f no longer reads StatusAnswer.Refused. A device that answers and refuses this phone is not asleep: the row says so, and the sweep stops scanning the /24 for it."
+done
+#    (e) A code is approved by the phone that is joining, never from the console.
+if grep -qF "has(${q}approve${q})" "$hubsrv"; then
+  guard_fail "/api/devices accepts {approve} again. A code is approved where the admin secret is typed, by the phone that is joining; a token minted from the console is handed to no device."
+fi
+if grep -qE "[{,] *approve *:" hub/src/main/resources/web/index.html; then
+  guard_fail "the console posts an approval again. A code is approved by the joining phone; the console's pending list is read-only."
+fi
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

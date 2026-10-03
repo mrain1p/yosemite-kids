@@ -193,6 +193,70 @@ object HubEnrolment {
     }
 
     /**
+     * What disconnecting from a hub did. [hub] is what the hub said to this
+     * phone's own `/unenrol`; [told] are the devices that now no longer use
+     * it (or never did), [missed] the ones that did not answer and are owed
+     * the message, [untrusted] the ones that refused this phone and so could
+     * not be told. Names, for the sentence; the debt is written by key.
+     */
+    data class HubLeave(
+        val hub: LanClient.LeaveAnswer,
+        val told: List<String>,
+        val missed: List<String>,
+        val untrusted: List<String>,
+        val everywhere: Boolean
+    )
+
+    /**
+     * Disconnect this phone from [hub] and, when [everywhere], every device it
+     * manages too.
+     *
+     * Devices first, then this phone: once this phone has left, its devices
+     * would still be pointed at the hub with nobody left to tell them. Each
+     * device that answers and still syncs with the hub is told `/leave-hub`
+     * (LanClient.clearHub), and then takes itself off the hub with its own
+     * token. One that is off is owed it (`hub_leave_owed`, settled by
+     * ConfigSync's sweep); the debt is written after the hub entry is removed,
+     * because only adding a hub clears it. Every call runs phone to device or
+     * device to hub with that device's own credential, so the hub still
+     * initiates nothing (guard 7).
+     *
+     * "Just this phone" is everywhere = false: a co-parent disconnecting
+     * their own phone must not take the household's televisions off the hub.
+     */
+    suspend fun leave(pairing: PairingStore, hub: PairedDevice, everywhere: Boolean): HubLeave =
+        withContext(Dispatchers.IO) {
+            leave(pairing.paired(), hub, everywhere, pairing::removePaired) { owed -> pairing.oweHubLeave(owed) }
+        }
+
+    /** [leave] over plain collaborators, so a JVM test can drive it against a real hub. */
+    internal suspend fun leave(
+        paired: List<PairedDevice>,
+        hub: PairedDevice,
+        everywhere: Boolean,
+        forget: (String) -> Unit,
+        owe: (Collection<String>) -> Unit
+    ): HubLeave {
+        val told = mutableListOf<String>()
+        val missed = mutableListOf<PairedDevice>()
+        val untrusted = mutableListOf<String>()
+        if (everywhere) {
+            for (d in paired.filterNot { it.isHub }) {
+                when (val a = LanClient.fullStatus(d)) {
+                    is LanClient.StatusAnswer.Ok ->
+                        if (!a.status.hasHub || LanClient.clearHub(d)) told += d.name else missed += d
+                    is LanClient.StatusAnswer.Refused -> untrusted += d.name
+                    LanClient.StatusAnswer.Unreachable -> missed += d
+                }
+            }
+        }
+        val answer = LanClient.leave(hub)
+        forget(hub.key)
+        owe(missed.map { it.key })
+        return HubLeave(answer, told, missed.map { it.name }, untrusted, everywhere)
+    }
+
+    /**
      * What is being enrolled, as the hub's `/approve` spells it. The hub fails
      * closed on anything it does not recognise, so an older hub simply files
      * everything as a device and serves nobody a key — which is what it did

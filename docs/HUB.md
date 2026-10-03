@@ -586,6 +586,18 @@ new one, and the console offers none to mint, because the pinned value
 overrides anything the hub could store. If you later remove it, mint a new
 recovery token from the console; the password keeps working throughout.
 
+**Removing a phone, or a television, from the hub.** On the phone, the hub's
+card (or its page) → Remove → Disconnect: the phone takes itself off the hub
+with the token the hub gave it (`POST /unenrol`), and the hub's Devices page
+loses it and names it in the Device log. Your televisions keep using the hub.
+A television told to leave the hub by a phone drops it and takes itself off
+the same way. A hub older than the phone does not have that route and keeps
+the phone listed, and a television older than the phone leaves its row
+behind; remove either on the Devices page, where each now shows when it last
+called. Removing a device there is the other way round: the phone then reads
+"No longer knows this phone" for the hub, and a television the console
+removed is introduced again by "Connect my TVs".
+
 ## The search index
 
 Since 1.0.5 the hub builds the search index — every channel's full list of

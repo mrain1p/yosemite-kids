@@ -773,6 +773,20 @@ canary 89 "$PAIRING" \
   "must be read exactly once" \
   'sed -i "s/^        openUntil = 0L$/        openUntil = 0L; if (PairingWindow.isOpen()) Unit/" "$PAIRING"'
 
+# The hub revoking a token the caller named in the body instead of the one
+# it presented: one device ending another's access.
+canary 90 "$HUBSRV" \
+  "the hub revoking a token the caller named instead of the one it presented" \
+  "revoke exactly the token it authenticated" \
+  'sed -i "s/tokens.revokeSelf(enrolmentOf(ex))/tokens.revokeSelf(EnrolmentToken.parse(body.optString(\"token\")))/" "$HUBSRV"'
+
+# The phone's Disconnect sending a hub the television's word again, which the
+# hub answers with a 404 while it keeps serving the API key.
+canary 90 "$PAIRING" \
+  "the phone sending a hub the device's leave route" \
+  "LanClient.leave no longer names" \
+  'sed -i "s/val path = if (device.isHub) \"\/unenrol\" else \"\/admin-leave\"/val path = \"\/admin-leave\"/" "$PAIRING"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

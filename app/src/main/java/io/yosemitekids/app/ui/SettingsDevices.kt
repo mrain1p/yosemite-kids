@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.BuildConfig
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStore
+import io.yosemitekids.app.data.HubEnrolment
 import io.yosemitekids.app.data.LanClient
+import io.yosemitekids.app.data.LanPushScope
 import io.yosemitekids.app.data.PairedDevice
 import io.yosemitekids.app.data.PairingStore
 import io.yosemitekids.app.data.PairingToken
@@ -95,6 +97,14 @@ internal fun QrImage(content: String) {
 internal sealed interface DeviceSync {
     data object Checking : DeviceSync
     data object Offline : DeviceSync
+
+    /**
+     * It answered, and refused this phone's token (HTTP [code], 401 or 403):
+     * a television that dropped this phone's approval, or a hub that removed
+     * its enrolment. Not asleep, and not something waiting fixes; the row
+     * says so ([revokedLine]) where it used to say "Offline".
+     */
+    data class Revoked(val code: Int) : DeviceSync
     data class Reachable(
         val hash: String,
         val updatedAt: Long,
@@ -116,12 +126,36 @@ internal sealed interface DeviceSync {
          * shares, or null when there is no shared key — see
          * [LanClient.DeviceStatus.hashWithKey].
          */
-        val hashWithKey: String? = null
+        val hashWithKey: String? = null,
+        /** What a hub filed this phone as. [LanClient.DeviceStatus.enrolledAs]. */
+        val enrolledAs: String? = null
     ) : DeviceSync {
         /** Which of the two to judge it on. [LanClient.DeviceStatus.hashFor]. */
         fun hashFor(keyless: Boolean): String = if (keyless) hash else (hashWithKey ?: hash)
     }
 }
+
+/**
+ * A `/status` answer as the fleet holds it. Pure, so a JVM test states that
+ * a refusal is [DeviceSync.Revoked] and never [DeviceSync.Offline].
+ */
+internal fun syncStateOf(answer: LanClient.StatusAnswer): DeviceSync = when (answer) {
+    is LanClient.StatusAnswer.Ok -> answer.status.let { s ->
+        DeviceSync.Reachable(
+            s.hash, s.updatedAt, PairingToken.parse(s.deviceToken), s.syncV, s.syncHash,
+            s.versionName, s.versionCode, s.kind, s.hashWithKey, s.enrolledAs
+        )
+    }
+    is LanClient.StatusAnswer.Refused -> DeviceSync.Revoked(answer.code)
+    LanClient.StatusAnswer.Unreachable -> DeviceSync.Offline
+}
+
+/**
+ * The row's words for [DeviceSync.Revoked]. A hub "knows" a phone (an
+ * enrolment it can forget); a television "trusts" one (an approval).
+ */
+internal fun revokedLine(isHub: Boolean): String =
+    if (isHub) "No longer knows this phone" else "No longer trusts this phone"
 
 /**
  * Whether a device really matches this phone.
@@ -279,7 +313,7 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
 
     /** Has any device said anything yet, in either direction? Before that, counts are not news. */
     fun anyAnswered(): Boolean = devices.any { d ->
-        syncStates[d.key].let { it is DeviceSync.Reachable || it is DeviceSync.Offline }
+        syncStates[d.key].let { it is DeviceSync.Reachable || it is DeviceSync.Offline || it is DeviceSync.Revoked }
     }
 
     /** Devices whose last answer named an older build than this phone. */
@@ -290,21 +324,32 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
     /** Re-reads one device's sync state, returning it for the caller to judge. */
     suspend fun refreshOne(device: PairedDevice): LanClient.DeviceStatus? {
         syncStates = syncStates + (device.key to DeviceSync.Checking)
-        val status = LanClient.fullStatus(device)
-        if (status != null) {
-            val answer = DeviceSync.Reachable(
-                status.hash, status.updatedAt, PairingToken.parse(status.deviceToken), status.syncV, status.syncHash,
-                status.versionName, status.versionCode, status.kind, status.hashWithKey
-            )
-            syncStates = syncStates + (device.key to answer)
-            lastAnswer = lastAnswer + (device.key to answer)
-            lastSeen = lastSeen + (device.key to System.currentTimeMillis())
-        } else {
-            syncStates = syncStates + (device.key to DeviceSync.Offline)
+        val answer = LanClient.fullStatus(device)
+        val state = syncStateOf(answer)
+        syncStates = syncStates + (device.key to state)
+        when (state) {
+            is DeviceSync.Reachable -> {
+                lastAnswer = lastAnswer + (device.key to state)
+                lastSeen = lastSeen + (device.key to System.currentTimeMillis())
+                // Who is asking to manage it, and who already does: a
+                // television's lists. A hub answers both with a 404 (they are
+                // in DEVICE_ONLY), so it is not asked.
+                if (!device.isHub) {
+                    pendingByDevice = pendingByDevice + (device.key to LanClient.pendingRequests(device))
+                    adminsByDevice = adminsByDevice + (device.key to LanClient.admins(device))
+                }
+            }
+            // It no longer trusts this phone, so nothing it listed for this
+            // phone is current, and it will not list anything again.
+            is DeviceSync.Revoked -> {
+                pendingByDevice = pendingByDevice - device.key
+                adminsByDevice = adminsByDevice - device.key
+            }
+            // Switched off: the lists it gave last are still the best answer,
+            // and asking again would cost two more connect timeouts.
+            else -> Unit
         }
-        pendingByDevice = pendingByDevice + (device.key to LanClient.pendingRequests(device))
-        adminsByDevice = adminsByDevice + (device.key to LanClient.admins(device))
-        return status
+        return answer.status
     }
 
     fun refresh(device: PairedDevice) { scope.launch { refreshOne(device) } }
@@ -496,6 +541,8 @@ internal fun deviceStatusLine(
     last: DeviceSync.Reachable?,
     seenAt: Long?,
     inSync: Boolean,
+    /** A hub "no longer knows" this phone; a television "no longer trusts" it. */
+    isHub: Boolean = false,
     myVersionCode: Int = BuildConfig.VERSION_CODE,
     now: Long = System.currentTimeMillis()
 ): Pair<String, Boolean> {
@@ -510,6 +557,7 @@ internal fun deviceStatusLine(
             seenAt?.let { changeAge(it, now) }?.let { "seen $it" },
             version
         ).joinToString(" · ") to true
+        is DeviceSync.Revoked -> listOfNotNull(revokedLine(isHub), version).joinToString(" · ") to true
         is DeviceSync.Checking, null -> listOfNotNull("Checking…", version).joinToString(" · ") to false
     }
 }
@@ -525,7 +573,7 @@ private fun rowStatusLine(
     val sync = fleet.syncStates[device.key]
     val inSync = (sync as? DeviceSync.Reachable)
         ?.matches(device, expectedHash(device, localHash, localSecretlessHash), localSyncHash) == true
-    return deviceStatusLine(sync, fleet.lastAnswer[device.key], fleet.lastSeen[device.key], inSync)
+    return deviceStatusLine(sync, fleet.lastAnswer[device.key], fleet.lastSeen[device.key], inSync, device.isHub)
 }
 /** The kid-device badge, from what the device said about itself. Null = say nothing. */
 private fun kindBadge(kind: String?): String? = when (kind) {
@@ -1047,8 +1095,8 @@ internal fun DevicePage(
             text = {
                 Text(
                     if (device.isHub)
-                        "This phone stops syncing with it. Your TVs keep their own hub " +
-                            "connection until you remove them there."
+                        "This phone stops syncing with it, and the hub forgets this phone. " +
+                            "Your TVs keep using the hub."
                     else "This phone stops managing it. Its settings stay as they are, and " +
                         "it can be paired again from its own screen."
                 )
@@ -1056,9 +1104,16 @@ internal fun DevicePage(
             confirmButton = {
                 Button(onClick = {
                     pendingUnpair = false
-                    // Tell the device too (best effort): otherwise it keeps
-                    // this phone approved forever, list or no list.
-                    scope.launch { LanClient.leave(device) }
+                    // Tell the device too: otherwise it keeps this phone
+                    // approved (or, for the hub, enrolled and served the API
+                    // key) for ever, list or no list. A hub is left through
+                    // HubEnrolment, in the app-lifetime scope, so leaving
+                    // this page does not cancel it.
+                    if (device.isHub) {
+                        LanPushScope.scope.launch { HubEnrolment.leave(pairingStore, device, everywhere = false) }
+                    } else {
+                        scope.launch { LanClient.leave(device) }
+                    }
                     pairingStore.removePaired(device.key)
                     fleet.reload()
                     onFleetChanged()
@@ -1098,15 +1153,25 @@ internal fun DevicePage(
             when (sync) {
                 is DeviceSync.Checking, null -> "Checking…"
                 is DeviceSync.Offline -> "Offline — open Yosemite Kids on it, on home Wi-Fi"
+                // It answered and refused: waiting fixes nothing, so the line
+                // says what does.
+                is DeviceSync.Revoked ->
+                    if (device.isHub) "The hub no longer knows this phone — rejoin it under App, hub & backup"
+                    else "${device.name} no longer trusts this phone — scan its QR again"
                 is DeviceSync.Reachable ->
                     if (inSync == true) "In sync ✓" else "Out of sync — #${sync.hash} on device"
             },
             color = when {
                 sync is DeviceSync.Reachable && inSync == true -> StatusOkGreen
-                sync is DeviceSync.Reachable || sync is DeviceSync.Offline -> StatusAmber
+                sync is DeviceSync.Reachable || sync is DeviceSync.Offline || sync is DeviceSync.Revoked -> StatusAmber
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+        )
+        if (sync is DeviceSync.Revoked && !device.isHub) Text(
+            "If another parent manages it, they approve the request on their phone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         val facts = listOfNotNull(
             last?.let { l ->

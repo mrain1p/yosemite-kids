@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.HubEnrolment
 import io.yosemitekids.app.data.LanClient
+import io.yosemitekids.app.data.LanPushScope
 import io.yosemitekids.app.data.PairedDevice
 import io.yosemitekids.app.data.PairingStore
 import kotlinx.coroutines.launch
@@ -144,10 +145,17 @@ internal fun HubSection(
     suspend fun connectDevices(hubHost: String, hubPort: Int, adminToken: String): HubConnect {
         var added = 0
         var missed = 0
+        var untrusted = 0
         for (device in pairingStore.paired().filterNot { it.isHub }) {   // never the hub itself
-            val status = LanClient.fullStatus(device)
+            // A device that refuses this phone cannot be handed anything, and
+            // it is not switched off either: it is counted apart, because the
+            // fix is pairing it again, not trying again.
+            val status = when (val a = LanClient.fullStatus(device)) {
+                is LanClient.StatusAnswer.Ok -> a.status
+                is LanClient.StatusAnswer.Refused -> { untrusted++; continue }
+                LanClient.StatusAnswer.Unreachable -> { missed++; continue }
+            }
             when {
-                status == null -> missed++
                 status.hasHub -> Unit
                 else -> {
                     val minted = HubEnrolment.tokenFor(hubHost, hubPort, adminToken, device.name)
@@ -161,7 +169,7 @@ internal fun HubSection(
                     if (refusal is HubEnrolment.Failure.BadAdminSecret ||
                         refusal is HubEnrolment.Failure.Throttled
                     ) {
-                        return HubConnect(added, missed, refusal)
+                        return HubConnect(added, missed, refusal, untrusted)
                     }
                     val token = minted.getOrNull()
                     if (token == null) missed++
@@ -170,7 +178,7 @@ internal fun HubSection(
                 }
             }
         }
-        return HubConnect(added, missed)
+        return HubConnect(added, missed, untrusted = untrusted)
     }
 
     fun describe(e: Throwable): String = when (val f = (e as? HubEnrolment.HubError)?.failure) {
@@ -210,16 +218,19 @@ internal fun HubSection(
                 title = { Text("Disconnect the hub?") },
                 text = {
                     Text(
-                        "This phone stops syncing with it. Your TVs keep their own hub " +
-                            "connection until you remove them there."
+                        "This phone stops syncing with it, and the hub forgets this phone. " +
+                            "Your TVs keep using the hub."
                     )
                 },
                 confirmButton = {
                     Button(onClick = {
                         pendingRemove = false
-                        // Tell the hub too (best effort): otherwise it keeps
-                        // this phone enrolled forever, list or no list.
-                        scope.launch { LanClient.leave(hub) }
+                        // Tell the hub too, with the token it gave this phone
+                        // (POST /unenrol): otherwise it keeps this phone
+                        // enrolled for ever and keeps serving it the API key.
+                        // In the app-lifetime scope, so leaving this screen
+                        // does not cancel it; the list updates now.
+                        LanPushScope.scope.launch { HubEnrolment.leave(pairingStore, hub, everywhere = false) }
                         pairingStore.removePaired(hub.key)
                         fleet.reload()
                         message = null
@@ -298,6 +309,9 @@ internal fun HubSection(
             val (state, tone) = when (fleet.syncStates[hub.key]) {
                 is DeviceSync.Reachable -> "Connected" to SettingsSuccess
                 is DeviceSync.Offline -> "Offline" to StatusAmber
+                // It answered, and refused this phone's token: removed on the
+                // console, or a pre-Kind enrolment. Not asleep.
+                is DeviceSync.Revoked -> revokedLine(isHub = true) to StatusAmber
                 is DeviceSync.Checking, null -> "Checking…" to MaterialTheme.colorScheme.onSurfaceVariant
             }
             Row(
@@ -350,13 +364,13 @@ internal fun HubSection(
                                     outcome.refused != null ->
                                         describe(HubEnrolment.HubError(outcome.refused)) +
                                             " Nothing further was tried."
-                                    outcome.added == 0 && outcome.missed == 0 ->
+                                    outcome.added == 0 && outcome.missed == 0 && outcome.untrusted == 0 ->
                                         "Every device is already using the hub."
                                     outcome.missed == 0 ->
                                         "Connected ${outcome.added} ${if (outcome.added == 1) "device" else "devices"}."
                                     else -> "Connected ${outcome.added}. ${outcome.missed} couldn't be reached — " +
                                         "switch them on and try again."
-                                }
+                                } + outcome.untrustedNote
                                 busy = false
                             }
                         }
@@ -484,12 +498,14 @@ internal fun HubSection(
                                     outcome.refused != null ->
                                         "Connected. " + describe(HubEnrolment.HubError(outcome.refused)) +
                                             " Use \"Connect my TVs\" once it lifts."
-                                    outcome.added == 0 && outcome.missed == 0 -> null
+                                    outcome.added == 0 && outcome.missed == 0 ->
+                                        if (outcome.untrusted == 0) null else "Connected." + outcome.untrustedNote
                                     outcome.missed == 0 ->
-                                        "Connected, and ${outcome.added} ${if (outcome.added == 1) "TV" else "TVs"} now use it too."
+                                        "Connected, and ${outcome.added} ${if (outcome.added == 1) "TV" else "TVs"} now use it too." +
+                                            outcome.untrustedNote
                                     else ->
                                         "Connected, and ${outcome.added} of ${outcome.added + outcome.missed} TVs now use it. " +
-                                            "Switch the others on and use \"Connect my TVs\"."
+                                            "Switch the others on and use \"Connect my TVs\"." + outcome.untrustedNote
                                 }
                                 // The reload is what flips this card to its
                                 // joined shape; the message above survives it.
@@ -525,8 +541,18 @@ internal fun HubSection(
 private data class HubConnect(
     val added: Int,
     val missed: Int,
-    val refused: HubEnrolment.Failure? = null
-)
+    val refused: HubEnrolment.Failure? = null,
+    /** Devices that answered and refused this phone: re-pairing, not retrying, is the fix. */
+    val untrusted: Int = 0
+) {
+    /** Said after the rest of the outcome, and only when some device refused. */
+    val untrustedNote: String
+        get() = when (untrusted) {
+            0 -> ""
+            1 -> " 1 device no longer trusts this phone. Pair it again first."
+            else -> " $untrusted devices no longer trust this phone. Pair them again first."
+        }
+}
 
 /** A lockout in the units a parent waits in. */
 private fun waitFor(seconds: Int): String = when {

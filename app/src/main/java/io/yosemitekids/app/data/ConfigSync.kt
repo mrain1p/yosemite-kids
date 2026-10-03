@@ -125,26 +125,57 @@ object ConfigSync {
                 }
             }
         }
+        // Devices this phone still owes "leave the hub", from a disconnect
+        // they were off for. Read once: settling one below writes the set.
+        val owed = pairing.hubLeaveOwed()
         devices.forEach { stored ->
             var device = stored
-            var status = LanClient.fullStatus(device)
-            if (status == null) {
-                // Not answering at the stored address — likely a DHCP
-                // re-lease while the TV sat off, or server port drift.
-                // Sweep the LAN for our device and re-point the entry.
-                val moved = LanClient.rediscover(device)
-                if (moved == null) {
+            var answer = LanClient.fullStatus(device)
+            // Whether to sweep the LAN for it. Silence always earns one (on
+            // SweepBackoff's clock): likely a DHCP re-lease while the TV sat
+            // off, or server port drift. A refusal earns one per episode and
+            // then none: a TV that moved can leave a sibling Yosemite Kids
+            // device at its old address, which answers 403 too, and one sweep
+            // tells the two apart - but for a device that really revoked this
+            // phone the sweep can never succeed, and repeating it was the bug.
+            val sweepFor = when (answer) {
+                is LanClient.StatusAnswer.Ok -> false
+                LanClient.StatusAnswer.Unreachable -> true
+                is LanClient.StatusAnswer.Refused -> LanClient.refusals.begin(device.key)
+            }
+            var moved = false
+            if (sweepFor) {
+                // Re-point the entry if our device is somewhere else.
+                LanClient.rediscover(device)?.let { found ->
+                    pairing.replacePaired(device, found)
+                    android.util.Log.i("YosemiteKids",
+                        "config sync: ${device.name} moved " +
+                            "${device.host}:${device.port} -> ${found.host}:${found.port}"
+                    )
+                    device = found
+                    moved = true
+                    answer = LanClient.fullStatus(device)
+                }
+            }
+            val status = when (val a = answer) {
+                is LanClient.StatusAnswer.Ok -> {
+                    LanClient.refusals.end(stored.key)
+                    LanClient.refusals.end(device.key)
+                    a.status
+                }
+                is LanClient.StatusAnswer.Refused -> {
+                    // Once per episode, into the ring the Devices page shows
+                    // and the next sweep drains to a hub: this is not a TV
+                    // that is asleep, and re-pairing is the only fix.
+                    if (sweepFor) Diag.w("config sync: ${device.name} answered HTTP ${a.code}: ${LanClient.NO_LONGER_TRUSTS}")
+                    return@forEach
+                }
+                LanClient.StatusAnswer.Unreachable -> {
                     android.util.Log.i("YosemiteKids", "config sync: ${device.name} unreachable")
                     return@forEach
                 }
-                pairing.replacePaired(device, moved)
-                android.util.Log.i("YosemiteKids",
-                    "config sync: ${device.name} moved " +
-                        "${device.host}:${device.port} -> ${moved.host}:${moved.port}"
-                )
-                device = moved
-                status = LanClient.fullStatus(device) ?: return@forEach
-            } else if (device.id == null && status.deviceToken != null) {
+            }
+            if (!moved && device.id == null && status.deviceToken != null) {
                 // Legacy entry (paired before identities were stored):
                 // learn who this is, so a future re-discovery can prove
                 // it found the same device and not a sibling's tablet.
@@ -176,6 +207,13 @@ object ConfigSync {
                 )
             }
             answered[device] = status
+            // A device that was off when this phone stopped using a hub
+            // "everywhere" hears it now, on the call that found it awake. A
+            // device that no longer has a hub owes nothing; one that refuses
+            // stays owed for the next sweep.
+            if (!device.isHub && (device.key in owed || stored.key in owed) &&
+                (!status.hasHub || LanClient.clearHub(device))
+            ) pairing.settleHubLeave(listOf(device.key, stored.key))
             // The hub answered, so tell it what has gone wrong here since it
             // last heard — the diagnostic ring, drained on the one path that
             // already talks to it. No timer of its own: a device that is

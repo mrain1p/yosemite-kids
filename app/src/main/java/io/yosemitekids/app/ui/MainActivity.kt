@@ -427,7 +427,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     // stable key for dedupe/remove/rename, and pairing is
                                     // the one moment we know host:port is fresh. Sync
                                     // backfills it later if this round trip fails.
-                                    LanClient.fullStatus(device)?.deviceToken?.let {
+                                    LanClient.fullStatus(device).status?.deviceToken?.let {
                                         device = device.copy(id = it)
                                     }
                                     pairingStore.addPaired(device)

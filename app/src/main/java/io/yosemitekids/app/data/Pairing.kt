@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -268,6 +269,9 @@ class PairingStore(context: Context) {
         const val MAX_PENDING = 5
         const val PENDING_TTL_MS = 10 * 60_000L
 
+        /** `pairing` prefs: device keys still to be told to leave a hub. */
+        private const val HUB_LEAVE_OWED = "hub_leave_owed"
+
         /**
          * The stored form of the paired list. Pure and in the companion so a
          * JVM test can reach it without a Context — the migration below is
@@ -344,9 +348,34 @@ class PairingStore(context: Context) {
     /** Phone role: devices this phone administers. */
     fun paired(): List<PairedDevice> = parsePaired(prefs.getString("paired", "[]"))
 
-    fun addPaired(device: PairedDevice) = savePaired(paired().upsertPaired(device))
+    fun addPaired(device: PairedDevice) {
+        // A hub joined again must not have its devices told to leave it by a
+        // debt from the last time this phone left one.
+        if (device.isHub) prefs.edit().remove(HUB_LEAVE_OWED).apply()
+        savePaired(paired().upsertPaired(device))
+    }
 
     fun removePaired(key: String) = savePaired(paired().removePaired(key))
+
+    // --- devices still to be told to leave a hub ---------------------------
+    //
+    // "Stop using it everywhere" tells every device this phone manages to
+    // leave the hub (LanClient.clearHub). One that was off at the time is
+    // owed it, by [PairedDevice.key], and ConfigSync's sweep, which already
+    // talks to every device, tells it when it next answers. Without the debt
+    // "told 2 of 3" would leave the third pointed at the hub for ever.
+
+    fun hubLeaveOwed(): Set<String> = prefs.getStringSet(HUB_LEAVE_OWED, null)?.toSet().orEmpty()
+
+    fun oweHubLeave(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        prefs.edit().putStringSet(HUB_LEAVE_OWED, hubLeaveOwed() + keys).apply()
+    }
+
+    fun settleHubLeave(keys: Collection<String>) {
+        val left = hubLeaveOwed() - keys.toSet()
+        prefs.edit().apply { if (left.isEmpty()) remove(HUB_LEAVE_OWED) else putStringSet(HUB_LEAVE_OWED, left) }.apply()
+    }
 
     /** Parent-chosen display name ("Living room TV"); identity stays [PairedDevice.key]. */
     fun renamePaired(key: String, newName: String) = savePaired(paired().renamePaired(key, newName))
@@ -953,7 +982,13 @@ class LanServer(
                     // administers needs to know which ones are already done,
                     // or it mints a second token on every attempt and leaves
                     // orphans enrolled on the hub forever.
-                    .put("hub", pairingStore.paired().any { it.isHub })
+                    //
+                    // A hub that refuses this device's token is not a hub it
+                    // syncs with: said false, so "Connect my TVs" introduces it
+                    // again after a console Remove. The episode is this
+                    // process's own sweep's (LanClient.refusals), which is the
+                    // process this server runs in.
+                    .put("hub", pairingStore.paired().any { it.isHub && !LanClient.refusals.isOpen(it.key) })
                     .apply { deviceKind()?.let { put("kind", it) } }
                     .toString()
             )
@@ -1066,9 +1101,17 @@ class LanServer(
             // this rather than leaving every TV pointed at a box that is no
             // longer there.
             method == "POST" && path == "/leave-hub" -> {
-                pairingStore.paired().filter { it.isHub }
-                    .forEach { pairingStore.removePaired(it.key) }
+                discardBody()
+                val hubs = pairingStore.paired().filter { it.isHub }
+                hubs.forEach { pairingStore.removePaired(it.key) }
                 respond(200, "left")
+                // And take this device off each of those hubs, with the token
+                // that hub gave it, or its row sits on the console for ever.
+                // After the answer and off this worker: the phone is telling
+                // us, not waiting on us, and the hub may be the thing that is
+                // gone. Device to hub with the device's own credential, so the
+                // hub still initiates nothing (guard 7).
+                hubs.forEach { hub -> LanPushScope.scope.launch { LanClient.leave(hub) } }
             }
             method == "POST" && path == "/grant" -> {
                 val minutes = Regex("minutes=(\\d+)").find(target)?.groupValues?.get(1)?.toIntOrNull()
@@ -1520,7 +1563,13 @@ object LanClient {
          * is no shared key, and then [hash] — the keyless form, which the hub
          * advertises for ever — is the one to use.
          */
-        val hashWithKey: String? = null
+        val hashWithKey: String? = null,
+        /**
+         * What a hub filed this phone's own enrolment as, "parent" or
+         * "device"; null from a television, and from a hub older than the key.
+         * A parent's phone filed as a device is never handed the API key.
+         */
+        val enrolledAs: String? = null
     ) {
         /**
          * Which of the two fingerprints to judge this peer on.
@@ -1534,9 +1583,57 @@ object LanClient {
             if (keyless) hash else (hashWithKey ?: hash)
     }
 
-    /** The device's config fingerprint + last-edit time, or null when unreachable. */
-    suspend fun status(device: PairedDevice): Pair<String, Long>? =
-        fullStatus(device)?.let { it.hash to it.updatedAt }
+    /**
+     * What a peer said to `GET /status`.
+     *
+     * An answer that said no is not silence. A 401 or 403 means the peer no
+     * longer trusts this phone's token, and re-pairing (or rejoining a hub)
+     * is the only fix; read as "unreachable", the Devices row said "Offline —
+     * open Yosemite Kids on it" and the sweep scanned the /24 for a device
+     * that had answered from where it always was. Anything else that is not
+     * a 2xx is [Unreachable]: a squatted port is not our device.
+     */
+    sealed interface StatusAnswer {
+        /**
+         * The status when there is one, for a caller that does not care why
+         * there is not. Each such caller chooses this out loud; one that does
+         * care switches on the answer.
+         */
+        val status: DeviceStatus? get() = null
+
+        data class Ok(override val status: DeviceStatus) : StatusAnswer
+        data class Refused(val code: Int) : StatusAnswer
+        data object Unreachable : StatusAnswer
+    }
+
+    /**
+     * The words for a refusal, in one place: [attempt]'s line, the sweep's
+     * line and the rows all say it the same way.
+     */
+    const val NO_LONGER_TRUSTS = "it no longer trusts this phone"
+
+    /**
+     * Refusal episodes, one per device key, process-local like [SweepBackoff]'s
+     * state.
+     *
+     * A refusal earns one /24 sweep and one Diag line per episode, then
+     * nothing until the device answers again. Not zero sweeps: a television
+     * that moved can leave a sibling Yosemite Kids device at its old address,
+     * and that one answers 403 too, so the sweep is what tells the two apart.
+     * Not a sweep per tick either: for a revoked device it can never succeed,
+     * and the ring would fill with the same line.
+     */
+    internal class RefusalEpisodes {
+        private val open = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+        /** True when this starts an episode: sweep once, and say it once. */
+        fun begin(key: String): Boolean = open.add(key)
+        fun end(key: String) { open.remove(key) }
+        fun isOpen(key: String): Boolean = key in open
+    }
+
+    /** The one tally, shared by the sweep and the device's own `/status`. */
+    internal val refusals = RefusalEpisodes()
 
     /**
      * A paired device stopped answering at its stored host:port — usually a
@@ -1764,20 +1861,27 @@ object LanClient {
         }.getOrNull()
     }
 
-    /** Status including the device's own identity token (for profile assignment). */
-    suspend fun fullStatus(device: PairedDevice): DeviceStatus? = withContext(Dispatchers.IO) {
+    /**
+     * Status including the device's own identity token (for profile
+     * assignment), as a [StatusAnswer]: a refusal is its own answer, never
+     * folded into "unreachable".
+     */
+    suspend fun fullStatus(device: PairedDevice): StatusAnswer = withContext(Dispatchers.IO) {
         runCatching {
             request(device, "GET", "/status", null).use { resp ->
                 if (!resp.isSuccessful) {
-                    // An HTTP answer is NOT "unreachable" — a 403 here means the
-                    // device dropped our approval, which re-pairing fixes and
-                    // nothing else will. Say so, or it debugs like a network bug.
                     android.util.Log.i("YosemiteKids", "status ${device.name}: HTTP ${resp.code}"
                     )
-                    return@withContext null
+                    // A 401 or 403 is the peer saying it no longer trusts this
+                    // token, which re-pairing fixes and nothing else will.
+                    // Anything else (a squatted port answering 404) is not our
+                    // device, and reads as unreachable.
+                    return@withContext if (resp.code == 401 || resp.code == 403) {
+                        StatusAnswer.Refused(resp.code)
+                    } else StatusAnswer.Unreachable
                 }
                 val json = JSONObject(resp.text())
-                DeviceStatus(
+                StatusAnswer.Ok(DeviceStatus(
                     json.getString("hash"),
                     json.optLong("updatedAt", 0L),
                     json.optString("token").ifEmpty { null },
@@ -1791,10 +1895,11 @@ object LanClient {
                     hasHub = json.optBoolean("hub", false),
                     kind = json.optString("kind").ifEmpty { null },
                     holdsKey = json.optBoolean("holdsKey", false),
-                    hashWithKey = json.optString("hashWithKey").ifEmpty { null }
-                )
+                    hashWithKey = json.optString("hashWithKey").ifEmpty { null },
+                    enrolledAs = json.optString("enrolledAs").ifEmpty { null }
+                ))
             }
-        }.getOrNull()
+        }.getOrDefault(StatusAnswer.Unreachable)
     }
 
     /**
@@ -1817,7 +1922,7 @@ object LanClient {
                 if (!resp.isSuccessful) {
                     // 401 or 403 is a dropped approval, never a network fault,
                     // and this line is drawn on the Devices page: say which.
-                    val trust = if (resp.code == 401 || resp.code == 403) " — it no longer trusts this phone" else ""
+                    val trust = if (resp.code == 401 || resp.code == 403) " — $NO_LONGER_TRUSTS" else ""
                     Diag.w("$what to ${device.name} was refused with HTTP ${resp.code}$trust")
                 }
                 resp.isSuccessful
@@ -1871,9 +1976,15 @@ object LanClient {
         attempt(device, "the hub's address") { request(device, "POST", "/join-hub", body) }
     }
 
-    /** Undo the above. Best effort: a TV that is off simply keeps its copy. */
+    /**
+     * Undo the above: the device drops its hub entries, and then takes itself
+     * off the hub with its own token (LanServer's `/leave-hub`). Called by
+     * HubEnrolment.leave for "Stop using it everywhere", and by the sweep for a
+     * device that was off at the time and is owed it (`hub_leave_owed`).
+     * An empty body: the route reads none (see [leave]).
+     */
     suspend fun clearHub(device: PairedDevice): Boolean = withContext(Dispatchers.IO) {
-        attempt(device, "leaving the hub") { request(device, "POST", "/leave-hub", "{}") }
+        attempt(device, "leaving the hub") { request(device, "POST", "/leave-hub", "") }
     }
 
     /** The device's full config JSON (channels, blocks, safe-list, rules), or null. */
@@ -1987,14 +2098,56 @@ object LanClient {
         }
 
     /**
-     * Unpairing: drop our own approval on the device so a forgotten TV can't
-     * still be administered by a phone that no longer lists it. Best effort —
-     * the device may be off, and the local unpair proceeds regardless.
+     * What a peer said to being left. Five answers, because each needs a
+     * different sentence and a different action, and a Boolean collapsing
+     * them was the bug: a hub answering 404 read as "best effort" and kept
+     * serving the key to a phone that had disconnected.
      */
-    suspend fun leave(device: PairedDevice): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            request(device, "POST", "/admin-leave", "").use { it.isSuccessful }
-        }.getOrDefault(false)
+    enum class LeaveAnswer {
+        /** It forgot this credential. */
+        LEFT,
+
+        /** A television whose only admin is this phone (409): leaving would strand it. */
+        LAST_ADMIN,
+
+        /** It had already forgotten this phone (401/403). */
+        ALREADY_GONE,
+
+        /** A build too old for the route (404, or an older hub's 405 from its page). */
+        NO_ROUTE,
+
+        /** Nothing answered, or something else did. */
+        UNREACHABLE
+    }
+
+    /**
+     * The code to [LeaveAnswer], pure so a JVM test states it. An older hub
+     * answers a POST it does not know with 405 from its catch-all page, which
+     * is why 405 is [LeaveAnswer.NO_ROUTE] and not unreachable.
+     */
+    internal fun leaveAnswer(code: Int): LeaveAnswer = when (code) {
+        in 200..299 -> LeaveAnswer.LEFT
+        409 -> LeaveAnswer.LAST_ADMIN
+        401, 403 -> LeaveAnswer.ALREADY_GONE
+        404, 405 -> LeaveAnswer.NO_ROUTE
+        else -> LeaveAnswer.UNREACHABLE
+    }
+
+    /**
+     * Give up this phone's credential on [device], in the word each kind of
+     * peer understands: a hub forgets an enrolment at `POST /unenrol`, with
+     * the token it revokes; a television drops an approval at
+     * `/admin-leave`. A hub answers `/admin-leave` with a 404 (it is in
+     * `HubServer.DEVICE_ONLY`), which is how the phone's Disconnect used to
+     * revoke nothing while its PARENT enrolment kept being served the API
+     * key. Guard 90 holds this to naming both words and dispatching on isHub.
+     */
+    suspend fun leave(device: PairedDevice): LeaveAnswer = withContext(Dispatchers.IO) {
+        val path = if (device.isHub) "/unenrol" else "/admin-leave"
+        // An empty body, still typed application/json (which /unenrol requires):
+        // neither route reads one, and unread bytes on a device's socket turn
+        // its answer into a reset (LanServer.discardBody).
+        runCatching { request(device, "POST", path, "").use { leaveAnswer(it.code) } }.getOrElse { LeaveAnswer.UNREACHABLE }
     }
 
     suspend fun fetchWatchState(device: PairedDevice): String? = withContext(Dispatchers.IO) {

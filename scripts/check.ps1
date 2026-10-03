@@ -3666,6 +3666,75 @@ if (-not (Test-Path $bootTest89) -or -not (Get-Content $bootTest89 -Raw).Contain
     Fail-Guard "$bootTest89 is missing or no longer calls pairVerdict(. The one grant made to a caller holding nothing is stated by a test, not only by the route."
 }
 
+# 90. Every credential has an unmaking half, and every half has a caller.
+#     (Same paragraph as check.sh: the phone's Disconnect posted /admin-leave,
+#     which the hub answers 404; clearHub had no caller; a revoked phone read
+#     as asleep; the console's Approve minted a token nobody collected. Five
+#     clauses: (a) /unenrol revokes the caller's own token and nobody else's;
+#     (b) LanClient.leave says the right word to each kind of peer; (c) both
+#     callers of clearHub; (d) a refusal is read on both paths that ask;
+#     (e) no console control mints a credential nobody collects.)
+# Case-sensitive throughout (.Contains, -cnotmatch), as grep is.
+$cmt90 = '^\s*(//|\*|/\*)'
+function Code-Lines90($path) { @(Get-Content $path | Where-Object { $_ -cnotmatch $cmt90 }) }
+$hubSrv90 = @(Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt")
+#    (a) Registered in guard 29's one-line shape, so the handler can be found.
+$unenrolReg90 = @($hubSrv90 | Where-Object { $_.Contains('createContext("/unenrol")') })
+if ($unenrolReg90.Count -eq 0) {
+    Fail-Guard "the hub no longer registers /unenrol. Without it a phone's Disconnect revokes nothing, and its PARENT enrolment keeps being served the API key."
+}
+$m90 = [regex]::Match(($unenrolReg90 -join ' '), 'guarded\(ex\) \{ ([a-zA-Z]+)\(ex\)')
+$fn90 = if ($m90.Success) { $m90.Groups[1].Value } else { 'none' }
+$body90 = [regex]::Match(($hubSrv90 -join "`n"), '(?sm)^    private fun ' + [regex]::Escape($fn90) + '\(ex: HttpExchange\).*?^    \}$')
+if (-not $body90.Success) { Fail-Guard "guard 90 cannot find the /unenrol handler in HubServer.kt; it is blind." }
+if (-not $body90.Value.Contains('authorised(ex)') -or -not $body90.Value.Contains('tokens.revokeSelf(enrolmentOf(ex))')) {
+    Fail-Guard "/unenrol must call authorised(ex) and revoke exactly the token it authenticated, on one line: tokens.revokeSelf(enrolmentOf(ex)). A token from anywhere else lets one device end another's access."
+}
+$root90 = (Get-Location).Path + [System.IO.Path]::DirectorySeparatorChar
+$selfCallers90 = @(Get-ChildItem -Recurse -File -Include *.kt -Path hub/src/main/kotlin | ForEach-Object {
+    $rel = $_.FullName.Replace($root90, "").Replace("\", "/")
+    $n = 0
+    foreach ($line in (Get-Content $_.FullName)) {
+        $n++
+        if ($line -cnotmatch $cmt90 -and $line.Contains('revokeSelf(') -and -not $line.Contains('fun revokeSelf(')) { "${rel}:${n}: $($line.Trim())" }
+    }
+})
+if ($selfCallers90.Count -ne 1) {
+    Fail-Guard "revokeSelf( is called $($selfCallers90.Count) time(s) under hub/src/main/kotlin (want 1, in the /unenrol handler): $($selfCallers90 -join '; '). Removing somebody else is the console's Remove, behind a session."
+}
+#    (b) /unenrol to a hub, /admin-leave to a television.
+$pairingPath90 = "app/src/main/java/io/yosemitekids/app/data/Pairing.kt"
+$leave90 = [regex]::Match(((Get-Content $pairingPath90) -join "`n"), '(?sm)^    suspend fun leave\(.*?^    \}$')
+if (-not $leave90.Success) { Fail-Guard "guard 90 cannot find LanClient.leave in Pairing.kt; it is blind." }
+foreach ($w in @('"/unenrol"', '"/admin-leave"', 'isHub')) {
+    if (-not $leave90.Value.Contains($w)) {
+        Fail-Guard "LanClient.leave no longer names $w. It sends /unenrol to a hub and /admin-leave to a device; a hub answers /admin-leave with a 404 and revokes nothing."
+    }
+}
+$adminLeave90 = @(Code-Lines90 $pairingPath90 | Where-Object { $_.Contains('"/admin-leave"') })
+if ($adminLeave90.Count -ne 2) {
+    Fail-Guard """/admin-leave"" appears on $($adminLeave90.Count) code lines of $pairingPath90 (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
+}
+#    (c) The disconnect tells the devices, and the sweep tells the ones that were off.
+foreach ($f in @("app/src/main/java/io/yosemitekids/app/data/HubEnrolment.kt", "app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt")) {
+    if (@(Code-Lines90 $f | Where-Object { $_.Contains('LanClient.clearHub(') }).Count -eq 0) {
+        Fail-Guard "$f no longer calls LanClient.clearHub(. HubEnrolment.leave tells every device this phone manages to leave the hub, and ConfigSync tells the ones that were off; without either, removing a hub leaves TVs pointed at it."
+    }
+}
+#    (d) A refusal is not silence.
+foreach ($f in @("app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt", "app/src/main/java/io/yosemitekids/app/ui/SettingsDevices.kt")) {
+    if (@(Code-Lines90 $f | Where-Object { $_.Contains('StatusAnswer.Refused') }).Count -eq 0) {
+        Fail-Guard "$f no longer reads StatusAnswer.Refused. A device that answers and refuses this phone is not asleep: the row says so, and the sweep stops scanning the /24 for it."
+    }
+}
+#    (e) A code is approved by the phone that is joining, never from the console.
+if (($hubSrv90 -join "`n").Contains('has("approve")')) {
+    Fail-Guard "/api/devices accepts {approve} again. A code is approved where the admin secret is typed, by the phone that is joining; a token minted from the console is handed to no device."
+}
+if ((Get-Content "hub/src/main/resources/web/index.html" -Raw) -cmatch '[{,] *approve *:') {
+    Fail-Guard "the console posts an approval again. A code is approved by the joining phone; the console's pending list is read-only."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

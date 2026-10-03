@@ -483,9 +483,63 @@ class HubIntegrationTest {
 
     @Test
     fun theAppLearnsTheHubsIdentityFromStatus() {
-        val status = runBlocking { LanClient.fullStatus(joined("Dad's phone")) }!!
+        val status = runBlocking { LanClient.fullStatus(joined("Dad's phone")) }.status!!
         assertEquals(tokens.selfToken().value, status.deviceToken)
         assertEquals("hub", status.kind)
+    }
+
+    // --- the unmaking half -------------------------------------------------
+
+    @Test
+    fun disconnectingRevokesExactlyThisPhoneAndAReplayIsAlreadyGone() {
+        // The phone's Disconnect used to POST /admin-leave, which the hub
+        // answers with a 404: nothing was revoked, and the PARENT row kept
+        // being served the API key.
+        val a = joined("Mum's phone")
+        val b = joined("Dad's phone")
+        assertEquals(LanClient.LeaveAnswer.LEFT, runBlocking { LanClient.leave(a) })
+        assertFalse(tokens.isEnrolled(EnrolmentToken(a.token)))
+        assertTrue("the other parent is untouched", tokens.isEnrolled(EnrolmentToken(b.token)))
+        assertEquals(LanClient.LeaveAnswer.ALREADY_GONE, runBlocking { LanClient.leave(a) })
+    }
+
+    @Test
+    fun justThisPhoneLeavesTheHubAndForgetsItHereAndOwesNothing() {
+        val hub = joined("Mum's phone")
+        val forgot = mutableListOf<String>()
+        val owed = mutableListOf<String>()
+        val left = runBlocking {
+            HubEnrolment.leave(listOf(hub), hub, everywhere = false, forget = { forgot += it }) { owed += it }
+        }
+        assertEquals(LanClient.LeaveAnswer.LEFT, left.hub)
+        assertFalse(left.everywhere)
+        assertTrue(left.told.isEmpty() && left.missed.isEmpty() && left.untrusted.isEmpty())
+        assertEquals(listOf(hub.key), forgot)
+        assertTrue("no device was asked, so none is owed", owed.isEmpty())
+        assertFalse(tokens.isEnrolled(EnrolmentToken(hub.token)))
+    }
+
+    @Test
+    fun aPhoneTheConsoleRemovedReadsAsRevokedNotAsAsleep() {
+        val a = joined("Mum's phone")
+        tokens.revoke(EnrolmentToken(a.token))
+        assertEquals(LanClient.StatusAnswer.Refused(401), runBlocking { LanClient.fullStatus(a) })
+    }
+
+    @Test
+    fun aHubThatIsDownIsUnreachableNotRevoked() {
+        val a = joined("Mum's phone")
+        server.stop()   // tearDown's second stop is a no-op
+        assertEquals(LanClient.StatusAnswer.Unreachable, runBlocking { LanClient.fullStatus(a) })
+    }
+
+    @Test
+    fun theHubSaysWhichKindOfEnrolmentEachCallerHolds() {
+        val phone = joined("Mum's phone")
+        assertEquals("parent", runBlocking { LanClient.fullStatus(phone) }.status?.enrolledAs)
+        val tv = runBlocking { HubEnrolment.tokenFor("127.0.0.1", port, admin, "Living room TV") }.getOrThrow()
+        val asTv = PairedDevice("Living room TV's hub", "127.0.0.1", port, tv, isHub = true)
+        assertEquals("device", runBlocking { LanClient.fullStatus(asTv) }.status?.enrolledAs)
     }
 
     @Test

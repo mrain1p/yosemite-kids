@@ -24,6 +24,11 @@ Full route table: `docs/LAN-API.md`. Code: `app/src/main/java/io/yosemitekids/ap
   admin token on first boot. If you are locked out of a real one anyway, the
   recovery token from the container log is exempt from the lockout, and
   `YOSEMITE_KIDS_ADMIN_TOKEN` in the compose file always works.
+- Never `POST /unenrol` to a real hub with a real device's token, and never
+  `POST /leave-hub` or `/admin-leave` to a real device: each one unmakes a
+  credential (the hub forgets that enrolment; a TV forgets the calling phone;
+  a TV told `/leave-hub` drops its hub and then unenrols itself there). Use a
+  throwaway hub, as above.
 - Every read from the socket is bounded (line, headers, body, workers). A new
   route that allocates from request data must keep that: read the body only
   after auth, via `readBody()`, and cap ids/params with a bounded regex.

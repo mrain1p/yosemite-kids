@@ -367,7 +367,7 @@ class MainViewModel(
                 if (master != me.value && !relayForHub) return@launch
                 devices.filterNot { it.isHub }.forEach { device ->
                     if (relayForHub) {
-                        val v = LanClient.fullStatus(device)?.versionCode ?: return@forEach
+                        val v = LanClient.fullStatus(device).status?.versionCode ?: return@forEach
                         if (v >= io.yosemitekids.app.data.IndexPull.FIRST_PULLING_VERSION_CODE) return@forEach
                     }
                     val remoteStatus = LanClient.indexStatus(device) ?: return@forEach
