@@ -106,8 +106,9 @@ keeps:
 - `versions/` — the five-slot rollback ring;
 - `search-index/` — the search index, with `playlists/` inside it;
 - `crawl-paused` — present only while a parent has paused the crawl;
-- `config.json.unreadable` — present only after a restore wrote over a
-  `config.json` that would not parse: its bytes, which nothing serves.
+- `config.json.unreadable` — present only after a restore, or a device's
+  push, wrote over a `config.json` that would not parse: its bytes, which
+  nothing serves.
 
 Keep it, and every enrolled device and the whole configuration survive a move
 between projects; lose it, and `config.json` refills from the first device
@@ -433,16 +434,27 @@ fresh change on top of what is here now. It outranks every device, its
 deletions propagate, and a co-parent's bookkeeping survives it.
 
 **When the hub cannot read its own settings** (the console's red "cannot read
-its settings" banner, `configOk: false` on `/health`), every save is refused,
-but a restore still works — it is the way out. There is no "what is here now"
-to apply it on top of, so it is applied on top of the newest version in the
-history that still reads. That version can be up to one burst of edits older
-than what the hub last held, so anything a phone added after it is something
-the hub has no record of: it is not removed, and it comes back when your
-devices next sync. The console says so after the restore; check the channels
-and kids, and remove anything you did not want. The file that would not parse
-is kept beside the new one as `config.json.unreadable` — often it is one typo
-from readable, and nothing serves it or copies it anywhere.
+its settings" banner, `configOk: false` on `/health`), every save on the
+console is refused, but a restore still works — it is the way out. There is no
+"what is here now" to apply it on top of, so it is applied on top of the newest
+version in the history that still reads. That version can be up to one burst of
+edits older than what the hub last held, and anything changed after it is
+something the hub has no record of: unless the backup you restored changes it
+too, it comes back when your devices next sync. That is more than the channels
+and kids a phone added — a raised time limit, a video that was unblocked, a PIN
+that was removed come back the same way. If no version in the history reads (a
+new hub, or a volume moved without `versions/`), the restore is written as the
+backup itself, with the stamps it was taken with: the hub rejoins the family as
+that old copy, and anything your devices changed after the backup was taken
+wins on their next sync. The console says so after the restore; check the
+channels, the kids, the rules and the blocked videos, and set again anything
+you did not want.
+
+A device's push is the other way out, and it is not refused: a phone that saves
+while the hub cannot read its file sends its whole document, and the hub takes
+it. Either way the file that would not parse is kept beside the new one as
+`config.json.unreadable` — often it is one typo from readable, and nothing
+serves it or copies it anywhere.
 
 Notes on the session:
 

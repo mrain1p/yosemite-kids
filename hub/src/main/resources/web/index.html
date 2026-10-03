@@ -342,17 +342,25 @@
       After a restore over that unreadable file (the reply says `repaired`).
       Such a restore had no live settings to roll back against, so the hub
       used the newest version in its history that still reads - which can be
-      up to one burst of edits older than what it last held. Whatever a phone added
-      after that version is not something the hub knew to remove, so it comes
-      back on the next sync; a parent has to be told, or it looks like the
-      restore did not work. Stays until dismissed, across polls.
+      up to one burst of edits older than what it last held - or, with none
+      readable, wrote the backup with the stamps it was taken with. Whatever
+      changed after that, and the backup does not change too, is not something
+      the hub knew to undo, so it comes back on the next sync: a channel or a
+      kid a phone added, but also a raised limit, a lifted block or a removed
+      PIN. One sentence covers both cases, because the reply does not say
+      which. A parent has to be told, or it looks like the restore did not
+      work. Stays until dismissed, across polls.
     -->
     <div class="warn" id="repaired" hidden>
       <strong>Restored over settings this hub could not read.</strong>
-      It was rolled back against the newest version in its history, which can
-      be up to one burst of edits older than what the hub last held. Anything
-      a phone added after that comes back when your devices next sync, so
-      check the channels and kids and remove anything you did not want.
+      It was rolled back against the newest version in its history that still
+      reads, which can be up to one burst of edits older than what the hub
+      last held, or, if none did, written as the backup itself. Anything
+      changed after that comes back when your devices next sync, unless the
+      backup changed it too: a channel or kid a phone added, a raised time
+      limit, an unblocked video, a removed PIN. Check the channels, the kids,
+      the rules and the blocked videos, and set again anything you did not
+      want.
       <div class="line"><button id="repairedOk">Got it</button></div>
     </div>
     <div class="warn" id="nopass" hidden>

@@ -46,7 +46,13 @@ import java.io.File
  * displaced and coalesces a burst into its first slot — so the restore rolls
  * back against everything the stand-in knew, and anything a phone added after
  * it is a unit this hub has no record of: it is not tombstoned, and it comes
- * back from the devices on their next sync. The console says so.
+ * back from the devices on their next sync. Not only additions: the stamper
+ * mints only where the restored document differs from the stand-in, so a unit
+ * the burst changed and the backup leaves equal to the stand-in — a raised
+ * cap, a lifted block — keeps the stand-in's older stamp, and the devices'
+ * newer one wins it back. Minting every unit the backup holds would outstamp
+ * them, but would also claim to come after edits this hub never saw, which is
+ * the line the paragraph below holds. The console says all of this.
  *
  * With nothing readable in the ring, the restore is stamped against itself:
  * the file's own bookkeeping is written and nothing is minted, because a fresh

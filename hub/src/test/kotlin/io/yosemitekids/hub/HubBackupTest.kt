@@ -348,7 +348,7 @@ class HubBackupTest {
     }
 
     @Test
-    fun onlyARestoreMayWriteOverAnUnreadableFile() {
+    fun onlyARestoreMayEditOverAnUnreadableFile() {
         store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
         damage()
         clock += apart
@@ -359,6 +359,37 @@ class HubBackupTest {
             "nothing was repaired, so nothing is set aside",
             File(store.dataDir, "config.json.unreadable").exists()
         )
+    }
+
+    /**
+     * The other way out, and the one a parent reaches without meaning to: a
+     * phone saving any setting pushes to every paired device, the hub
+     * included, and the merge adopts the phone's document whole over text it
+     * cannot read. That is a fair way to heal - but the damaged bytes, often
+     * a hand edit one typo from readable, must be kept as a restore keeps
+     * them, because the ring keeps only what parses.
+     */
+    @Test
+    fun aPushOverAnUnreadableFileKeepsTheBytes() {
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        val phone = store.raw()!!
+        val damaged = "{ one typo away from a family"
+        damage(damaged)
+
+        clock += apart
+        val outcome = store.merge(phone, "Dad's phone", clock)
+        assertTrue("the push heals the file", outcome!!.changed)
+        assertEquals(listOf("UC1"), store.load().sources.map { it.id })
+        assertEquals(damaged, File(store.dataDir, "config.json.unreadable").readText())
+        assertTrue("the ring keeps what parses, and nothing else", slots().none { it.readText() == damaged })
+    }
+
+    @Test
+    fun aPushOverAReadableFileSetsNothingAside() {
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        clock += apart
+        pushFromCoParent { it.copy(sources = listOf(scishow, numberblocks)) }
+        assertFalse(File(store.dataDir, "config.json.unreadable").exists())
     }
 
     @Test

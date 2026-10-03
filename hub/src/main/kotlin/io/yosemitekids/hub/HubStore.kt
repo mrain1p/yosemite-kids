@@ -45,8 +45,9 @@ class HubStore(
     private val file = File(dataDir, "config.json")
 
     /**
-     * Where the bytes of a config.json this hub could not read are kept when a
-     * restore writes over them (see [edit]'s `overUnreadable`). A side file,
+     * Where the bytes of a config.json this hub could not read are kept when
+     * something writes over them: a restore (see [edit]'s `overUnreadable`),
+     * or a device's push, which [merge] adopts whole. A side file,
      * never a write of the document: nothing serves it, it is not in
      * `versions/` (which keeps only what parses) and it is not in a backup.
      * It exists because a file that will not parse is often one typo from
@@ -277,15 +278,26 @@ class HubStore(
         // throughout, so nobody looks — the symptom arrives weeks later on a
         // bill for a key that was supposed to be dead.
         val held = secrets?.apiKey().orEmpty()
-        val result = ConfigMerge.merge(raw(), incoming, localApiKey = held)
+        val local = raw()
+        val result = ConfigMerge.merge(local, incoming, localApiKey = held)
         if (result.merged == null && !result.peerBehind) {
             // Either nothing new, or unreadable. Tell them apart the same way
             // the app does, so a malformed push is still a 400.
             if (runCatching { ConfigJson.fromJson(incoming) }.isFailure) return null
         }
 
-        val beforeHash = fingerprintOf(raw())
-        val beforeSync = syncHashOf(raw())
+        // ConfigMerge adopts the peer's document whole over local text it
+        // cannot read - the push is a way out of a damaged file, as a restore
+        // is - and commit's rotate keeps only what parses. So keep those
+        // bytes first, exactly as edit's overUnreadable does: a phone saving
+        // one setting while the console still shows the banner would
+        // otherwise destroy the only copy of a hand edit one typo from
+        // readable.
+        val overUnreadable = result.merged != null && local != null &&
+            runCatching { ConfigJson.fromJson(local) }.isFailure
+        if (overUnreadable) runCatching { unreadable.writeText(local!!) }
+        val beforeHash = fingerprintOf(local)
+        val beforeSync = syncHashOf(local)
         result.merged?.let { commit(it, now) }
         // What the merge decided the key is — resolved by the `ai` unit's own
         // stamp, like every other field, rather than by whoever spoke last.
@@ -303,7 +315,9 @@ class HubStore(
         // reporting that as a change would have the hub announce news on every
         // sweep forever and log a merge that merged nothing.
         val changed = beforeHash != afterHash || beforeSync != afterSync
-        if (changed) {
+        if (overUnreadable) {
+            println("a push from ${from ?: "a peer"} replaced an unreadable config.json → #$afterHash; the old bytes are kept as config.json.unreadable")
+        } else if (changed) {
             println("merged a push from ${from ?: "a peer"} → #$afterHash")
         }
         outcome(
@@ -399,10 +413,12 @@ class HubStore(
         refresh: Set<String> = emptySet(),
         /**
          * The document to stamp against when config.json will not parse, and
-         * the one way past that refusal, which only a restore passes
-         * (`HubVersions.apply`). Every other edit still throws on a failed
-         * read: a parent's ordinary save over a file this hub cannot read is
-         * an emptiness every device merges next.
+         * the one way an edit gets past that refusal, which only a restore
+         * passes (`HubVersions.apply`). Every other edit still throws on a
+         * failed read: a parent's ordinary save over a file this hub cannot
+         * read is an emptiness every device merges next. (A device's push is
+         * the other way out, through [merge], and needs no stand-in: it brings
+         * a whole document of its own.)
          *
          * A restore is the exception because it is the way out, and because it
          * brings its own content: all it needs from the live document is the
@@ -410,7 +426,10 @@ class HubStore(
          * is the stand-in this returns. The unreadable bytes are kept as
          * config.json.unreadable before anything is written, and the outcome
          * says `repaired`, so the console can say what such a restore could
-         * not roll back.
+         * not roll back: every unit changed after the stand-in that the
+         * restored document leaves equal to it keeps the stand-in's older
+         * stamp, so the devices' newer one wins - a raised limit or a lifted
+         * block as well as an added channel.
          */
         overUnreadable: (() -> Whitelist)? = null,
         transform: (Whitelist) -> Whitelist

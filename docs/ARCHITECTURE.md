@@ -326,8 +326,9 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       to one kid when it was minted
 ├── HubStore.kt         config.json on the volume. Stamped writes, key stripped,
 │                       the ring rotated on the edit's own clock; configOk is
-│                       answered without the lock. Only a restore writes over
-│                       a file that will not parse (its bytes kept aside)
+│                       answered without the lock. Only a restore or a device's
+│                       push writes over a file that will not parse (its bytes
+│                       kept aside)
 ├── HubSecrets.kt       secrets.json: the AI key, served to a parent, never merged
 ├── HubUsage.kt         usage.json: the watch ledger. Its own file and its own
 │                       lock — HubStore, the fingerprint, sync.log and the

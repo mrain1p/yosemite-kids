@@ -544,7 +544,7 @@ this is the table nobody had.
 | Budget edges; peers out of touch; a browser that stops beating | **more time** | a wrongly taken minute cannot be debugged | `UsageSync`, `HubWatchMeter` |
 | An orphaned `profileIds` | **closed** in the merge; closed by accident on the hub; **open** on the phone's autosave, which wins | the one genuine inversion in the product | `ConfigMerge`, `HubWeb`, `SettingsForm` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
-| An unreadable `config.json` | **refuse** (503 on the hub; the worker is a no-op on a device) — except a restore on the hub, the way out, which is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing), keeps the unreadable bytes as `config.json.unreadable`, and answers `repaired` | writing emptiness over a real file is the one destructive outcome; a restore brings its own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `ConfigStore` |
+| An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore` |
 | A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
 | A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
@@ -590,8 +590,8 @@ token, password record, every enrolment — four credentials in one file, the
 one a locked-out parent is told to hand-edit) · `secrets.json` · `usage.json` ·
 `screening.json` · `browsers.json` · `kid-history.json` · `kid-searches.json` ·
 `kid-lists/` · `versions/` · `search-index/` (+ `playlists/`) · `crawl-paused` ·
-`config.json.unreadable` (only after a restore wrote over a file that would
-not parse: its bytes, served by nothing).
+`config.json.unreadable` (only after a restore or a device's push wrote over a
+file that would not parse: its bytes, served by nothing).
 Lose the volume and `config.json` refills from the first device that syncs;
 `devices.json` does not — everyone re-enrols, the password is gone, a new self
 token re-elects the master; the browser's state has no second copy anywhere.
