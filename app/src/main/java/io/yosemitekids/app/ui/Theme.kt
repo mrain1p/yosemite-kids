@@ -156,10 +156,9 @@ fun kidColorScheme(
     // and "7% toward their colour" written twice is two rooms in almost the
     // same shade — the kind of difference nobody reports and nobody can find.
     // What stays here is only the conversion to Compose's types.
-    val tinted = kidTinted(
-        base = if (theme == THEME_LIGHT) KID_LIGHT else KID_DARK,
-        tint = profile.colorArgb.toInt()
-    )
+    // Only "My colour" gets here, and it is the dark look tinted (`base`
+    // above is YosemiteDarkColors for it), so the tint starts from KID_DARK.
+    val tinted = kidTinted(base = KID_DARK, tint = profile.colorArgb.toInt())
     return base.copy(
         primary = Color(tinted.primary),
         onPrimary = Color(tinted.onPrimary),

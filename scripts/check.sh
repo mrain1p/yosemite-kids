@@ -1087,11 +1087,11 @@ echo "$rail_flat" | grep -qE '\.onFocusChanged\{[^}]*\}\.focusGroup\(\)' ||
 #     parent's face, on the named palette in Theme.kt. Comment lines are
 #     skipped, so a comment may explain a literal it replaced.
 #
-#     TEMPORARY: YosemiteScreen.kt and HomeScreens.kt still carry literals.
-#     Other hands were in them when this landed, so they are exempt here and
-#     NAMED on every run rather than hidden in the pattern. Migrate them and
-#     delete them from colour_temp: the guard fails the moment an exempt file
-#     is clean, so the exemption cannot outlive its reason.
+#     colour_temp (colourTemp in check.ps1) is the TEMPORARY exemption list,
+#     empty since YosemiteScreen.kt and HomeScreens.kt were migrated. A file
+#     put on it is NAMED on every run rather than hidden in the pattern, and
+#     the guard fails the moment an exempt file is clean, so an exemption
+#     cannot outlive its reason.
 colour_files=$(ls app/src/main/java/io/yosemitekids/app/ui/*.kt | grep -vE '/(Theme|KidTokens|Icons|Settings[A-Za-z]*|KidsSettings|StatsScreen|SyncActivityScreen|DigestScreen)\.kt$' || true)
 colour_temp=""
 colour_pat='Color\(0x|Color\.White|Color\.Black'
@@ -1935,14 +1935,14 @@ A reason is what stops the next session re-deciding it, and what tells the owner
 #         a surface the BROWSER draws it must live in :core or :crawl - that is
 #         the whole claim the manifest makes, and the hub cannot call anything
 #         in :app. A surface not yet in a browser is allowed to name a rule
-#         still stranded there, and (e) below reports those.
+#         still stranded there, and (f) below reports those.
 #
 #         This clause used to grep for each name and throw the result away -
 #         twenty-four recursive searches asserting nothing, reading in the file
 #         as a check. It was deliberate scaffolding for the day a surface flips
 #         to webReady, and the day arrived without anyone noticing: all sixteen
 #         surfaces are webReady today and none is `webReady = false`. So this
-#         clause covers the whole manifest, and clause (e) below - the one that
+#         clause covers the whole manifest, and clause (f) below - the one that
 #         NAMES what has not reached the browser - reports on an empty set and
 #         will until a surface is added that the browser does not draw.
 for id in $(grep -oE "id = ${q}[a-z-]+${q}," "$kidmanifest" | sed -E "s/id = ${q}//; s/${q},//" || true); do
@@ -1970,7 +1970,7 @@ for id in $(grep -oE "id = ${q}[a-z-]+${q}," "$kidmanifest" | sed -E "s/id = ${q
       guard_fail "KidSurface says \"$id\" is drawn in a browser and decided by $fn, and no fun/val called $leaf exists in :core or :crawl. The hub cannot call anything in :app, so either that rule has not moved yet - in which case the surface is not webReady - or the name is wrong and the manifest is describing a rule nobody runs."
   done
 done
-#     (f) THE PHONE READS IT TOO. The manifest's own KDoc says a shelf cannot
+#     (e) THE PHONE READS IT TOO. The manifest's own KDoc says a shelf cannot
 #         be described differently on two faces, and HubKidHome builds the You
 #         tab from YOU_SHELVES - but :app had no reference to KidSurface at
 #         all, and spelled the same four shelves, their glyphs and their order
@@ -1980,7 +1980,7 @@ app_reads_manifest=$(grep -rl "KidSurface" app/src/main --include=*.kt || true)
 [ -n "$app_reads_manifest" ] ||
   guard_fail "nothing in app/src/main reads KidSurface. The manifest says which faces draw a surface and what it is called; a face that does not read it is a face free to disagree with it, silently. HubKidHome builds the You tab from KidSurface.YOU_SHELVES - :app does the same."
 
-#     (e) Named, not counted. A number tells you there is work; a list tells you
+#     (f) Named, not counted. A number tells you there is work; a list tells you
 #         WHICH child-facing thing is missing on the iPad this week.
 todo=$(awk '
   /KidSurfaceDef\(/ { inside = 1; body = "" }
@@ -1995,7 +1995,7 @@ todo=$(awk '
 ' "$kidmanifest" | sort | tr "\n" " " || true)
 [ -z "$todo" ] || echo "   kid surfaces still to reach the browser: $todo"
 
-#     (f) THE TELEVISION IS A FACE TOO, AND A SURFACE IT SKIPS SAYS WHY. The
+#     (g) THE TELEVISION IS A FACE TOO, AND A SURFACE IT SKIPS SAYS WHY. The
 #         phone and the television are one APK, and for years "the app" meant
 #         both - which is exactly how a difference between them went
 #         unrecorded. A surface the TV does not draw (onTv = false) carries

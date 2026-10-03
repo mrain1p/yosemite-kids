@@ -9,14 +9,17 @@ plugins {
 // in the same merge, using the *same* `:core` code the app does. What it adds
 // is that it never sleeps, so two parents reconcile without both being home.
 //
-// It does NOT yet feed the TVs. A TV has no way to join a hub — the join
-// screen exists only in the phone settings — and a TV never initiates sync in
-// the first place. Until that lands the hub is a rendezvous between parents,
-// not a server for the televisions. See "Next up" in docs/FORK-NOTES.md.
+// It feeds the televisions too. A TV has nowhere to type an address, so a
+// parent's phone enrols it here (HubEnrolment.tokenFor) and hands it the hub
+// over POST /join-hub; from then on the TV sweeps the hub on its own timer
+// like any peer. It is also a face — the child's page at /kid and the parent
+// console at / — and, once elected, the search-index builder
+// (docs/HOW-IT-WORKS.md §1, §6b).
 //
 // A household that never runs this sees no change at all. That is a hard rule:
-// every route here already exists, and nothing in :app may come to depend on
-// the hub being present.
+// toward a device the hub answers routes and initiates nothing but a
+// content-free nudge, and nothing in :app may come to depend on the hub being
+// present.
 
 kotlin {
     jvmToolchain(17)

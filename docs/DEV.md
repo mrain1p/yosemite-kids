@@ -32,17 +32,20 @@
 
 | Where | When | Controlled by |
 | --- | --- | --- |
-| YouTube (`youtube.com`, `googlevideo.com`) | browsing and playback | the whitelist |
-| SponsorBlock (`sponsor.ajay.app`) | while playing, hashed video-id prefix only | parent setting *Skip sponsors* |
+| YouTube (`youtube.com`, `googlevideo.com`; thumbnails from `ytimg.com` and `ggpht.com`) | browsing and playback | the whitelist |
+| SponsorBlock (`sponsor.ajay.app`) | while playing, hashed video-id prefix only | parent setting *Skip sponsors & intros* |
 | The AI endpoint the parent configured | screening, if enabled | parent settings |
-| `YOSEMITE_KIDS_UPDATE_URL` (`version.json`) | once per app process, for the update dot | build property — **blank in this fork** = no check |
+| `YOSEMITE_KIDS_UPDATE_URL` (`version.json`), and the APK it names when a parent installs | once per app process, for the update dot | build property — blank by default (no check); release builds of this fork set it to this repo's raw `version.json` (since 1.0.3) |
 | `YOSEMITE_KIDS_DIRECTORY_URL` (upstream's community directory, read-only) | only when a parent opens *Suggested channels* | build property |
 | `YOSEMITE_KIDS_SUGGEST_URL` (upstream's Cloudflare worker) | only when a parent presses *Submit list to directory* | build property |
 
 Set the properties in `local.properties` or the environment before
-`assembleRelease`. Point the update URL at your own fork's raw `version.json`
-once the fork exists on GitHub; until then the app never phones anywhere for
-updates.
+`assembleRelease`. Release builds point the update URL at this repo's raw
+`version.json`; a build with it blank never phones anywhere for updates. On the
+LAN the app also calls the devices it is paired with, and a hub if one is
+enrolled (`docs/LAN-API.md`). When a paired device has moved, the app sweeps
+its own subnet for that device's identity, on a per-device backoff
+(`LanClient.rediscover`).
 
 ## The check (run before every commit)
 

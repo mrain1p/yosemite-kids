@@ -3,18 +3,18 @@ package io.yosemitekids.app.data
 import java.io.File
 
 /**
- * The kid's lined-up videos for one sitting (bedtime stories), in play order.
- * Self-clearing: the player removes an item only when it truly finishes, so a
- * crash or Wi-Fi blip never silently drops a pick. Device-local on purpose —
- * a queue is "tonight, on this screen", unlike the synced watchlist.
- */
-/**
  * A queued video and when it was lined up. The timestamp is what separates
  * "finished during this sitting" (drain it) from "watched last week" (a
  * deliberate rewatch — leave it alone).
  */
 data class QueuedVideo(val video: Video, val addedAt: Long)
 
+/**
+ * The kid's lined-up videos for one sitting (bedtime stories), in play order.
+ * Self-clearing: the player removes an item only when it truly finishes, so a
+ * crash or Wi-Fi blip never silently drops a pick. Device-local on purpose —
+ * a queue is "tonight, on this screen", unlike the synced watchlist.
+ */
 class QueueStore(private val file: File) {
 
 

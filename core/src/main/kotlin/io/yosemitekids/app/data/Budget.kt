@@ -108,7 +108,11 @@ object Budget {
      * true whether or not anyone is watching.
      */
     data class Today(
-        /** Sittings × length. Never null here: [today] returns null for "no rule". */
+        /**
+         * The day's allowance before grants: [dayMs] without the bonus (the
+         * daily cap, sittings × length, or the smaller of the two). Never null
+         * here: [today] returns null for "no rule".
+         */
         val baseMs: Long,
         /** Grants, plus the legacy LAN bonus. */
         val bonusMs: Long,
@@ -173,14 +177,6 @@ object Budget {
     }
 
     /**
-     * Whether a budget binds on **any** day of the week.
-     *
-     * "Has this family set a limit at all", asked without knowing what day it
-     * is — which is the one question a container can ask honestly before it
-     * knows the family's zone. Through [dayMs] rather than by re-testing the
-     * fields, so it cannot answer yes to a rule [dayMs] would call incomplete.
-     */
-    /**
      * Whether any rule in this family depends on what day it is here.
      *
      * A bedtime window and a daily budget both do: "today" has to mean one
@@ -198,6 +194,14 @@ object Budget {
     fun dayMatters(family: Limits, perKid: List<Limits>): Boolean =
         (listOf(family) + perKid).any { it.windows.isNotEmpty() || configured(it) }
 
+    /**
+     * Whether a budget binds on **any** day of the week.
+     *
+     * "Has this family set a limit at all", asked without knowing what day it
+     * is — which is the one question a container can ask honestly before it
+     * knows the family's zone. Through [dayMs] rather than by re-testing the
+     * fields, so it cannot answer yes to a rule [dayMs] would call incomplete.
+     */
     fun configured(l: Limits): Boolean =
         dayMs(l, weekend = false, bonusMs = 0L) != null || dayMs(l, weekend = true, bonusMs = 0L) != null
 

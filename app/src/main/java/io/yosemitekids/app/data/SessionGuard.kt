@@ -21,7 +21,10 @@ import java.util.Locale
  * paused is exactly when a kid is most likely to be looking at the number.
  */
 enum class LimitKind {
-    /** Today's budget: sittings × length, plus grants. */
+    /**
+     * Today's budget: [Budget.dayMs] (the daily limit or sittings × length,
+     * whichever is smaller), plus grants.
+     */
     BUDGET,
     /** The sitting cap before a break is forced. */
     SITTING,
@@ -78,25 +81,6 @@ fun interpolateRemainingMs(reads: List<Remaining>, sinceMs: Long, playedMs: Long
 }
 
 /**
- * Enforces the parent's screen-time rules, configured in the settings UI
- * (see [Limits]).
- *
- * Model (no forfeiting):
- *  - Daily budget = session minutes × weekday/weekend session count.
- *    Only actual watch time draws it down; stopping early wastes nothing.
- *  - The session length also caps one *sitting*: after that much
- *    continuous-ish watching, a break lock forces a rest — but only while a
- *    break length is set. Break "Off" = sittings merge freely; the daily
- *    budget and the blocked windows still apply.
- *  - A gap of the break length since last watching starts a fresh sitting.
- *  - Each [TimeWindow] (bedtime, school hours) blocks its clock stretch
- *    outright, whatever budget is left — unless it is marked "Allow
- *    listening", which blocks watching only and lets sound-only playback
- *    through (the minutes still draw the daily budget down).
- *  - Rules left unset simply don't apply — no rule has a hidden default; the
- *    parent's settings screen is the whole truth.
- */
-/**
  * This device's rules for one kid: the family's, the kid's own, and whether
  * this SCREEN has been turned off — resolved together by
  * [Whitelist.limitsFor], which takes the latest of the three pauses.
@@ -113,6 +97,26 @@ fun interpolateRemainingMs(reads: List<Remaining>, sinceMs: Long, playedMs: Long
 internal fun Whitelist.limitsHere(context: Context, profileId: String?): Limits =
     limitsFor(profileId, PairingStore(context).deviceToken())
 
+/**
+ * Enforces the parent's screen-time rules, configured in the settings UI
+ * (see [Limits]).
+ *
+ * Model (no forfeiting):
+ *  - Daily budget: the daily limit, or session minutes × the day's session
+ *    count, whichever is smaller, plus today's grants ([Budget.dayMs]).
+ *    Only actual watch time draws it down; stopping early wastes nothing.
+ *  - The session length also caps one *sitting*: after that much
+ *    continuous-ish watching, a break lock forces a rest — but only while a
+ *    break length is set. Break "Off" = sittings merge freely; the daily
+ *    budget and the blocked windows still apply.
+ *  - A gap of the break length since last watching starts a fresh sitting.
+ *  - Each [TimeWindow] (bedtime, school hours) blocks its clock stretch
+ *    outright, whatever budget is left — unless it is marked "Allow
+ *    listening", which blocks watching only and lets sound-only playback
+ *    through (the minutes still draw the daily budget down).
+ *  - Rules left unset simply don't apply — no rule has a hidden default; the
+ *    parent's settings screen is the whole truth.
+ */
 class SessionGuard(context: Context, private val profileSuffix: String = "") {
 
     private val appContext = context.applicationContext
@@ -148,8 +152,9 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
             maxOf(existingUntil, now) + minutes * 60_000L
 
         /**
-         * The day's allowance in ms: sittings × length, plus [bonusMs]. Null
-         * when no limit is set. Pure, so a JVM test can hold a config-carried
+         * The day's allowance in ms, [Budget.dayMs]: the daily limit or
+         * sittings × length, whichever is smaller, plus [bonusMs]. Null when
+         * no limit is set. Pure, so a JVM test can hold a config-carried
          * grant against the budget without a Context.
          */
         internal fun budgetMs(l: Limits, weekend: Boolean, bonusMs: Long): Long? =
@@ -607,8 +612,7 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
      * continue; otherwise a kid-friendly reason to stop now. [listening] is
      * the caller's current mode, so a window marked "Allow listening" arriving
      * mid-story doesn't stop it — the player switches to sound-only instead.
-     */
-    /**
+     *
      * [multiplierPercent] is the playing source's drain rate: a FREE (0%)
      * source is exempt from the daily budget here exactly as it is in
      * [checkStart], [blockReason] and [remainingMs] — the sitting cap and the
@@ -838,13 +842,9 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     }
 
     /**
-     * Minutes left in today's budget under [l] (limits straight from the
-     * config, so the who's-watching tiles don't depend on this profile having
-     * been active since the last rules push). Null when no budget is set.
-     */
-    /**
-     * Today's allowance in minutes: sessions × length, plus any bonus granted
-     * today. Null when no limit is set.
+     * Today's allowance in minutes: the daily limit or sessions × length,
+     * whichever is smaller, plus any bonus granted today. Null when no limit
+     * is set.
      *
      * Public so the settings root can draw "used of budget" from the same
      * numbers [remainingTodayMin] enforces. The root card once derived "used"
@@ -871,6 +871,11 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         return (spentTodayMs(limits()) / 60_000L).toInt()
     }
 
+    /**
+     * Minutes left in today's budget under [l] (limits straight from the
+     * config, so the who's-watching tiles don't depend on this profile having
+     * been active since the last rules push). Null when no budget is set.
+     */
     fun remainingTodayMin(l: Limits, grants: List<Grant> = emptyList()): Int? {
         applyGrants(grants)
         if (isPaused(l)) return 0

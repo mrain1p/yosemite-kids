@@ -302,10 +302,6 @@ class ChannelIndex(private val dir: File) {
 
     fun state(sourceId: String): SourceState? = states[sourceId]
 
-    /**
-     * YouTube refused this source outright. Kept beside the crawl state so the
-     * run loop skips it and every face can say why. Whatever was indexed stays.
-     */
     /** The channel's art as its first page carried it; written only when it changed. */
     fun setArt(sourceId: String, avatarUrl: String?, bannerUrl: String?) {
         mutateStates { all ->
@@ -315,6 +311,10 @@ class ChannelIndex(private val dir: File) {
         }
     }
 
+    /**
+     * YouTube refused this source outright. Kept beside the crawl state so the
+     * run loop skips it and every face can say why. Whatever was indexed stays.
+     */
     fun markGone(sourceId: String, reason: String, at: Long) {
         mutateStates { all ->
             val prev = all[sourceId] ?: SourceState(count = 0, newestVideoId = null, complete = false)

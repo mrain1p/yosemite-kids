@@ -133,9 +133,9 @@ object HubWeb {
         /** When this process started, for the health block. 0 when nobody said. */
         startedAt: Long = 0L,
         /**
-         * The browsers claimed on the kid origin, for the card that revokes
-         * one. Null on a hub built without the kid listener at all, which the
-         * page renders as an empty list rather than as an error.
+         * The browsers claimed for the kid app, for the card that revokes
+         * one. Null in tests that have none, which the page renders as an
+         * empty list rather than as an error.
          */
         browsers: HubBrowsers? = null,
         /** What the clients have reported going wrong, for the Devices page. Null in tests that have none. */
@@ -538,37 +538,6 @@ object HubWeb {
     fun deviceRef(token: String): String = token.take(8)
 
     /**
-     * The family document with every credential taken out of it.
-     *
-     * The console renders from the document, and the easiest way to render a
-     * page from a document is to ship the document. So this route did, and
-     * four credentials went out on every poll - to every signed-in tab, into
-     * every network log, and into every screenshot a parent pastes into a
-     * thread asking why their hub is slow:
-     *
-     *  - `profiles[].pin`, the four directions a child presses to reach
-     *    their own row on the television. The console has no control for it
-     *    - it is set on the phone - and never read it.
-     *  - `profiles[].web`, the PBKDF2 record behind a kid's browser
-     *    password. Not the password, but salt, iterations and hash for a
-     *    credential that may be four characters long, which makes it an
-     *    afternoon's offline guessing rather than a secret.
-     *  - `master`, the pairing token of the phone that builds the index: a
-     *    bearer credential for every device route on the LAN.
-     *  - `deviceProfiles`, which is keyed BY device token.
-     *
-     * What the page actually asks of the first two is "is there one": it
-     * draws "Set" or "Change" from `!!k.hasWeb` and nothing else. So that is
-     * what it gets, and the record stays on the box. Nothing reads the last
-     * two at all, and `devicePage`'s own KDoc says this hub "holds no
-     * credential" on a device - which was true of what it stores and false
-     * of what it served.
-     *
-     * [scrubPatch] is the other half: the page edits a kid by copying the
-     * profile it was given, so what is withheld here must not read as a
-     * removal on the way back.
-     */
-    /**
      * Each kid's day, as the console may draw it.
      *
      * **The figure is the whole family's, not one screen's.** `timeFor` with
@@ -606,6 +575,37 @@ object HubWeb {
         return out
     }
 
+    /**
+     * The family document with every credential taken out of it.
+     *
+     * The console renders from the document, and the easiest way to render a
+     * page from a document is to ship the document. So this route did, and
+     * four credentials went out on every poll - to every signed-in tab, into
+     * every network log, and into every screenshot a parent pastes into a
+     * thread asking why their hub is slow:
+     *
+     *  - `profiles[].pin`, the four directions a child presses to reach
+     *    their own row on the television. The console has no control for it
+     *    - it is set on the phone - and never read it.
+     *  - `profiles[].web`, the PBKDF2 record behind a kid's browser
+     *    password. Not the password, but salt, iterations and hash for a
+     *    credential that may be four characters long, which makes it an
+     *    afternoon's offline guessing rather than a secret.
+     *  - `master`, the pairing token of the phone that builds the index: a
+     *    bearer credential for every device route on the LAN.
+     *  - `deviceProfiles`, which is keyed BY device token.
+     *
+     * What the page actually asks of the first two is "is there one": it
+     * draws "Set" or "Change" from `!!k.hasWeb` and nothing else. So that is
+     * what it gets, and the record stays on the box. Nothing reads the last
+     * two at all, and `devicePage`'s own KDoc says this hub "holds no
+     * credential" on a device - which was true of what it stores and false
+     * of what it served.
+     *
+     * [scrubPatch] is the other half: the page edits a kid by copying the
+     * profile it was given, so what is withheld here must not read as a
+     * removal on the way back.
+     */
     private fun withoutCredentials(raw: JSONObject): JSONObject {
         raw.remove("master")
         raw.remove("deviceProfiles")
@@ -694,6 +694,26 @@ object HubWeb {
     }
 
     /**
+     * The home's rows, the way [normalisedPins] does the hero: the browser
+     * sends one home's shelves in the parent's order with their flags, and
+     * every rank is minted here by `HomeRows.withOrder` against what is
+     * stored (guard 70). A home the patch does not list is reset to the
+     * default, which is what leaving it out of a whole-object patch means.
+     */
+    private fun normalisedRows(current: Whitelist, next: Whitelist): List<io.yosemitekids.app.data.HomeRow> {
+        val homes = (current.homeRows.map { it.kidId } + next.homeRows.map { it.kidId }).distinct()
+        var rows = current.homeRows
+        homes.forEach { kid ->
+            rows = io.yosemitekids.app.data.HomeRows.withOrder(
+                rows, kid,
+                io.yosemitekids.app.data.HomeRows.rowsOf(next.homeRows, kid)
+                    .map { io.yosemitekids.app.ui.HomeSection(it.id, it.enabled) }
+            )
+        }
+        return rows
+    }
+
+    /**
      * The pinned hero as this hub will store it, given what a browser sent.
      *
      * **The browser's ranks are not read at all.** A page cannot mint one:
@@ -717,26 +737,6 @@ object HubWeb {
      * What this cannot fix, and nothing here should pretend to: two parents
      * moving the same card resolve by the later stamp, silently, per card.
      */
-    /**
-     * The home's rows, the way [normalisedPins] does the hero: the browser
-     * sends one home's shelves in the parent's order with their flags, and
-     * every rank is minted here by `HomeRows.withOrder` against what is
-     * stored (guard 70). A home the patch does not list is reset to the
-     * default, which is what leaving it out of a whole-object patch means.
-     */
-    private fun normalisedRows(current: Whitelist, next: Whitelist): List<io.yosemitekids.app.data.HomeRow> {
-        val homes = (current.homeRows.map { it.kidId } + next.homeRows.map { it.kidId }).distinct()
-        var rows = current.homeRows
-        homes.forEach { kid ->
-            rows = io.yosemitekids.app.data.HomeRows.withOrder(
-                rows, kid,
-                io.yosemitekids.app.data.HomeRows.rowsOf(next.homeRows, kid)
-                    .map { io.yosemitekids.app.ui.HomeSection(it.id, it.enabled) }
-            )
-        }
-        return rows
-    }
-
     private fun normalisedPins(current: Whitelist, next: Whitelist): List<Pin> {
         // Both sides, so a row the patch emptied is emptied rather than kept.
         val rows = (current.pins.map { it.kidId } + next.pins.map { it.kidId }).distinct()
@@ -924,14 +924,6 @@ object HubWeb {
     }
 
     /**
-     * Strip anything a browser must not be able to set, whatever it sent.
-     *
-     * The API key is the whole list. The hub removes it on the way to disk
-     * anyway, so a key set here would appear to work and be gone after a
-     * restart — and worse, it would ride out to every device in the next push
-     * before vanishing, which is a credential travelling for no reason.
-     */
-    /**
      * Every NUMBER control's declared range, by the JSON path it writes.
      *
      * `SettingsControl.min`/`max` carry the words "the range the phone
@@ -987,6 +979,16 @@ object HubWeb {
         return doc
     }
 
+    /**
+     * Strip anything a browser must not be able to set, whatever it sent.
+     *
+     * The API key always goes: the hub removes it on the way to disk anyway,
+     * so a key set here would appear to work, ride out to every device in the
+     * next push, then vanish — a credential travelling for no reason.
+     * Everything [withoutCredentials] withheld (a kid's pin and web record,
+     * `master`) comes back from what is stored, never from what was sent —
+     * see the comment inside.
+     */
     private fun scrubPatch(doc: JSONObject, current: Whitelist): JSONObject {
         doc.optJSONObject("ai")?.remove("apiKey")
         // Everything [withoutCredentials] withheld, taken from what is stored

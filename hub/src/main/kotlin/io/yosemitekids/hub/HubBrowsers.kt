@@ -10,11 +10,13 @@ import java.security.SecureRandom
  * Which browsers may watch, and the short codes a parent hands out to let one
  * in.
  *
- * A child has no password and must never hold the admin secret — the whole
- * point of the second listener is that the credential a tablet carries can do
- * nothing but play video. `Profile.pin` is not a candidate either: four D-pad
- * characters, stored in plaintext in a config every device holds, whose stated
- * threat model is a six-year-old.
+ * A child must never hold the admin secret — the whole point of the wall
+ * between the kid routes and the console is that the credential a tablet
+ * carries can do nothing but play video. `Profile.pin` is not a candidate
+ * either: four D-pad characters, stored in plaintext in a config every device
+ * holds, whose stated threat model is a six-year-old. A child's own password
+ * (`Profile.webPassword`, `KidPassword`) is the second door to the same
+ * cookie, through `POST /kid/claim {kid, password}`.
  *
  * So a browser is claimed the way a device is enrolled, and deliberately in
  * the same two halves ([HubTokens.startEnrolment] / [HubTokens.approve]):
@@ -22,7 +24,8 @@ import java.security.SecureRandom
  * 1. **A parent mints**, inside their own session, and says which child it is
  *    for. The code is bound to that profile at that moment, so nothing the
  *    tablet sends afterwards can change whose rules it watches under.
- * 2. **The tablet redeems**, on the kid origin, and is handed a cookie.
+ * 2. **The tablet redeems** it (the QR's `/kid?c=<code>`, posted to
+ *    `/kid/claim`), and is handed a cookie.
  *
  * Neither half is enough on its own: the code is worthless without someone
  * standing at the tablet, and the tablet can mint nothing.
@@ -109,7 +112,7 @@ class HubBrowsers(dataDir: File) {
          * cut off with [revoke], which takes effect on the next request.
          *
          * This KDoc said "without being used or renewed" from the day it was
-         * written, and [lastSeenAt] has been recorded since [noteSeen] was,
+         * written, and [lastSeenAt] has been recorded since `noteSeen` was,
          * but both places that judged a claim compared `now - claimedAt`.
          * So the tablet a child uses every single day was cut off exactly six
          * months after it was set up - in the middle of an afternoon, with
@@ -251,39 +254,14 @@ class HubBrowsers(dataDir: File) {
     }
 
     /**
-     * The browser a cookie names, or null — which every kid route reads as
-     * "show the code box".
-     *
-     * Compared with [MessageDigest.isEqual] rather than `==`: this is a bearer
-     * credential arriving off the LAN, and the length-independent compare
-     * costs nothing here. Expiry is checked on the way out and **not** written
-     * back: a read path that rewrote the file would turn every chunk of every
-     * video into a disk write.
-     */
-    /**
      * When this claim was last any use to anybody.
      *
      * A browser that has never come back since it was claimed has a
-     * `lastSeenAt` of 0 - [noteSeen] only writes one when a request arrives -
+     * `lastSeenAt` of 0 - [watching] only writes one when a request arrives -
      * so the claim itself is the floor.
      */
     private fun lastUsed(claimedAt: Long, lastSeenAt: Long) = maxOf(claimedAt, lastSeenAt)
 
-    /**
-     * Resolve a cookie and record the sighting, in one pass.
-     *
-     * [resolve] and [noteSeen] were called back to back on every single kid
-     * request, and each of them read and parsed browsers.json off the disk.
-     * Every poster, every progress tick, every two megabytes of video was two
-     * reads of the same small file - and the second one exists only to write
-     * a timestamp that is deliberately thrown away for fifty-nine minutes out
-     * of every sixty ([SEEN_WRITE_INTERVAL_MS]).
-     *
-     * One lock, one read, and a write only when there is something to write.
-     * The answer is identical - including the [lastSeenAt] it reports, which
-     * is the value from before this sighting, exactly as the two calls in
-     * sequence gave. Both halves stay, because both are still called alone.
-     */
     /**
      * A resolved claim, and whether this sighting renewed it.
      *
@@ -295,6 +273,23 @@ class HubBrowsers(dataDir: File) {
      */
     data class Seen(val browser: Browser, val renewed: Boolean)
 
+    /**
+     * The browser a cookie names, with the sighting recorded — or null, which
+     * every kid route reads as "show the sign-in screen".
+     *
+     * One lock, one read of browsers.json, and a write only when there is
+     * something to write: `lastSeenAt` is re-dated at most once per
+     * [SEEN_WRITE_INTERVAL_MS], like `HubTokens.notePull`, because a tablet
+     * watching an afternoon of video would otherwise rewrite this file every
+     * two megabytes. (This used to be two calls, a resolve and a note, each
+     * reading the file on every poster, beat and chunk.) The reported
+     * `lastSeenAt` is the value from before this sighting.
+     *
+     * Compared with [MessageDigest.isEqual] rather than `==`: a bearer
+     * credential off the LAN, and the length-independent compare costs
+     * nothing. Expiry (a sliding [CLAIM_TTL_MS] from last use) is checked here
+     * and never written back.
+     */
     fun watching(token: String?, now: Long): Seen? = synchronized(lock) {
         if (token.isNullOrBlank()) return null
         val root = read()
@@ -330,12 +325,6 @@ class HubBrowsers(dataDir: File) {
         }
     }
 
-    /**
-     * "This browser was here." Written at most once an hour per browser, like
-     * `HubTokens.notePull`, for the same reason: a tablet watching an
-     * afternoon of video would otherwise rewrite this file every two
-     * megabytes.
-     */
     /** Cut a browser off, by the short reference the admin page holds. */
     fun revoke(ref: String): Boolean = synchronized(lock) {
         val root = read()

@@ -91,10 +91,29 @@ docker compose -f docker-compose.yml up -d
 ```
 
 Updating is the same two commands. The only path that matters is the volume
-line: `/volume2/Docker/yosemite-kids/data:/data` holds `config.json`,
-`devices.json`, `secrets.json`, `usage.json` and the search index. Keep it, and
-every enrolled device and the whole configuration survive a move between
-projects; lose it, and every device has to enrol again.
+line: `/volume2/Docker/yosemite-kids/data:/data` holds everything the hub
+keeps:
+
+- `config.json` — the family's configuration;
+- `devices.json` — every enrolment, the password record and the recovery
+  token;
+- `secrets.json` — the AI key;
+- `usage.json` — the watch ledger (below);
+- `screening.json` — the AI verdicts;
+- `browsers.json` — every browser claimed for the kid app;
+- `kid-history.json`, `kid-searches.json` and `kid-lists/` — a browser
+  child's progress, recent searches and saved lists;
+- `versions/` — the five-slot rollback ring;
+- `search-index/` — the search index, with `playlists/` inside it;
+- `crawl-paused` — present only while a parent has paused the crawl;
+- `config.json.unreadable` — present only after a restore wrote over a
+  `config.json` that would not parse: its bytes, which nothing serves.
+
+Keep it, and every enrolled device and the whole configuration survive a move
+between projects; lose it, and `config.json` refills from the first device
+that syncs, but every device has to enrol again, the password is gone, and a
+browser child's history, searches and lists have no second copy anywhere
+(`docs/HOW-IT-WORKS.md` §10).
 
 `usage.json` is the family's watch ledger — how many minutes each child has
 spent, per day, per device. It is deliberately **not** part of `config.json`:
@@ -110,8 +129,12 @@ device with the child in front of it decides.
 
 ```
 curl http://<nas>:8765/health
-{"ok":true,"version":"1.1.0"}
+{"ok":true,"version":"1.15.0","configOk":true}
 ```
+
+`configOk: false` means `config.json` is there and will not parse; every save
+is refused until it is fixed (a restore still works — see "When the hub cannot
+read its own settings" below).
 
 The same number is on the admin page's **This hub** card, and it is worth
 reading whenever a setting made on a phone does not stick here. The hub is
@@ -179,14 +202,18 @@ a password is set.` — see "The password" below.
 Confirm it from another machine on the LAN:
 
 ```
-curl http://<host>:8765/health          -> ok
+curl http://<host>:8765/health          -> {"ok":true,"version":"…","configOk":true}
 curl -i http://<host>:8765/status       -> 401, which is correct
 ```
 
-`/health` and `/setup` are the only unauthenticated routes, and `/setup`
-carries exactly one key — whether a password has been set. A 401 from `/status`
-is the proof that the LAN cannot read a family's configuration without a
-token.
+Besides the pages and their static files, three routes answer a caller
+holding nothing at all: `/health` (up, version, whether the config parses),
+`/setup` (exactly one key — whether a password has been set) and `/kid/kids`
+(the children who have a kid-app password, by name and face; see
+`docs/LAN-API.md`). `/enrol` mints a code and grants nothing; `/login`,
+`/password`, `/recovery` and `/kid/claim` take a credential in the body and
+give nothing without it. A 401 from `/status` is the proof that the LAN cannot
+read a family's configuration without a token.
 
 ## The password
 
@@ -547,7 +574,9 @@ How it takes the job over, and gives it back:
   fleet that reverted to older builds gets its phone back as builder.
 
 The crawl (`HubCrawl`) is the same 60-page, 4-seconds-apart batch the phone
-ran, every 15 minutes, on one thread. Consecutive failed runs back off,
+ran, on one thread: a minute after the container starts, then fifteen minutes
+after each run ends — a fixed delay, so a long run never overlaps the next.
+Consecutive failed runs back off,
 doubling from 15 minutes to 6 hours, so a NAS address YouTube has walled is
 not hammered. A channel YouTube itself refuses — deleted, terminated, a playlist
 that no longer exists — is **not** a failed run: the crawl marks it gone, leaves

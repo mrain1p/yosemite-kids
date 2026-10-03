@@ -41,7 +41,6 @@ import io.yosemitekids.app.data.PairingWindow
 import io.yosemitekids.app.data.SettingsStore
 import io.yosemitekids.app.data.SourceCache
 import io.yosemitekids.app.data.Whitelist
-import io.yosemitekids.app.data.CHANNEL_LAYOUT_PLAYLISTS
 import io.yosemitekids.app.data.CHANNEL_LAYOUT_POPULAR
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA_DESC
@@ -2376,11 +2375,13 @@ internal fun SegmentChip(
  * a year. This is the errand, lifted to where it happens; the detail page keeps
  * the rules.
  *
- * Every number here comes from [SessionGuard]: budget (sessions × length + the
- * day's bonus), watched, and remaining as their difference. The card once
- * derived "used" as total − remaining with a total that ignored bonus minutes,
- * and read "110 min left today" over "0 of 90 min used" the moment a parent
- * granted twenty — the verifier caught it on the emulator.
+ * Every number here comes from [SessionGuard]: budget
+ * ([io.yosemitekids.app.data.Budget.dayMs]: the daily limit or sessions ×
+ * length, whichever is smaller, plus the day's bonus), watched, and remaining
+ * as their difference. The card once derived "used" as total − remaining
+ * with a total that ignored bonus minutes, and read "110 min left today" over
+ * "0 of 90 min used" the moment a parent granted twenty — the verifier caught
+ * it on the emulator.
  *
  * Both pauses apply: the family's "everyone at once" and this kid's own, later
  * wins. A card that said "watching" during a family pause would be worse than no

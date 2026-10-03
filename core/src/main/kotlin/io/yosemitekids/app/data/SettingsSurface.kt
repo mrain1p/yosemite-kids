@@ -376,8 +376,9 @@ object SettingsSurface {
                     kind = ControlKind.CHIPS, writes = "channelOrder",
                     honouredBy = KID_FACES,
                     // Honoured where the order exists: the browser keeps no
-                    // open counts and no upload dates, so "Most watched" and
-                    // "Latest video" fall back to A to Z there (HubKidHome).
+                    // per-channel open counts, so "Most watched" falls back to
+                    // A to Z there (HubKidHome.channels). "Latest video" reads
+                    // the index's dates (since 1.9.0) and is honoured.
                     // That is the same honesty KidSurface records for the
                     // Channels chips, one setting along.
                     // Every value in CHANNEL_ORDERS, in its order. The kid's

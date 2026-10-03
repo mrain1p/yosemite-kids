@@ -89,20 +89,6 @@ internal fun YosemiteChip(
 }
 
 /**
- * The phone's one top bar, in whatever state the page it sits on puts it:
- * the mark, the page name, time left, search, the kid's face.
- *
- * It is one composable and not three because it used to be three. Home drew a
- * logo and a greeting, Channels drew a title and a count, You drew a name and
- * a chip, and the three drifted — different heights, the avatar at three
- * sizes, the time pill on two of them. A kid moving between tabs saw the
- * furniture jump. Anything that belongs to a page goes in [subtitle]; the rest
- * of the bar is the same object on every tab.
- *
- * Leaf, not container: it takes what it draws, so a preview or a test can
- * render any state of it without a view model.
- */
-/**
  * The phone gutter: how far from the screen edge anything at the top level of
  * a page is drawn.
  *
@@ -130,6 +116,20 @@ internal fun YosemiteChip(
  */
 internal val PhoneGutter = 12.dp
 
+/**
+ * The phone's one top bar, in whatever state the page it sits on puts it:
+ * the mark, the page name, time left, search, the kid's face.
+ *
+ * It is one composable and not three because it used to be three. Home drew a
+ * logo and a greeting, Channels drew a title and a count, You drew a name and
+ * a chip, and the three drifted — different heights, the avatar at three
+ * sizes, the time pill on two of them. A kid moving between tabs saw the
+ * furniture jump. Anything that belongs to a page goes in [subtitle]; the rest
+ * of the bar is the same object on every tab.
+ *
+ * Leaf, not container: it takes what it draws, so a preview or a test can
+ * render any state of it without a view model.
+ */
 @Composable
 internal fun PhoneTopBar(
     /** The page's own name: "Hi, Amelia", "Channels", the kid's name on You. */

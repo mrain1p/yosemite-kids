@@ -120,8 +120,8 @@ class HubKidServer(
      * With one shared counter a child mistyping a code ten times locks their
      * parent out of the admin console for fifteen minutes, then thirty, then
      * an hour — a throttle that causes exactly the failure it exists to
-     * prevent, triggered by a six-year-old with a keyboard. So the kid origin
-     * counts its own attempts, in its own bucket, and nothing here can reach
+     * prevent, triggered by a six-year-old with a keyboard. So the kid routes
+     * count their own attempts, in their own bucket, and nothing here can reach
      * `HubSessions.recordFailure` at all (guard 59).
      *
      * [HubRate] rather than [HubSessions]' shape because the two questions are
@@ -453,11 +453,12 @@ class HubKidServer(
 
     /**
      * `GET /whoami` — the child this browser watches as, or a 401 the page
-     * renders as the code box.
+     * renders as the sign-in screen.
      *
-     * Fails closed, and says nothing at all to a browser that has not claimed:
-     * a stranger on the LAN learns the family's children's names from no route
-     * on this origin.
+     * Fails closed, and says nothing at all to a browser that has not claimed.
+     * The only names a stranger on the LAN can read are the ones [kids]
+     * offers on purpose: the children with a password, for the sign-in
+     * screen.
      */
     private fun whoami(ex: HttpExchange) {
         if (ex.requestMethod != "GET") return respond(ex, 405, "no")
@@ -479,7 +480,7 @@ class HubKidServer(
      * Behind the credential like every other route here, and the kid it
      * answers for is the credential's, never a parameter: the same rule
      * `/media` follows and for the same reason (guard 60). A browser that has
-     * not claimed gets the 401 that renders as the code box.
+     * not claimed gets the 401 that renders as the sign-in screen.
      */
     private fun home(ex: HttpExchange) {
         if (ex.requestMethod != "GET") return respond(ex, 405, "no")
@@ -1349,15 +1350,14 @@ class HubKidServer(
     }
 
     /**
-     * The three headers every reply carries — and **no fourth one naming
-     * CORS**.
+     * The baseline every reply carries (HubHttp's four headers, with the kid
+     * page's own content policy) — and **no CORS header, ever**.
      *
-     * `Access-Control-Allow-Origin` on this origin would undo the entire
-     * reason it exists: the two origins are meant to be unable to read each
-     * other, and one permissive header here is the wall coming down without
-     * anything failing. Guard 58 greps the whole module for the string.
+     * `Access-Control-Allow-Origin` here would let a page on any other site
+     * read what a child's page reads, the wall coming down without anything
+     * failing; guard 58 greps the whole module for the string. A one-line
+     * wrapper so the gate can count the calls.
      */
-    /** The shared baseline - see [HubHttp]. Kept here so the gate can count them. */
     private fun securityHeaders(ex: HttpExchange) = HubHttp.securityHeaders(ex, kidOrigin = true)
 
     /**
@@ -1406,22 +1406,6 @@ class HubKidServer(
         const val MAX_CLAIMS_PER_WINDOW = 10
         const val CLAIM_WINDOW_MS = 60 * 1000L
 
-        /**
-         * Videos this box carries at once, and how long a refused caller is
-         * asked to wait.
-         *
-         * Three, because that is a household: two children watching and one
-         * seek in flight. The number is a bound on *this NAS's uplink and
-         * CPU*, not a licence — every stream is a full-rate fetch from
-         * googlevideo re-sent to a browser, and a fourth would not make a
-         * fourth child's video play, it would make all four stutter. Past it
-         * the route answers 503 rather than queueing: a queued video never
-         * starts and says nothing, where a 503 is something a page can put on
-         * screen.
-         *
-         * The media pool is sized to exactly this, so the refusal is decided
-         * by [slots] on the control pool and never by a full queue.
-         */
         /** How long one kid's one refusal stays quiet after it has been recorded. */
         private const val REFUSAL_QUIET_MS = 10 * 60_000L
 
@@ -1442,6 +1426,21 @@ class HubKidServer(
         /** Buckets held at once. Allocated from request data, so bounded and cleared whole. */
         private const val MAX_THUMB_BUCKETS = 64
 
+        /**
+         * Videos this box carries at once.
+         *
+         * Three, because that is a household: two children watching and one
+         * seek in flight. The number is a bound on *this NAS's uplink and
+         * CPU*, not a licence — every stream is a full-rate fetch from
+         * googlevideo re-sent to a browser, and a fourth would not make a
+         * fourth child's video play, it would make all four stutter. Past it
+         * the route answers 503 rather than queueing: a queued video never
+         * starts and says nothing, where a 503 is something a page can put on
+         * screen.
+         *
+         * The media pool is sized to exactly this, so the refusal is decided
+         * by [slots] on the control pool and never by a full queue.
+         */
         const val MAX_CONCURRENT_STREAMS = 3
 
         /**
@@ -1452,6 +1451,8 @@ class HubKidServer(
          * same 503, which dash.js retries after a second.
          */
         const val MAX_CONCURRENT_SEGMENTS = 8
+
+        /** The Retry-After a refused stream or segment carries ([busy]). */
         const val MEDIA_RETRY_AFTER_SECONDS = 5
 
         /**

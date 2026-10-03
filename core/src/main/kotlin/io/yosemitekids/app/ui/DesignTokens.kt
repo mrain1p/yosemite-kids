@@ -417,10 +417,12 @@ val KID_LIGHT = KidScheme(
  * the app against 80% BLACK in the browser.
  *
  * None of that failed a test, and none of it could: both faces were using legal
- * tokens for the colours and no token at all for the shapes. Guard 62 now
- * refuses a bare length in either face's card code, and a `KidGeometryParityTest`
- * pins these numbers to the Compose `dp` constants the way `KidTokensParityTest`
- * pins the palette.
+ * tokens for the colours and no token at all for the shapes. Guard 63(b) now
+ * refuses a bare length in either face's card code. No parity test is needed on
+ * top: the app reads these constants directly (`Tiles.kt`'s `VideoCard`,
+ * `Theme.kt`'s progress bar) and the browser reads the `--yk-*` properties
+ * `KidTokensCss` writes from [KidGeometry.roles], so there is one table and
+ * nothing to keep equal.
  *
  * ### The units
  *

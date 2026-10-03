@@ -106,7 +106,7 @@ class HubServer(
      *
      * Built here beside [ledger] because they need the same four things this
      * server already holds — and handed to [kid], which is where the caller
-     * lives: `GET /media` on the kid origin asks [policy] before it resolves
+     * lives: `GET /kid/media` asks [policy] before it resolves
      * anything and again on every chunk. One object, shared, rather than a
      * second HubPolicy over there: two answers to "may this child watch this"
      * is the failure guard 46 exists for, and it would not throw — it would
@@ -401,9 +401,10 @@ class HubServer(
     }
 
     /**
-     * A device asking to join. Unauthenticated by necessity — it has no token
-     * yet — so it may do exactly one thing: mint a code for a human to approve
-     * here. It reveals nothing about the family and grants nothing on its own.
+     * Every source's index state (`{sourceId:{count,complete,hash}}`), for a
+     * device deciding what to pull. `X-Index-Pull: 1` says the caller takes
+     * its index from here, which is what arms this hub to claim the master
+     * slot ([HubTokens.armed]); a plain read arms nothing.
      */
     private fun indexStatus(ex: HttpExchange) {
         if (ex.requestMethod != "GET") return respond(ex, 405, "no")
@@ -424,6 +425,7 @@ class HubServer(
         val json = index.exportSourceWithState(id) ?: return respond(ex, 404, "unknown source")
         respond(ex, 200, json)
     }
+
     /**
      * This hub's verdicts for the rules the family is on now, and a peer's
      * merged in.
@@ -714,8 +716,8 @@ class HubServer(
     private fun api(ex: HttpExchange) {
         // The family's document, their kids' names, their channels and the
         // device list: none of it may sit in a shared browser's disk cache
-        // after the parent signs out. The kid origin has said this on every
-        // reply since it was written; this origin never did, and `/api/backup`
+        // after the parent signs out. The kid routes have said this on every
+        // reply since they were written; the console's never did, and `/api/backup`
         // is the whole config with no directive at all.
         ex.responseHeaders.add("Cache-Control", "no-store")
         if (!sameOrigin(ex)) return respond(ex, 403, "cross-site")
@@ -854,6 +856,17 @@ class HubServer(
                 }
             }
 
+            // The crawl switch: a parent who suspects trouble stops the cause
+            // without touching a compose file. Sticks across restarts (HubCrawl.pause).
+            "/api/crawl" -> mutate(ex, allowDegraded = true) { body ->
+                val c = crawl
+                if (c == null || !body.has("paused")) null
+                else {
+                    c.pause(body.optBoolean("paused"))
+                    JSONObject().put("paused", c.paused)
+                }
+            }
+
             /**
              * `POST /api/kid-password {kid, password}` — set, or with a blank
              * password clear, a child's own password for the kid app.
@@ -867,16 +880,6 @@ class HubServer(
              * like the rest, so the phone verifies what the hub set and the
              * hub verifies what the phone set. Bounded off the wire.
              */
-            // The crawl switch: a parent who suspects trouble stops the cause
-            // without touching a compose file. Sticks across restarts (HubCrawl.pause).
-            "/api/crawl" -> mutate(ex, allowDegraded = true) { body ->
-                val c = crawl
-                if (c == null || !body.has("paused")) null
-                else {
-                    c.pause(body.optBoolean("paused"))
-                    JSONObject().put("paused", c.paused)
-                }
-            }
             "/api/kid-password" -> mutate(ex) { body ->
                 val kid = body.optString("kid").take(64)
                 if (!body.has("kid") || !body.has("password")) null
@@ -967,14 +970,15 @@ class HubServer(
             }
 
             /**
-             * Browsers that watch on the kid origin: mint a code for one, or
-             * cut one off.
+             * Browsers that watch the kid app: mint a code for one, or cut one
+             * off.
              *
-             * The mint is here rather than over there because **only a parent
-             * may say a browser is allowed and which child it is for**. That
-             * is the same split `/enrol` and `/approve` already make: the kid
-             * origin can redeem a code and can mint nothing at all, so a
-             * tablet on the LAN cannot introduce itself to the family.
+             * The mint is here, behind the parent's session, because **only a
+             * parent may say a browser is allowed and which child it is
+             * for**. That is the same split `/enrol` and `/approve` already
+             * make: the kid routes can redeem a code and can mint nothing at
+             * all, so a tablet on the LAN cannot introduce itself to the
+             * family.
              *
              * The kid id is bound at this moment and never re-read from a
              * request afterwards — see `HubKidServer.media`, where the child
@@ -1325,7 +1329,8 @@ class HubServer(
         /**
          * Refuse anything a browser on another site initiated.
          *
-         * The session is a header now and no cookie rides anywhere, so this
+         * The session is a header now and no cookie rides on a console route
+         * (the kid's is scoped to /kid/), so this
          * is belt to those braces: a page on some other host on the LAN
          * cannot post here even with a credential it somehow holds. The same
          * reasoning as /pair-request in the app, which refuses any request
@@ -1355,16 +1360,17 @@ class HubServer(
          * The JDK's server exposes no socket to set a timeout on, so the
          * discipline goes on through the property its own `ServerConfig`
          * reads. That is read once per JVM, at the first `HttpServer.create`,
-         * which is why this runs before it rather than in a constructor — and
-         * why it is on the companion: [HubKidServer] creates a server of its
-         * own and needs the same patience without depending on which listener
-         * happened to start first.
+         * which is why this runs before it rather than in a constructor. It
+         * sits on the companion from the days the kid app had a listener of
+         * its own; with one listener [start] is the only caller, and the kid
+         * routes get the same patience because they are registered on the
+         * same server.
          *
          * Only the REQUEST side. `maxRspTime` is deliberately left alone: a
          * device pulling a whole crawled source out of `/index` over a tired
          * wifi link is legitimately slow, and a response timer would cut
-         * exactly the transfer that most needs to finish — and on the kid
-         * origin it would cut a video. An explicit `-D` on the JVM wins, so a
+         * exactly the transfer that most needs to finish — and under
+         * /kid/media it would cut a video. An explicit `-D` on the JVM wins, so a
          * NAS running something unusual can still tune it.
          */
         internal fun applyRequestTimeout() {
@@ -1438,15 +1444,15 @@ class HubServer(
      * is the one response that is plainly HTML and plainly ours, while a JSON
      * error a browser was steered into fetching is the one a sniffing content
      * type or a framing attack has something to work with. There are exactly
-     * three response paths in this file — this one, the page and the assets —
-     * and guard 41 in scripts/check.* fails the build if a fourth appears
-     * without calling here.
+     * three response paths in this file — [respond], the page and the assets
+     * — and guard 41 in scripts/check.* counts that each calls this; that
+     * count is why this one-line wrapper over [HubHttp.securityHeaders]
+     * exists.
      *
      * A hub also has no business being framed at all: the whole GUI is a
-     * family's configuration behind a session cookie, on plain HTTP, on a
+     * family's configuration behind a session header, on plain HTTP, on a
      * LAN. DENY rather than SAMEORIGIN because nothing on this origin frames
      * anything.
      */
-    /** The shared baseline - see [HubHttp]. Kept here so the gate can count them. */
     private fun securityHeaders(ex: HttpExchange) = HubHttp.securityHeaders(ex, kidOrigin = false)
 }

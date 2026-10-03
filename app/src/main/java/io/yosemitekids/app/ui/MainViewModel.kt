@@ -672,9 +672,8 @@ class MainViewModel(
      * and this file already joins entries to tiles by URL for exactly that
      * reason.
      *
-     * Empty on every install until the editor ships: this build carries,
-     * stamps and merges the list (release one of two) and nothing sets it. A
-     * derived stand-in — the kid's first two sources — stood here before and
+     * Empty until a parent pins a card, on the phone's pin editor or in the
+     * console. A derived stand-in — the kid's first two sources — stood here before and
      * went the day the field arrived: a hero that is not the parent's is a
      * hero that vanishes the moment they pin their first card.
      */
@@ -1501,13 +1500,6 @@ class MainViewModel(
      * video from sliding out from under the kid.
      */
     private val finishedOnArrival = mutableMapOf<String, Boolean>()
-
-    /**
-     * Channel grids only. A playlist is a curated sequence — its order *is*
-     * the content, and the "▶ Continue" chip already finds the next unwatched
-     * one — so sinking watched videos there would scramble what a parent
-     * deliberately lined up.
-     */
 
     /**
      * Publishes the channel screen (or its Watched shelf) from [rawVideos].

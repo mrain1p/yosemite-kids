@@ -223,13 +223,14 @@ class YouTubeRepository {
         }
 
 
-    /**
-     * Smallest image that's still sharp at tile size — full-res thumbnails
-     * (1280×720) are needlessly slow to fetch and decode on a TV.
-     */
     /** A hero is wide: the smallest banner still sharp across a phone's width, and never the 2560 one a TV would decode. */
     private val BANNER_MIN_WIDTH = 1060
 
+    /**
+     * The smallest image at least [minWidth] wide, else the largest known,
+     * else the last — full-res thumbnails (1280×720) are needlessly slow to
+     * fetch and decode on a TV.
+     */
     private fun List<org.schabi.newpipe.extractor.Image>.pick(minWidth: Int): String? {
         val known = filter { it.width > 0 }.sortedBy { it.width }
         return known.firstOrNull { it.width >= minWidth }?.url

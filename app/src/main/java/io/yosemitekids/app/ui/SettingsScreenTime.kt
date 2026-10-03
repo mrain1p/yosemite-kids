@@ -1144,18 +1144,6 @@ private fun BonusChip(
 private data class GrantReceipt(val text: String, val at: Long = System.currentTimeMillis())
 
 /**
- * Parent timeout: one switch turns watching off until midnight, on every
- * device, effective immediately (the guard's next tick stops a playing
- * video). Deliberately minimal — no durations, no multi-day bans; the switch
- * back is the undo. With a [kidName] it is that kid's own pause; without, the
- * family-wide one that stops everyone.
- *
- * A confirm dialog used to stand between the button and the pause. It guarded
- * an action that lapses on its own at midnight and that the same control
- * reverses in one tap, and it made the most-pressed lever on the page a
- * three-tap errand.
- */
-/**
  * Who or what a pause is about.
  *
  * Three subjects, three different claims, and the words differ in more than a
@@ -1200,6 +1188,14 @@ private fun PauseSubject.dialogBody(): String = when (this) {
             "rules change. Choose when it comes back."
 }
 
+/**
+ * Parent timeout: one switch turns watching off for [subject] (every kid, one
+ * kid, or one screen; see [PauseSubject]), effective immediately — the
+ * guard's next tick stops a playing video. Two lengths and no more: until
+ * midnight, the default, or until a parent turns it back on
+ * (`PAUSE_UNTIL_RESUMED`). The small dialog asks which because the second has
+ * no hour attached to it. The switch back is the undo.
+ */
 @Composable
 internal fun PauseTodayRow(
     pausedUntil: Long?,

@@ -1192,11 +1192,11 @@ if ($railFlat -notmatch '\.onFocusChanged\{[^}]*\}\.focusGroup\(\)') {
 #     parent's face, on the named palette in Theme.kt. Comment lines are
 #     skipped, so a comment may explain a literal it replaced.
 #
-#     TEMPORARY: YosemiteScreen.kt and HomeScreens.kt still carry literals.
-#     Other hands were in them when this landed, so they are exempt here and
-#     NAMED on every run rather than hidden in the pattern. Migrate them and
-#     delete them from $colourTemp: the guard fails the moment an exempt file
-#     is clean, so the exemption cannot outlive its reason.
+#     $colourTemp (colour_temp in check.sh) is the TEMPORARY exemption list,
+#     empty since YosemiteScreen.kt and HomeScreens.kt were migrated. A file
+#     put on it is NAMED on every run rather than hidden in the pattern, and
+#     the guard fails the moment an exempt file is clean, so an exemption
+#     cannot outlive its reason.
 $colourExempt = @("Theme.kt", "KidTokens.kt", "Icons.kt", "KidsSettings.kt", "StatsScreen.kt", "SyncActivityScreen.kt", "DigestScreen.kt")
 $colourTemp = @()
 $colourPat = 'Color\(0x|Color\.White|Color\.Black'
@@ -2213,7 +2213,7 @@ A reason is what stops the next session re-deciding it, and what tells the owner
 #         a function or constant the surface's contents are decided by, and for
 #         a surface the BROWSER draws it must live in :core or :crawl - the hub
 #         cannot call anything in :app. A surface not yet in a browser is
-#         allowed to name a rule still stranded there, and (e) reports those.
+#         allowed to name a rule still stranded there, and (f) reports those.
 $sharedRuleText = (@(Get-ChildItem -Recurse -File -Filter *.kt core/src/main, crawl/src/main) |
     ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
 foreach ($blk in $surfaceBlocks) {
@@ -2235,7 +2235,7 @@ foreach ($blk in $surfaceBlocks) {
         }
     }
 }
-#     (f) THE PHONE READS IT TOO. The manifest's own KDoc says a shelf cannot
+#     (e) THE PHONE READS IT TOO. The manifest's own KDoc says a shelf cannot
 #         be described differently on two faces, and HubKidHome builds the You
 #         tab from YOU_SHELVES - but :app had no reference to KidSurface at
 #         all, and spelled the same four shelves, their glyphs and their order
@@ -2247,7 +2247,7 @@ if ($appReadsManifest.Count -eq 0) {
     Fail-Guard "nothing in app/src/main reads KidSurface. The manifest says which faces draw a surface and what it is called; a face that does not read it is a face free to disagree with it, silently. HubKidHome builds the You tab from KidSurface.YOU_SHELVES - :app does the same."
 }
 
-#     (e) Named, not counted. A number tells you there is work; a list tells you
+#     (f) Named, not counted. A number tells you there is work; a list tells you
 #         WHICH child-facing thing is missing on the iPad this week.
 $todo = @()
 foreach ($blk in $surfaceBlocks) {
@@ -2261,7 +2261,7 @@ if ($todo.Count -gt 0) {
     Write-Host "   kid surfaces still to reach the browser: $(($todo | Sort-Object) -join ' ')"
 }
 
-#     (f) THE TELEVISION IS A FACE TOO, AND A SURFACE IT SKIPS SAYS WHY.
+#     (g) THE TELEVISION IS A FACE TOO, AND A SURFACE IT SKIPS SAYS WHY.
 $tvMissingWhy = @()
 $tvSkips = @()
 foreach ($blk in $surfaceBlocks) {

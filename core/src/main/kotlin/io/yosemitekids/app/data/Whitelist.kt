@@ -479,10 +479,11 @@ data class Whitelist(
     val grants: List<Grant> = emptyList(),
     /**
      * The home screen's pinned hero, every kid's row in one list — one [Pin]
-     * per card, [pinsFor] picks a kid's. Nothing sets it yet: this build
-     * carries, stamps, merges and backs it up so the editor can ship in the
-     * next release against a fleet that already agrees on the bytes, which
-     * is why an empty list must write nothing and hash as nothing
+     * per card, [pinsFor] picks a kid's. Set from the phone's pin editor
+     * (`SettingsPins.kt`) and from the console (`HubWeb.normalisedPins`),
+     * both through `Pins.withRow` (guard 42). The field shipped a release
+     * before its editor so the fleet already agreed on the bytes, which is
+     * why an empty list must write nothing and hash as nothing
      * (`PinsConfigTest`). See [Pin] for why it is shaped as it is.
      */
     val pins: List<Pin> = emptyList(),
@@ -567,7 +568,8 @@ data class Whitelist(
 }
 
 /**
- * Fetches and parses the parent-maintained list.
+ * Parses the parent-maintained list: pure text → Whitelist, free of Android
+ * deps so it is unit-testable.
  *
  * File format, one entry per line ('#' starts a comment, blanks ignored):
  *   UC...                        a whole channel (24-char channel ID)
@@ -579,7 +581,6 @@ data class Whitelist(
  *   ! <videoId or URL>           block one specific video even inside an allowed source
  * Any entry may carry an optional "| Display Name" suffix.
  */
-/** Pure text→Whitelist parsing, kept free of Android deps so it is unit-testable. */
 object WhitelistParser {
 
     private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")

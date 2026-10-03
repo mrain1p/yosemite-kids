@@ -568,7 +568,8 @@ this is the table nobody had.
 ## 10. Where state lives
 
 **A device** (`files/` unless marked prefs; `{sfx}` is `""` for the first kid
-a device registered and `_<profileId>` after — `ProfileNamespace`):
+a device registered and `_<profileId>` after — `ProfileNamespace`;
+`docs/ARCHITECTURE.md`'s data-on-disk table says what each one holds):
 `config.json` · `screening.json` · `usage.json` + `usage-day.txt` (the ledger —
 not curation, guard 44) · `watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
 `channels{sfx}.tsv` and their `_removed` twins · `queue{sfx}.tsv` ·

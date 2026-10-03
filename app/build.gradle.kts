@@ -55,10 +55,11 @@ android {
         // YOSEMITE_KIDS_SUGGEST_URL.
         //
         // Self-update manifest: JSON with versionCode/versionName/apkUrl.
-        // Blank = the update check is off (Updater.check returns null). The
-        // fork has no release repo yet; point this at your own fork's
-        // raw version.json when it does — never at upstream, whose builds are
-        // signed with a different key and would fail to install anyway.
+        // Blank = the update check is off (Updater.check returns null).
+        // Release builds set it, in local.properties, to this repo's raw
+        // version.json (since 1.0.3). A fork points it at its own — never at
+        // upstream, whose builds are signed with a different key and would
+        // fail to install anyway.
         buildConfigField(
             "String",
             "UPDATE_MANIFEST_URL",

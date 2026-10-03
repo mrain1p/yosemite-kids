@@ -146,7 +146,7 @@ data class KidSurfaceDef(
      * Whether the television draws this surface. The phone and the television
      * are one APK and [KidFace.APP] means both, which is exactly how a
      * difference between them went unrecorded for years. False needs [tvWhy];
-     * guard 62(f) prints what the television skips beside what the browser
+     * guard 62(g) prints what the television skips beside what the browser
      * lacks.
      */
     val onTv: Boolean = true,
@@ -265,7 +265,7 @@ object KidSurface {
                 "read the same (KidWords)."
         ),
 
-        // --- declared, not yet drawn in a browser -------------------------
+        // --- declared before the browser drew them; it draws every one now ---
 
         KidSurfaceDef(
             id = "history",
@@ -280,8 +280,10 @@ object KidSurface {
             webReady = true,
             why = "A DELIBERATE DIFFERENCE, recorded rather than hidden. On the phone this is a " +
                 "SCREEN: the You tab's See all opens Screen.History and back returns. In the " +
-                "browser it unfolds in place inside the You tab instead. Same rows, same cap, " +
-                "same order - a different navigation, because a second page for a row a child " +
+                "browser it unfolds in place inside the You tab instead. Same rows and order; " +
+                "a different cap and a different navigation. The phone's tab holds YOU_PAGE_MAX " +
+                "(60) and its History screen HISTORY_MAX (120); the browser unfolds the tab's 60 " +
+                "in place. In place because a second page for a row a child " +
                 "reached in one tap is a back button a five-year-old has to find, and a browser " +
                 "back button already means something else to them (it leaves the app)."
         ),

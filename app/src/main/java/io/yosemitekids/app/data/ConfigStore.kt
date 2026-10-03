@@ -5,14 +5,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** One lock for every ConfigStore instance — they all wrap the same file. */
+private val FILE_LOCK = Any()
+
 /**
  * Form-managed local configuration (channels, blocks, screen-time rules).
  * Serialized as JSON so it can also be pushed verbatim to paired devices.
  * Feeds the same Whitelist pipeline as the (advanced) URL-based lists.
  */
-/** One lock for every ConfigStore instance — they all wrap the same file. */
-private val FILE_LOCK = Any()
-
 class ConfigStore internal constructor(
     private val file: File,
     /**
@@ -233,17 +233,6 @@ class ConfigStore internal constructor(
     }
 
     /**
-     * Save a config the parent has edited, stamping what changed.
-     *
-     * [base] is what the editor opened with; without it the caller is saying
-     * "whatever differs from disk is mine", which is right for the small
-     * writers (the master claim, adopting a kid's restyle) and wrong for the
-     * settings form. [who] and [by] name the device in the change log.
-     *
-     * Returns the bytes that were written, so a caller that also pushes sends
-     * exactly what it saved — there is one wire shape for a config, not two.
-     */
-    /**
      * What was actually written. [config] is the stamped result, which is what
      * a form must adopt as its new baseline — it differs from what the form
      * handed in, because stamping carries forward any unit that arrived
@@ -256,6 +245,17 @@ class ConfigStore internal constructor(
      */
     data class Saved(val config: Whitelist, val json: String)
 
+    /**
+     * Save a config the parent has edited, stamping what changed.
+     *
+     * [base] is what the editor opened with; without it the caller is saying
+     * "whatever differs from disk is mine", which is right for the small
+     * writers (the master claim, adopting a kid's restyle) and wrong for the
+     * settings form. [who] and [by] name the device in the change log.
+     *
+     * Returns the bytes that were written, so a caller that also pushes sends
+     * exactly what it saved — there is one wire shape for a config, not two.
+     */
     fun save(
         whitelist: Whitelist,
         base: Whitelist? = null,

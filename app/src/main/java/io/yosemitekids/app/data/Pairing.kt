@@ -258,11 +258,6 @@ class PairingStore(context: Context) {
         const val PENDING_TTL_MS = 10 * 60_000L
 
         /**
-         * The expiry rule on its own: a request with no stamp (written by an
-         * older build) is kept — it predates the rule and there is no honest
-         * age for it; anything stamped older than the TTL is gone.
-         */
-        /**
          * The stored form of the paired list. Pure and in the companion so a
          * JVM test can reach it without a Context — the migration below is
          * exactly the kind of thing that is written once, never exercised,
@@ -315,6 +310,11 @@ class PairingStore(context: Context) {
             return arr.toString()
         }
 
+        /**
+         * The expiry rule on its own: a request with no stamp (written by an
+         * older build) is kept — it predates the rule and there is no honest
+         * age for it; anything stamped older than the TTL is gone.
+         */
         internal fun prunePending(
             pending: Map<String, String>,
             stampedAt: Map<String, String>,

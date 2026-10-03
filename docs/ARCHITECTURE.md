@@ -498,23 +498,45 @@ The sync has four triggers, and the in-app one is not role-gated:
 | `files/config.json` | The family config (see `ConfigStore.toJson`) | no (kids inside) |
 | `files/screening.json` | AI verdict cache | no (per-kid verdicts inside) |
 | `files/usage.json` (+ `usage-day.txt`) | The watch ledger: `(kid, day, device) → minutes`, this device's own cells and what it has learned from peers. Its own file and its own lock — a counter is **not** curation and never enters `config.json` (guard 44) | no (kids inside) |
-| `files/watchlist{sfx}.tsv`, `watchlater{sfx}.tsv` (+`_removed`) | Saved lists with tombstones | yes |
-| `files/queue{sfx}.tsv` | Up next | yes, device-local |
-| `files/video_cache/<source>.tsv`, `search-index/` | Feed pages, search index | no |
-| `prefs: limits{sfx}` | Rules (one key, `l_json`: the wire's own limits object) + today's counters + 60-day history | yes |
+| `files/watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`, `channels{sfx}.tsv`, each with a `<name>_removed{sfx}.tsv` twin | Favorites, Watch later and hearted channels, with their tombstones (`SavedListStore`) | yes |
+| `files/queue{sfx}.tsv` | Up next (`QueueStore`) | yes, device-local |
+| `files/video_cache/<source>.tsv` | Feed pages per source (`VideoCache`); page 1 is only ever merged in | no |
+| `files/search-index/` | The search index (`ChannelIndex`): built by the elected master, pulled from a hub, its playlists in `playlists/` | no |
+| `files/playlist_cache/<source>.tsv` | Which playlists a channel has, refreshed daily (`ChannelPlaylistsCache`) | no |
+| `files/stats_cache/<token>.json`, `files/digest/<token>.json` | Parent's phone: each paired device's last stats payload (`StatsCache`), and the daily channel totals the weekly digest diffs against (`DigestStore`) | no |
+| `files/downloads/` (`index.tsv`, `<videoId>/`) | Offline downloads (`Downloads`) | no |
+| `files/local/` (`index.tsv`, `trees.tsv`, `thumbs/`) | Sideloaded videos, linked not copied (`LocalLibrary`) | no |
+| `prefs: limits{sfx}` | The rules mirror the enforcer reads — one key, `l_json`, holding the wire's own limits object (an older build's per-field `l_*` keys are read until the first write removes them) — plus today's counters and 60-day history | yes |
 | `prefs: watch_history{sfx}` | url → position/duration/lastWatchedAt | yes |
-| `prefs: usage{sfx}`, `channel_usage{sfx}` | Opens, minutes per channel | yes |
+| `prefs: usage{sfx}` | Tile opens per source (`opens_<id>`, Most watched) and the newest video seen per source (`latest_<id>`, with its upload date in `latestAt_<id>`: the NEW badge). Not minutes (`UsageStore`) | yes |
+| `prefs: channel_usage{sfx}` | Seconds watched per channel name, for stats (`ChannelUsage`) | yes |
+| `prefs: kid_prefs{sfx}` | The kid's own chip choices and look (`KidPrefs`): a choice, not a rule | yes |
+| `prefs: search_history{sfx}` | Recent searches (`SearchHistoryStore`) | yes |
 | `prefs: pairing` | role, device_token, approved/pending phones, paired devices | no |
 | `prefs: profile_ns`, `active_profile` | Kid → store suffix; who's on screen | no |
+| `prefs: profile_looks` | A kid's restyle waiting for the phone to adopt it (`ProfileLooks`) | no (kids inside) |
 | `prefs: settings` | Parent PIN hash | no |
-| `EncryptedSharedPreferences: secrets` | AI API key (never backed up) | no |
+| `prefs: guess_lock` | Wrong guesses at the picker's per-kid door and the parent PIN (`DeviceLocks`). Device-local: never backed up, never in `config.json` (guard 83) | no (kids inside) |
+| `prefs: source_cache` | The last home tiles, for an instant first paint (`SourceCache`) | no |
+| `prefs: source_first_seen` | When each source first appeared on this device, behind Just added (`SourceFirstSeen`) | no |
+| `prefs: sync_notices` | Merges that went against this phone, for its own screen only (`SyncNotices`) | no |
+| `prefs: updater` | The last manifest answer, so the gear's dot shows offline (`Updater`) | no |
+| `prefs: downloads` | The download quality ceiling | no |
+| `prefs: diag` | The diagnostics ring the next hub contact drains (`Diag`) | no |
+| `prefs: backup` | When a backup was last exported | no |
+| `prefs: player` | Subtitles on or off | no |
+| `EncryptedSharedPreferences: secrets` (`secrets_plain` when the Keystore is unusable) | AI API key (never backed up) | no |
 
 `{sfx}` is `""` for the first kid a device ever registered (it inherits the
 pre-profile stores) and `"_<profileId>"` for the rest — see `ProfileNamespace`.
 
-The table is the first kid's core stores. The full inventory — every prefs
-file and folder on a device and on the hub's volume, what rides cloud backup
-and what travels — is `docs/HOW-IT-WORKS.md` §10.
+Cloud backup and device-to-device transfer carry ten of these, the first
+kid's only: `config.json`, `screening.json`, `watchlist.tsv` and its
+`_removed` twin, and the `pairing`, `settings`, `watch_history`, `usage`,
+`channel_usage` and `limits` prefs (`backup_rules.xml`,
+`data_extraction_rules.xml`), never `secrets`. `cacheDir` holds only what can
+be thrown away: Coil's thumbnails and `updates/`, the APK being downloaded.
+The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 
 ## Where to change what
 
@@ -556,7 +578,7 @@ and what travels — is `docs/HOW-IT-WORKS.md` §10.
 | The recent-search chips, on any face | `RecentSearches` in `:core` is the rule; the phone's `SearchHistoryStore` and the hub's `HubKidSearches` hold the lists; the page's `renderSearchPage` draws the hub's and posts the × to `/kid/search` |
 | A playlist in the browser, or the playlist crawl's pace | `PlaylistCrawlRun` (`PLAYLISTS_PER_SOURCE`, `FETCHES_PER_RUN`, `REFRESH_MS`), run by `HubCrawl` after each successful index run; `ChannelIndex.loadPlaylists`/`savePlaylists`; `HubKidHome.playlists`/`playlist` answer `/kid/playlists` and `/kid/playlist` with the rows the kid may see; the page's `playlistCard`, `renderPlaylists`, `renderPlaylist`. The phone lists playlists live and is untouched |
 | HD in a browser, or the most a browser is offered | `HubDash` (`MAX_HEIGHT`, `mpd`) writes the manifest from `YouTubeRepository.dashStreams`; `HubStream.dash` and `stream` hold and resolve the renditions; `HubKidServer.dash` serves it and `media` takes the rendition's `s=`; the page's `attachStream` plays it through dash.js (`/kid/dash.js`, vendored) and falls back to the muxed stream on any error. The gate is `HubPolicy.mayPlay` in both, per chunk |
-| Record how the television draws a kid surface, or that it skips one | `KidSurface`: `tvWhy` for an adaptation (the rail, the remote, ten-foot tiles), `onTv = false` + `tvWhy` for a skip; guard 62(f) requires the reason and the gate prints the skips. The TV keeps its QR-only settings and its rail on purpose |
+| Record how the television draws a kid surface, or that it skips one | `KidSurface`: `tvWhy` for an adaptation (the rail, the remote, ten-foot tiles), `onTv = false` + `tvWhy` for a skip; guard 62(g) requires the reason and the gate prints the skips. The TV keeps its QR-only settings and its rail on purpose |
 | Make a parent's setting reach every kid face | `SettingsSurface.honouredBy` (`phone`, `tv`, `web`) on the control; a control honoured by `web` must be read in `HubKidHome`/`HubKidServer` through the phone's own `:crawl` function (guard 69), and one the browser cannot honour says why in `honourWhy` - the gate prints those. Page size is honoured by `HubKidHome.page`; the browser asks for the next page with `from=` and caps nothing itself (guard 61) |
 | Bump the **hub's version** | `val hubVersion` in `hub/build.gradle.kts`, kept equal to the app's `versionName` by guard 39. It rides `GET /health`, `GET /status` and the admin page, and it is the only way to tell whether a container is old enough to drop config keys it does not model on the next save |
 | Change what the hub's page shows | `HubWeb.state` (what `GET /api/state` carries) then `hub/src/main/resources/web/index.html` — one file, no build step, nothing fetched from a CDN, because a NAS may have no outbound access. Pages are the `ROUTES` map (guard 11); a control drawn from the manifest needs no markup at all |

@@ -27,13 +27,17 @@ import io.yosemitekids.app.ui.resolvePins
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The channel orders this box can produce: no open counts, no upload dates, so these three. */
 /** Playlists on a channel page before "See all"; the page for all of them has no cap. */
 private const val STRIP_MAX = 12
 /** Rows above a channel's grid, and how long each is: the phone's PLAYLIST_SHELVES_MAX and a shelf's worth. */
 private const val PLAYLIST_ROWS_MAX = 3
 private const val PLAYLIST_ROW_VIDEOS = 12
 
+/**
+ * The family channel orders this box can produce: every one but Most watched,
+ * which needs the per-channel open counts only a device keeps. Latest video
+ * reads the index's `publishedAt` (since 1.9.0).
+ */
 private val WEB_SORTS = setOf(
     CHANNEL_ORDER_ALPHA, CHANNEL_ORDER_ALPHA_DESC, CHANNEL_ORDER_RANDOM,
     io.yosemitekids.app.data.CHANNEL_ORDER_LATEST
@@ -88,17 +92,6 @@ class HubKidHome(
 ) {
 
     /**
-     * One video as the family's own index holds it, **if this child may see
-     * it** — null otherwise.
-     *
-     * The gate `/list` writes behind. It walks the same catalogue
-     * `HubPolicy.mayPlay` does, so "may be saved" and "may be played" answer
-     * the same question: a blocked video, a sibling's channel, or a video this
-     * hub has never indexed is refused either way. The row comes from the
-     * index rather than from the request, which is what stops a saved shelf
-     * becoming a place to write text a child then reads.
-     */
-    /**
      * One of this kid's channels shaped like a video, for the favourite-channels
      * list: the url is the channel's, the title its name, the thumbnail its
      * picture. Null for a channel that is not the kid's, so a heart cannot
@@ -110,6 +103,17 @@ class HubKidHome(
         return Video(source.entry.url, nameOf(source), nameOf(source), art, 0L)
     }
 
+    /**
+     * One video as the family's own index holds it, **if this child may see
+     * it** — null otherwise.
+     *
+     * The gate `/list` writes behind. It walks the same catalogue
+     * `HubPolicy.mayPlay` does, so "may be saved" and "may be played" answer
+     * the same question: a blocked video, a sibling's channel, or a video this
+     * hub has never indexed is refused either way. The row comes from the
+     * index rather than from the request, which is what stops a saved shelf
+     * becoming a place to write text a child then reads.
+     */
     fun rowFor(kidId: String, videoId: String): Video? =
         policy.catalogueFor(kidId)
             .asSequence()
@@ -794,8 +798,7 @@ class HubKidHome(
      *
      * Straight from [HubPolicy.timeFor] — the same numbers the play route will
      * refuse on, so the page cannot promise minutes the hub will not honour.
-     */
-    /**
+     *
      * The countdown block, for /kid/home and for every beat on /kid/progress.
      *
      * Internal rather than private because the progress route built its own
@@ -845,13 +848,6 @@ class HubKidHome(
     }
 
     /**
-     * The shelves, in order, with their enabled flags: the parent's
-     * arrangement of this kid's home (`Whitelist.homeRowsFor`, the same
-     * call the phone makes) reconciled against this build's catalogue by
-     * [homeSections] in `:core`. The ordering rule was never written here,
-     * which is why the row editor reached the browser the day the field did.
-     */
-    /**
      * A parent-added row per custom section: `playlist:<id>` is that playlist's
      * rows this kid may see (the same rows the playlist page draws), and
      * `channel:<id>` that channel's newest. Finished videos leave the row and
@@ -888,6 +884,13 @@ class HubKidHome(
         return obj
     }
 
+    /**
+     * The shelves, in order, with their enabled flags: the parent's
+     * arrangement of this kid's home (`Whitelist.homeRowsFor`, the same
+     * call the phone makes) reconciled against this build's catalogue by
+     * [homeSections] in `:core`. The ordering rule was never written here,
+     * which is why the row editor reached the browser the day the field did.
+     */
     private fun sectionsJson(kidId: String): JSONArray {
         val arr = JSONArray()
         val saved = runCatching { store.load().homeRowsFor(kidId) }.getOrDefault(homeSections(emptyList()))

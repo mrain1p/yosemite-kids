@@ -97,28 +97,29 @@ for your fingerprint, or a parent PIN you set on first use).
 
 ## Part 4 — First-time setup on the phone
 
-Do these in order; each pushes to the TV automatically when you press
-**Save & close**.
+Do these in order. There is no Save button: every change saves itself a
+moment after you make it and goes to the TV on its own.
 
-1. **Add channels** — under *Channels & playlists*, search a channel your
-   kid loves and tap **Add**. Repeat. (Or browse the in-app **Suggested
-   channels** directory for ready-vetted picks, or import an exported
-   `whitelist.txt` file — see the [whitelists folder](../whitelists/) for
-   themed lists in that format.)
-2. **Add your kids** — under *Kids*, tap **Add your first kid**: name, age,
-   a color and an avatar. The age matters if you use AI screening later.
-   With **one** kid the app looks unchanged; adding a **second** kid brings
-   the "Who's watching?" screen on the TV.
-3. **Screen time** — pick a kid, set session length, sessions per
-   weekday/weekend, and bedtime. **Copy rules from** a sibling saves typing.
-4. **Optional — lock a profile**: Kids → Edit → **Set code**. The code is
+1. **Add channels** — under *Channels & playlists*, tap **+** → **Search
+   YouTube**, find a channel your kid loves and add it. Repeat. (Or browse
+   the in-app **Suggested channels** directory for ready-vetted picks, or
+   import an exported `whitelist.txt` file — see the
+   [whitelists folder](../whitelists/) for themed lists in that format.)
+2. **Add your kids** — under *Kids*, tap **Add a kid**: name, age, a color
+   and an avatar. The age matters if you use AI screening later. With
+   **one** kid the app looks unchanged; adding a **second** kid brings the
+   "Who's watching?" screen on the TV.
+3. **Screen time** — pick a kid, then set a daily limit, or a time per
+   session and a number of sessions (set both and the smaller wins), and a
+   bedtime under *Blocked times*. **Copy rules from** a sibling saves typing.
+4. **Optional — lock a profile**: Kids → the kid → **Set code**. The code is
    four presses of the remote's arrows/OK button, entered blind (only dots
    show on the TV) — so a younger sibling can't pick an older kid's profile.
    If you run the hub, the same page has **Password for the kid app**: set
    one and that kid can sign themselves in on a tablet from "Who's
    watching?", instead of you scanning a QR for them. It is their password,
    not yours, and it opens nothing but their own shelves.
-5. **Optional — AI screening**: under *AI content screening*, pick a
+5. **Optional — AI screening**: under *Content screening*, pick a
    provider, paste an API key, write your house rules in plain words. New
    videos are checked per kid's age before kids can see them, and the first
    time a video is pressed it gets a **deep check** of its description, tags
@@ -160,25 +161,30 @@ Do these in order; each pushes to the TV automatically when you press
 
    Whichever you pick, paste the key into the **API key** field in Yosemite Kids
    right after tapping that provider's button — the key never leaves your
-   phone and TV except to talk directly to that provider.
-6. Press **Save & close** — the phone pushes everything to the TV and shows
-   "Synced ✓".
+   phone and TV (and your hub, if you run one) except to talk directly to
+   that provider.
+6. Nothing to press at the end — under *Devices & sync* the TV's row says
+   **In sync** once it has everything.
 
 **Check it worked:** both screens show the same settings fingerprint
-(`Settings #a1b2c3d4`) — TV: ⚙ screen; phone: under *Kid devices*. Matching
-numbers = provably in sync.
+(`Settings #a1b2c3d4`) — TV: ⚙ screen; phone: under *Devices & sync*.
+Matching numbers = provably in sync.
 
 ---
 
 ## Everyday things
 
-- **Give bonus time:** ⚙ → *Screen time today* → pick the kid → **Grant**.
-- **Stop everything today:** ⚙ → **Pause for today** (Resume undoes it).
-- **See what's playing / today's minutes:** ⚙ → *Kid devices* → **Stats** —
-  works even while the TV is off (it shows the last report).
-- **Approve a download** the kid requested: ⚙ → *Offline downloads*.
-- **Updates:** ⚙ → *App* → **Check for updates** — installs new releases
-  from inside the app; no more sideloading after the first time.
+- **Give bonus time:** ⚙ → the kid's card at the top → **Add time** (or
+  *Kids* → the kid → *Grant extra time*).
+- **Stop watching today:** ⚙ → the kid's card → **Pause today** (**Resume**
+  undoes it); for every kid at once, **Turn off all watching** under
+  *Everyone at once* on the same screen.
+- **See what's playing / today's minutes:** ⚙ → *Devices & sync* → the TV →
+  **Stats** — works even while the TV is off (it shows the last report).
+- **Approve a download** the kid requested: ⚙ → *Devices & sync* → this
+  phone → *Offline downloads*.
+- **Updates:** ⚙ → *App, hub & backup* → **Check for updates** — installs new
+  releases from inside the app; no more sideloading after the first time.
 
 ## If something doesn't work
 

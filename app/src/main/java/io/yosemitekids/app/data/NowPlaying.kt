@@ -40,11 +40,6 @@ object PlayerRequests {
 }
 
 /**
- * Bridge from the LAN server to whatever player is on screen, so a parent's
- * phone can pause/resume playback ("come to dinner"). The active PlayerActivity
- * registers itself; null means nothing is playing.
- */
-/**
  * How many of the app's activities are started (visible or about to be).
  * Android 10+ silently drops an activity start from a process with no
  * visible window, so a LAN "Play on TV" that arrives while the TV sits on
@@ -66,6 +61,11 @@ object AppVisibility {
         get() = android.os.Build.VERSION.SDK_INT < 29 || inForeground
 }
 
+/**
+ * Bridge from the LAN server to whatever player is on screen, so a parent's
+ * phone can pause/resume playback ("come to dinner"). The active PlayerActivity
+ * registers itself; null means nothing is playing.
+ */
 object RemotePlayerControl {
     /** Handles "pause" | "play"; returns false when there is no active player. */
     @Volatile

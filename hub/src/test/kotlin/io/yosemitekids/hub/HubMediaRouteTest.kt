@@ -23,10 +23,9 @@ import java.net.URL
 /**
  * `GET /media` over a real socket — the door, not the arithmetic.
  *
- * On the **kid origin** now, and gated on the claim cookie rather than on a
- * parent's session: the thing that plays video is a child's browser, and a
- * child's browser must not be on the origin that holds the console (see
- * `HubKidServer`).
+ * Under `/kid` now, and gated on the claim cookie rather than on a parent's
+ * session: the thing that plays video is a child's browser, and a child's
+ * browser must never hold a parent's credential (see `HubKidServer`).
  *
  * The order of the checks inside that route is the design, and this is what
  * holds it. Two of these tests would pass just as happily if the route
