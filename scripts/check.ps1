@@ -2616,8 +2616,13 @@ if (-not $pageText.Contains("playlistRowPending(")) {
 #     WarmPace holds its numbers (DELAY_MS, PER_RUN, FRESH_MS) and its loop,
 #     CrawlPacingTest pins them, perRun joins the names nobody may pass, and
 #     both warm paths - the worker's ContentWarm.run and the home's
-#     MainViewModel - must walk through WarmPace.walk. Code lines only: the
-#     KDocs name the loop, and a comment that names it is not a call.
+#     MainViewModel.warmCaches - must pick through WarmPace.pick and walk
+#     through WarmPace.walk. Per function, not per file: MainViewModel walks
+#     three times (warmNew, the bare-tile pass, warmCaches) and only
+#     warmCaches is the page-1 warm, so a file-wide check stayed green with it
+#     back to a raw loop. And both calls, because walk alone is only the
+#     delay: the cap and the window are pick's. Code lines only: the KDocs
+#     name the loop, and a comment that names it is not a call.
 #     -CaseSensitive, as bash's grep is: retryDelayMs is not delayMs.
 $warmPaths = @("app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt", "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt")
 foreach ($f in @("crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt", "crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt") + $warmPaths) {
@@ -2633,10 +2638,27 @@ $paceOverrides = @(Get-ChildItem -Recurse -Filter *.kt @("hub/src/main", "app/sr
 if ($paceOverrides.Count -gt 0) {
     Fail-Guard "a crawl caller sets its own pace: $($paceOverrides -join '; '). Only the loops in :crawl and HubCrawl (forwarding its own constructor value) may name delayMs, pagesPerRun, fetchesPerRun, perRun or pacingMs. Take the defaults - CRAWL_DELAY_MS, PAGES_PER_RUN and WarmPace's numbers are the mitigation against the family's address being walled, and CrawlPacingTest holds their values."
 }
-foreach ($f in $warmPaths) {
-    $warmCode = @(Get-Content $f | Where-Object { $_.Trim() -notmatch '^(//|\*)' })
+# The body runs from the signature to the first line that is a member's
+# closing brace (four spaces and a brace), as check.sh's awk slices it.
+foreach ($spec in @("app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt|suspend fun run(", "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt|private suspend fun warmCaches(")) {
+    $f = $spec.Split('|')[0]
+    $fn = $spec.Split('|')[1]
+    $warmCode = @()
+    $inside = $false
+    foreach ($line in (Get-Content $f)) {
+        if (-not $inside -and $line.Contains($fn)) { $inside = $true }
+        if (-not $inside) { continue }
+        if ($line.Trim() -notmatch '^(//|\*)') { $warmCode += $line }
+        if ($line -ceq '    }') { break }
+    }
+    if ($warmCode.Count -eq 0) {
+        Fail-Guard "guard 72 cannot find '$fn' in $f, so it is blind to that warm. If it was renamed, rename it in guard 72 in check.sh AND check.ps1."
+    }
+    if (-not ($warmCode | Where-Object { $_.Contains("WarmPace.pick(") })) {
+        Fail-Guard "'$fn' in $f no longer picks through WarmPace.pick. Both warm paths choose with it - PER_RUN at most, nothing younger than FRESH_MS - or the warm is back to every channel after every refresh."
+    }
     if (-not ($warmCode | Where-Object { $_.Contains("WarmPace.walk(") })) {
-        Fail-Guard "$f warms page 1 without WarmPace.walk. Both warm paths go through the paced loop - DELAY_MS between channels, PER_RUN at most, nothing younger than FRESH_MS - or the warm is back to every channel, back to back, after every refresh."
+        Fail-Guard "'$fn' in $f warms page 1 without WarmPace.walk. Both warm paths go through the paced loop - DELAY_MS between channels - or the warm is back to back."
     }
 }
 #     HubCrawl.real() is the production constructor; it must not pass a pace.
@@ -3106,8 +3128,12 @@ if ($blankDiag.Count -gt 0) {
 #     that counts it (GuessLock.attempt: ask, check, count), code lines only;
 #     and the direction PIN goes through directionPinMatches, never == or !=.
 #     The first two checks are the anchors; without them the third passes on
-#     a tree with nothing left to count.
-$guessLock = "core/src/main/kotlin/io/yosemitekids/app/data/GuessLock.kt"
+#     a tree with nothing left to count. They anchor the lock and the
+#     direction PIN only, so a floor follows the scan: every door's call -
+#     checkPin, the picker's KidPassword.verify and directionPinMatches, the
+#     hub's KidPassword.verify - must still be found on a code line, or a
+#     rename takes a door out of the scan's sight.
+$guessLock ="core/src/main/kotlin/io/yosemitekids/app/data/GuessLock.kt"
 if (-not (Test-Path $guessLock) -or -not (Select-String -Path $guessLock -CaseSensitive -Pattern '^class GuessLock\(' -Quiet)) {
     Fail-Guard "$guessLock no longer declares class GuessLock; guard 83 is blind. It is the one lock every face counts a wrong guess with."
 }
@@ -3126,6 +3152,22 @@ $uncounted = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main",
 })
 if ($uncounted.Count -gt 0) {
     Fail-Guard "a credential is checked without counting the guess: $($uncounted -join '; ') - check it inside GuessLock.attempt(key) { ... } on the same line: DeviceLocks.kids or DeviceLocks.parent on a device, the per-kid GuessLock in HubKidServer. A door that does not count is a door a sibling can try all afternoon."
+}
+$credHits = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "hub/src/main") | ForEach-Object {
+    $cf = $_
+    $rel = $cf.FullName.Replace((Get-Location).Path + "\", "").Replace("\", "/")
+    Get-Content $cf.FullName | Select-String -CaseSensitive -Pattern 'KidPassword[.]verify[(]|[.]checkPin[(]|directionPinMatches[(]' |
+        Where-Object { $_.Line -notmatch '^\s*(//|[*]|/[*])' } |
+        ForEach-Object { "${rel}:$($_.LineNumber): $($_.Line.Trim())" }
+})
+# (^|/) rather than check.sh's ^: a rel path that kept its drive would
+# otherwise read as every door gone.
+foreach ($door in @('app:[.]checkPin[(]', 'app:KidPassword[.]verify[(]', 'app:directionPinMatches[(]', 'hub:KidPassword[.]verify[(]')) {
+    $face = $door.Split(':')[0]
+    $call = $door.Substring($face.Length + 1)
+    if (-not ($credHits | Where-Object { $_ -cmatch "(^|/)$face/src/main/.*$call" })) {
+        Fail-Guard "guard 83 finds no code-line call matching $call in $face/src/main, so that door is not being checked by it. Renamed? Update guard 83 in check.sh AND check.ps1."
+    }
 }
 $picker = "app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt"
 $pinText = @(Get-Content $picker | Select-String -CaseSensitive -Pattern '(==|!=)\s*[A-Za-z_.]*[.]pin\b|[.]pin\s*(==|!=)\s*([^n\s]|n[^u])' |

@@ -280,6 +280,7 @@ GUARD=app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt
 VM=app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt
 WARM=app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt
 PICKER=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
+SETTINGSUI=app/src/main/java/io/yosemitekids/app/ui/Settings.kt
 PLANFILE=docs/PLAN-canary
 
 echo "== breaking things on purpose, one at a time"
@@ -483,18 +484,27 @@ canary 72 "$HUBCRAWL" \
   "passes a pacingMs of its own" \
   'sed -i "s/                dropSource = crawler::dropSource,/                dropSource = crawler::dropSource, pacingMs = 0L,/" "$HUBCRAWL"'
 
-# Comments the home's three walks out rather than renaming them, so the call
-# is gone while its text stays on a comment line: a presence check that read
-# comments as code would stay green here.
+# Comments out warmCaches' walk ALONE, inside a sed range from its signature
+# to its closing brace: warmNew and the bare-tile pass keep theirs, which is
+# exactly what a file-wide presence check stayed green on. Commented rather
+# than renamed, so the text stays on a comment line: a check that read
+# comments as code would stay green here too.
 canary 72 "$VM" \
-  "the home's warm walking without the paced loop" \
+  "the home's page-1 warm walking without the paced loop while its other walks keep theirs" \
   "warms page 1 without WarmPace.walk" \
-  'sed -i "s/^\( *\)WarmPace\.walk(/\1\/\/ WarmPace.walk(/" "$VM"'
+  'sed -i "/private suspend fun warmCaches(/,/^    }$/ s/^\( *\)WarmPace\.walk(/\1\/\/ WarmPace.walk(/" "$VM"'
 
 canary 72 "$WARM" \
   "the background warm passing a cap of its own" \
   "a crawl caller sets its own pace" \
   'sed -i "s/WarmPace\.pick(known, /WarmPace.pick(known, perRun = 50, /" "$WARM"'
+
+# The worker walking every known channel: still through WarmPace.walk, so
+# only a check that asks for pick - the cap and the window - can see it.
+canary 72 "$WARM" \
+  "the background warm walking every channel it knows, with no cap and no window" \
+  "no longer picks through WarmPace.pick" \
+  'sed -i "s/WarmPace\.pick(known, { s -> cache\.ageMillis(s\.id, now) })/known/" "$WARM"'
 
 canary 73 "$KIDPAGE" \
   "the kid page forgetting to redraw the You tab after a heart" \
@@ -584,6 +594,14 @@ canary 83 "$PICKER" \
   "the picker comparing the direction PIN with == again" \
   "compares a direction PIN with == or !=" \
   'sed -i "s/directionPinMatches(profile[.]pin, entered)/profile.pin == entered/" "$PICKER"'
+
+# The floor: the parent PIN's check renamed out of the scan's sight - what an
+# IDE rename of SettingsStore.checkPin does to its one call site. Still inside
+# attempt(), so only the floor can see the door is gone.
+canary 83 "$SETTINGSUI" \
+  "the parent PIN's check renamed so the scan no longer finds it" \
+  "finds no code-line call matching" \
+  'sed -i "s/settings[.]checkPin(pin)/settings.verifyPinCanary(pin)/" "$SETTINGSUI"'
 
 echo
 if [ "$failed" -gt 0 ]; then

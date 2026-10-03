@@ -2330,8 +2330,13 @@ grep -q "playlistRowPending(" "$railpage" ||
 #     WarmPace holds its numbers (DELAY_MS, PER_RUN, FRESH_MS) and its loop,
 #     CrawlPacingTest pins them, perRun joins the names nobody may pass, and
 #     both warm paths - the worker's ContentWarm.run and the home's
-#     MainViewModel - must walk through WarmPace.walk. Code lines only: the
-#     KDocs name the loop, and a comment that names it is not a call.
+#     MainViewModel.warmCaches - must pick through WarmPace.pick and walk
+#     through WarmPace.walk. Per function, not per file: MainViewModel walks
+#     three times (warmNew, the bare-tile pass, warmCaches) and only
+#     warmCaches is the page-1 warm, so a file-wide check stayed green with it
+#     back to a raw loop. And both calls, because walk alone is only the
+#     delay: the cap and the window are pick's. Code lines only: the KDocs
+#     name the loop, and a comment that names it is not a call.
 crawl_loops="crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt"
 warm_paths="app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt"
 for f in $crawl_loops $warm_paths crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt; do
@@ -2343,12 +2348,22 @@ pace_overrides=$(grep -rnE "(pacingMs|delayMs|pagesPerRun|fetchesPerRun|perRun)\
 $pace_overrides
 Only the loops in :crawl and HubCrawl (forwarding its own constructor value) may name delayMs, pagesPerRun, fetchesPerRun, perRun or pacingMs. Take the defaults - CRAWL_DELAY_MS, PAGES_PER_RUN and WarmPace's numbers are the mitigation against the family's address being walled, and CrawlPacingTest holds their values."
 # Captured, then matched: a grep -q at the end of a pipe can close it early,
-# and under pipefail the writer's SIGPIPE would read as "no call found".
-for f in $warm_paths; do
-  warm_code=$(grep -vE '^[[:space:]]*(//|\*)' "$f" || true)
+# and under pipefail the writer's SIGPIPE would read as "no call found". The
+# body runs from the signature to the first line that is a member's closing
+# brace (four spaces and a brace), as guard 81 slices its functions.
+for spec in "app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt|suspend fun run(" "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt|private suspend fun warmCaches("; do
+  f=${spec%%|*}
+  fn=${spec#*|}
+  warm_code=$(awk -v f="$fn" 'index($0, f) { i = 1 } i { print; if (/^    }$/) exit }' "$f" | grep -vE '^[[:space:]]*(//|\*)' || true)
+  [ -n "$warm_code" ] ||
+    guard_fail "guard 72 cannot find '$fn' in $f, so it is blind to that warm. If it was renamed, rename it in guard 72 in check.sh AND check.ps1."
+  case "$warm_code" in
+    *"WarmPace.pick("*) ;;
+    *) guard_fail "'$fn' in $f no longer picks through WarmPace.pick. Both warm paths choose with it - PER_RUN at most, nothing younger than FRESH_MS - or the warm is back to every channel after every refresh." ;;
+  esac
   case "$warm_code" in
     *"WarmPace.walk("*) ;;
-    *) guard_fail "$f warms page 1 without WarmPace.walk. Both warm paths go through the paced loop - DELAY_MS between channels, PER_RUN at most, nothing younger than FRESH_MS - or the warm is back to every channel, back to back, after every refresh." ;;
+    *) guard_fail "'$fn' in $f warms page 1 without WarmPace.walk. Both warm paths go through the paced loop - DELAY_MS between channels - or the warm is back to back." ;;
   esac
 done
 #     HubCrawl.real() is the production constructor; it must not pass a pace.
@@ -2821,7 +2836,12 @@ Two spaces in a row, or a space against the quote that opens or closes a message
 #     never == or !=: it is the one credential this product keeps as text, so
 #     it must not be the one place that compares text. The first two checks
 #     are the anchors; without them the third passes on a tree with nothing
-#     left to count.
+#     left to count. They anchor the lock and the direction PIN only, so a
+#     floor follows the scan: every door's call - the parent PIN's checkPin,
+#     the picker's KidPassword.verify and directionPinMatches, the hub's
+#     KidPassword.verify - must still be found on a code line. An IDE rename
+#     of SettingsStore.checkPin takes its call site with it, and the scan
+#     then passed while blind to the parent PIN.
 guess_lock=core/src/main/kotlin/io/yosemitekids/app/data/GuessLock.kt
 grep -q "^class GuessLock(" "$guess_lock" 2>/dev/null ||
   guard_fail "$guess_lock no longer declares class GuessLock; guard 83 is blind. It is the one lock every face counts a wrong guess with."
@@ -2833,6 +2853,15 @@ uncounted=$(grep -rnE --include=*.kt "$credential_checks" app/src/main hub/src/m
   guard_fail "a credential is checked without counting the guess:
 $uncounted
 Check it inside GuessLock.attempt(key) { ... } on the same line - DeviceLocks.kids or DeviceLocks.parent on a device, the per-kid GuessLock in HubKidServer. A door that does not count is a door a sibling can try all afternoon."
+# Matched from a here-string, never a pipe into grep -q (the SIGPIPE note
+# at guard 72).
+credential_hits=$(grep -rnE --include=*.kt "$credential_checks" app/src/main hub/src/main | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
+for door in "app:[.]checkPin[(]" "app:KidPassword[.]verify[(]" "app:directionPinMatches[(]" "hub:KidPassword[.]verify[(]"; do
+  face=${door%%:*}
+  call=${door#*:}
+  grep -qE "^$face/src/main/.*$call" <<<"$credential_hits" ||
+    guard_fail "guard 83 finds no code-line call matching $call in $face/src/main, so that door is not being checked by it. Renamed? Update guard 83 in check.sh AND check.ps1."
+done
 picker=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
 pin_compare="(==|!=)[[:space:]]*[A-Za-z_.]*[.]pin\b|[.]pin[[:space:]]*(==|!=)[[:space:]]*([^n[:space:]]|n[^u])"
 pin_text=$(grep -nE "$pin_compare" "$picker" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
