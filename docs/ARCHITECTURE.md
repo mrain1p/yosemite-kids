@@ -356,8 +356,9 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 hub/src/main/resources/web/index.html              the whole GUI: one file, no
                                                    build step, nothing from a CDN
 hub/src/main/resources/web/kid.html                the kid's page, on the other
-                                                   origin — a placeholder until
-                                                   the web player's step 4
+                                                   origin: draws what /kid/home
+                                                   and each beat send, decides
+                                                   nothing (guard 61)
 ```
 
 Other top-level directories:
@@ -442,8 +443,8 @@ PlayerActivity.onCreate
 | Rule | Where set | Where enforced | Where shown |
 | --- | --- | --- | --- |
 | Daily budget: the plain cap (weekday/weekend minutes) or session length × sessions/day, whichever is smaller — `Budget.dayMs` | `Limits` in config, per kid | `ScreenTime.decide`, through `SessionGuard.tick`/`checkStart` on a device and `HubPolicy.clock` for a browser, as one day total | TimeChip, "N min left" picker line, player chip, the browser's day bar |
-| Break between sittings, and "skip the next break" | `Limits.breakMinutes`, `breakPassUntilMillis` | `ScreenTime.decide`/`afterTick`, over `SessionGuard`'s prefs (lockUntil, breakPassSpent) on a device, and over `HubWatchMeter`'s per-browser sitting on the hub (in memory: a restart is a fresh sitting) | BlockedBanner, BlockedCard |
-| Blocked windows (bedtime…), and "skip tonight's" | `Limits.windows`, `TimeWindow.passUntilMillis` | `ScreenTime.decide` on both faces, honouring the skip; `allowListening` only for a phone's sound-only mode — a television and a browser are blocked outright | BlockedBanner, BlockedCard, listen-only card |
+| Break between sittings, and "skip the next break" | `Limits.breakMinutes`, `breakPassUntilMillis` | `ScreenTime.decide`/`afterTick`, over `SessionGuard`'s prefs (lockUntil, breakPassSpent) on a device, and over `HubWatchMeter`'s per-browser sitting on the hub (in memory: a restart is a fresh sitting) | BlockedBanner, BlockedCard; in a browser, the home banner and the paused player's sentence (`KidSurface` "time-block") |
+| Blocked windows (bedtime…), and "skip tonight's" | `Limits.windows`, `TimeWindow.passUntilMillis` | `ScreenTime.decide` on both faces, honouring the skip; `allowListening` only for a phone's sound-only mode — a television and a browser are blocked outright | BlockedBanner, BlockedCard, listen-only card; in a browser, the home banner and the You tab's blocked times (`time-block`) |
 | Grants (+15/30/60) | `/grant` from a phone (fast) **and** `Whitelist.grants` in the config (durable, for the TV that was asleep); dedup by id, guard 21 | `SessionGuard.applyGrants` → `lift` (bonusMs, windowPassUntil, from when the device hears it); on the hub `Budget.bonusMs` and `Grants.passUntil` (from the tap), and a grant lifts a browser's break by id | KidNotices pill |
 | Pause — everyone, this kid, or this device; until midnight or until resumed (`PAUSE_UNTIL_RESUMED`) | `Limits.pausedUntilMillis` (family or kid), `Whitelist.devicePaused` (unit `dev.pause`) | `Whitelist.limitsFor` resolves the three to the latest; `ScreenTime.paused`, first thing on a device, and first thing in `HubPolicy.clock` on the hub (a browser has no device pause) | BlockedBanner, the kid's pill |
 | Minimum video length | `Limits.minVideoMinutes`, per kid | a listing filter on a device; a play refusal on the hub | — |

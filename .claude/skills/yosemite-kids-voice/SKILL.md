@@ -173,4 +173,6 @@ it is not.
 - A shelf's title, its icon and its empty line: `KidSurface`.
 - A parent's settings words: `SettingsSurface`.
 - A refusal's two halves: `HubPolicy.Decision` (`reason`, `detail`) plus
-  `KidWords.refusal(reason)`.
+  `KidWords.refusal(reason, windowLabel, reopensAt)` — the one call both
+  enforcers make, so a bedtime is one sentence on the television and in the
+  browser.

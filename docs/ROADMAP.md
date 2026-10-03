@@ -1192,60 +1192,53 @@ older than the file by the time it is written.
 
 ### 10.2 One screen-time engine, both faces
 
-**Why.** The browser enforces a strict subset of the rules and nothing says
-so. `HubPolicy.clock` checks pause, home zone, the *raw* window list and the
-day budget, then stops: no sitting cap, no forced break, no "skip the next
-break" pass, no `TimeWindow.passUntilMillis` ("skip tonight's bedtime"), no
-`allowListening`, and a grant does not waive a window because the window is
-checked before the bonus is computed. A child with 30-minute sittings, three
-a day and a 15-minute break is stopped at 30 on the television and watches
-90 straight on the tablet. None of it is declared: no `screen-time-rules`
-or `blocked-times` control carries `honouredBy`, and guard 69 inspects only
-controls that do. Two vocabularies as well — `SessionGuard.windowMessage`
-builds its own two sentences ("It's bedtime — you can watch again at 7:00
-🌙") that guard 51's grep cannot see, while the browser says "It is not
-watching time right now."
+**Done** (4c9b40a..3de9d13). `ScreenTime` in `:core` is the one engine,
+clock-injected, over a `SittingState` the caller holds: the pause, the
+no-calendar gate, blocked windows with their skips and Allow listening, the
+sitting and its break with the one-time skip, and the day. `SessionGuard` is
+a device's state holder over prefs; `HubPolicy` and `HubWatchMeter` are a
+browser's, one sitting per browser, in memory. So a tablet now takes
+sittings and breaks, honours "skip the next break" (once per browser) and a
+skipped bedtime, and lets a grant waive every window for its minutes, from
+the tap (`Grants.passUntil`); a window marked Allow listening blocks a
+browser outright, as it blocks a television. A child reads one sentence on
+every face, `KidWords.refusal(reason, windowLabel, reopensAt)`, with times in
+one spelling (`KidWords.clock`; the hub reads 12 or 24 hours from
+`Accept-Language`). `/kid/home` and the beat carry `windows`, `block` and
+`stop`, and the page draws the banner and the blocked times, pauses on
+`block` and warns once from `stop` (`KidSurface` "time-block"). A device
+reads its day, its grants, its windows and its weekend in `homeZone`
+(`l_zone`, written beside the rules mirror), a phone dates a grant by that
+day, and the stamper expires grants by it. Guard 84 holds the engine and its
+two callers; guard 51 sees `else "` and `) "` and reads `ScreenTime` too.
 
-**Design.**
+Deliberately left: the device's `windowPassUntil` key, because a grant's
+pass runs from when that screen heard it and an older phone's id-less grant
+never reaches the config, so the config alone cannot rebuild it. Making
+`honouredBy` required moved to 10.4: it touches every control and needs the
+`suggestSimilar`/`autoplayNext`/`sponsorSkip` decisions 10.4 owns, so the
+screen-time controls are not declared yet and guard 69 is unchanged (the two
+texts they take are below). The browser's countdown stays the day; naming
+the pill's clock is 10.6. `SessionGuard` still has no JVM harness: guard 84
+holds its shape and `ScreenTimeTest` the sequences that needed an emulator.
+The console still dates a grant by the parent's browser, so a parent in a
+zone other than home's can grant a day no screen counts; the hub could date
+one by `homeZone`.
 
-- `:core` gains `ScreenTime`, pure and clock-injected: `liveWindows(limits,
-  now, listening)` (moves out of `SessionGuard`), `SittingState(sittingMs,
-  lastWatchAt, lockUntil, breakPassSpentAt)`, `decide(limits, state,
-  spentMs, grants, today, dayOfWeek, minuteOfDay, now, listening)` returning
-  the `Decision` kinds `HubPolicy` already has plus `BREAK`, and
-  `afterTick(state, deltaMs, limits, now)`. `SessionGuard` becomes the
-  device's state holder — prefs in, prefs out — and calls it; `HubPolicy`
-  calls the same function with a per-viewer `SittingState` kept by
-  `HubWatchMeter`, which already observes every beat (a gap of the break
-  length starts a fresh sitting, exactly `startFreshSittingAfterGap`). The
-  hub's sitting state is in memory: a restart is a free fresh sitting, the
-  lenient direction the ledger already chose.
-- The grant's window waiver becomes a pure function of the config
-  (`Grants.passUntil(grants, today, now)`), so both faces compute the same
-  `windowPassUntil` and the device no longer needs its own prefs copy of it.
-- `windowMessage` moves to `KidWords.windowBlocked(label, reopensAt)`;
-  `/kid/home` carries `windows`, so the kid page draws the same bedtime chip
-  and the same banner *before* the tap instead of a one-line error under a
-  video that just stopped.
-- `honouredBy` stops being opt-in. Every control whose `writes` lands in a
-  field a kid route reads must declare it, or declare `parentOnly = true`;
-  guard 69 then prints the real list — today that list includes
-  `suggestSimilar`, `autoplayNext`, `sponsorSkip` and all five screen-time
-  controls, and prints nothing.
-- Guard 50 grows: `TimeWindows.activeAt` and `Budget.dayMs` are called from
-  `ScreenTime` only; `HubPolicy` and `SessionGuard` are held to
-  `ScreenTime.decide`.
+#### For B2: the screen-time `honourWhy` texts
 
-**Proof.** `HubPolicyTest` gains grant-during-window, pass-during-window and
-sitting-cap cases; `ScreenTimeTest` in `:core` drives the sequences that
-today need an emulator (a lock armed then the break rule turned off, a grant
-mid-break, a window opening mid-sitting). The gate's "kid-facing settings the
-browser does not honour" line becomes the honest list and shrinks as items
-land.
+The declarations 10.4 makes for the screen-time controls (via
+`ScreenTime.decide`) take these two reasons, decided here:
 
-**Cost.** ~400 lines move out of `SessionGuard`, ~150 new in `:core`, ~80 in
-`HubPolicy`/`HubWatchMeter`. The browser gets stricter, never looser, and
-only where the phone already is.
+- `rules-break-pass`: "Honoured on every face, once per screen: each device,
+  and each browser the hub counts, may waive one break with it. A hub
+  restart forgets which breaks a browser skipped - the lenient direction,
+  bounded by the pass's own midnight."
+- `blocked-times-windows`: "Honoured on every face. A skipped occurrence and
+  a grant's minutes waive a window on all three; a window marked Allow
+  listening lets sound-only playback through on a phone and blocks a
+  television and a browser outright, because neither can play with the
+  picture off (ScreenTime.decide with listening false, guard 84)."
 
 ### 10.3 Credentials get an unmaking half, and "revoked" gets a word
 
@@ -1368,8 +1361,13 @@ unlabelled "+"; the add sheet never mentions which child.
   explicit "Add your first kid" card (name, age, colour) on the Settings
   root; a second kid starts with "Same rules as Emma" pre-ticked. The
   migration of a kid-less config stays for the fleet that already has one.
+- **`honouredBy` stops being opt-in** (moved here from 10.2, which landed
+  the engine without it). Every control whose `writes` lands in a field a kid
+  route reads declares `honouredBy`, or `parentOnly = true`, and guard 69
+  then prints the real list. The screen-time and blocked-time controls take
+  the two reasons 10.2's note records.
 - **The two switches the browser ignores.** With `honouredBy` required
-  (10.2), `HubKidHome.home` reads `suggestSimilar` and `kid.html` reads
+  (above), `HubKidHome.home` reads `suggestSimilar` and `kid.html` reads
   `autoplayNext` from `/kid/home`.
 
 **Proof.** `ConfigMergeTest` and `MergeConvergenceTest` gain the `src.kids`
@@ -1484,7 +1482,9 @@ the secret buttons on the remote" on a phone, and the parent keypad shows
   (`remainingShort`/`remainingLabel` in `Theme.kt` go; guard 51 extends to
   `Theme.kt`). The pill names its clock: "15 min this sitting" while a
   sitting runs, "45 min today" otherwise; the picker says "45 min today"; the
-  browser says the same words.
+  browser says the same words. The browser already knows which clock ends
+  first (`stop` on `/kid/home` and every beat, from 10.2) and warns from it;
+  naming the pill's clock is this item.
 - **A resting page.** `KidState` (Watching / Break until / Out of time /
   Window(label, until) / Paused / Paused open-ended) computed once from
   `blockReason` and drawn by the whole home: cards dim to `--yk-watched-dim`,
@@ -1698,7 +1698,7 @@ them is churn in sync-skill files.
 
 Forty-seven guards have no canary case: raise guard 65's floor from 56 to 1
 over a few sessions (five minutes a case on Windows, seconds on CI).
-`honouredBy` required (10.2) and guard 62(b)/(d) on non-comment text close
+`honouredBy` required (10.4) and guard 62(b)/(d) on non-comment text close
 the two declaration holes the map found.
 
 ### 10.17 Apple

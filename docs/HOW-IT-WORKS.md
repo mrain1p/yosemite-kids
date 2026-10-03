@@ -71,8 +71,9 @@ comes from forgetting one of them:
    or command a device; for a child in a browser it *is* the device, the
    player, the enforcer and the store. "The hub can't command anything" and
    "a browser child is governed entirely by hub-local code" are both true, and
-   applying one where the other holds is how the browser came to enforce a
-   strict subset of the rules without anyone noticing (§7).
+   applying one where the other holds is how the browser once enforced a
+   strict subset of the rules without anyone noticing; it now runs the
+   device's engine (§7).
 
 Phones never pair with each other. Two parents' edits meet on a kid device
 that is switched on, or on the hub — which is why tombstones are permanent and
@@ -459,7 +460,7 @@ browser — a cached video keeps playing after a block.
 | Suggestions pool | the video caches | whole index (the only place a back catalogue is reachable) |
 | History cap | 60 on the tab, 120 on See all | 60 unfolded in place |
 | Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
-| Countdown words | `remainingShort` ("15m", "1h 0m") | `KidWords.timeLeft` ("30 minutes left") |
+| Countdown words | `remainingShort` ("15m", "1h 0m") | `KidWords.timeLeft` ("30 minutes left"); one vocabulary and a named clock are §10.6 |
 | Favorites / Watch later | synced between devices (`WatchSync`) | hub-local; never meet the devices' |
 | Downloads, PiP, listen-only windows | yes | no, by design |
 | Search | on submit | as you type |
@@ -485,9 +486,10 @@ mirror an older build wrote (the `l_*` keys, one per field) is read until the
 first write removes it; one that does not parse is rebuilt from `config.json`
 where it is read (§8).
 
-Two enforcers, not peers, over one engine: `ScreenTime` in `:core` decides
-the pause, the windows, the sitting and its break, and the day for both
-(guard 84), and each enforcer only holds the state it decides over.
+One engine, two state holders: `ScreenTime` in `:core` decides the pause,
+the windows, the sitting and its break, and the day for both faces
+(`decide`, `afterTick`, `remaining`; guard 84), and each face only holds the
+state it decides over.
 
 - **Device: `SessionGuard`.** `checkStart` is a play *attempt* that keeps
   the state `ScreenTime.decide` hands back (spends a break pass, lifts a
@@ -578,7 +580,7 @@ this is the table nobody had.
 | --- | --- | --- |
 | One device, the phone is the kid's too | everything local | never elects a master, so the deep crawl never runs; search covers browsed depth only; nothing to sync with |
 | Phone(s) + TVs, no hub | push and pull, grants, the ledger relayed by the phone, co-parents meeting on a TV | convergence while nobody is home; the browser face; the five-slot rollback ring; the diagnostics drain; playlists in any browser |
-| Phone(s) + TVs + hub, Android parents | everything | — (the browser's subset of the rules, §7; verdicts only as fresh as a phone's screening) |
+| Phone(s) + TVs + hub, Android parents | everything | — (the browser's few deliberate rule differences, §7: no device pause, no sound-only window, a stricter minimum length; verdicts only as fresh as a phone's screening) |
 | Hub + an iPhone parent (console is the only admin surface) | the console and the browser face | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser); the index freezes at `complete`; `homeZone` is never stamped, so any window or budget refuses every browser play |
 | Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock | per-device pause, favourites that travel to the TV. AirPlay covers the television |
 
@@ -665,9 +667,8 @@ hub's own staleness, the one that destroys data, is invisible.
 
 Each is designed in `ROADMAP.md` §10; this is the index.
 
-- The browser runs the screen-time engine but its page draws none of it (no
-  banner, no pause on a refusal, no warning before a stop), and no control
-  declares which faces honour it. → §10.2
+- `honouredBy` is opt-in, so no screen-time or blocked-time control says which
+  faces obey it and guard 69 never looks at them. → §10.4
 - Credentials have a minting half and no unmaking half; revoked reads as
   asleep; three 32-hex identities typed as `String`. → §10.3
 - Three answers to a deleted kid and the fail-open one wins; one stamp for a
