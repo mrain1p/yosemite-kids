@@ -3546,6 +3546,79 @@ if ($consoleRule.Count -gt 0) {
 if (-not (Get-Content "hub/src/main/resources/web/index.html" -Raw).Contains('api("/api/rule", body)')) {
     Fail-Guard "the console no longer rules through /api/rule."
 }
+# 88. Three identities are three types, and every seam where two of them meet keeps them apart.
+#     A device's pairing token, a hub enrolment token and the hub's self token
+#     are all 32 characters, and for a season the hub filed assignments under
+#     the enrolment token it had minted - a key no device reads - with nothing
+#     failing. Since ROADMAP 10.3 they are three value classes in :core
+#     (Identities.kt) and the seams take them by type. A compile error lasts
+#     only while the types do, so this holds: (a) the three value classes;
+#     (b) the seam declarations; (c) the hub reads X-Token and X-Device-Id
+#     once each, through the parser; (d) no main source wraps one identity in
+#     another to quiet the compiler. noteSeen's seam is a prefix with no
+#     closing paren, so a later parameter may be appended to that line.
+# -cmatch, not -match: PowerShell matches case-insensitively by default and
+# grep does not, and the two halves must find the same lines. .Contains is a
+# literal like grep -F; never -SimpleMatch with an escape in it (guard 80's
+# PowerShell half was blind for exactly that).
+$idsMiss = @()
+$idsCmt = '^\s*(//|\*|/\*)'
+$idsFile = "core/src/main/kotlin/io/yosemitekids/app/data/Identities.kt"
+if (Test-Path $idsFile) {
+    $idsSrc = @(Get-Content $idsFile)
+    foreach ($t in @("PairingToken", "EnrolmentToken", "HubSelfToken")) {
+        if (@($idsSrc | Where-Object { $_ -cmatch "^value class $t\(val value: String\)" }).Count -eq 0) {
+            $idsMiss += "${idsFile}: no 'value class $t(val value: String)'"
+        }
+    }
+    if (@($idsSrc | Where-Object { $_ -cmatch '^@JvmInline' }).Count -lt 3) {
+        $idsMiss += "${idsFile}: each identity must be @JvmInline"
+    }
+} else {
+    $idsMiss += "$idsFile is gone"
+}
+$idsSeams = @(
+    @("core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt", "val deviceProfiles: Map<PairingToken, String>"),
+    @("core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt", "val devicePaused: Map<PairingToken, Long>"),
+    @("core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt", "fun limitsFor(profileId: String?, deviceId: PairingToken?"),
+    @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "val token: EnrolmentToken,"),
+    @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "val deviceId: PairingToken? = null,"),
+    @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long"),
+    @("app/src/main/java/io/yosemitekids/app/data/Pairing.kt", "fun deviceToken(): PairingToken")
+)
+foreach ($s in $idsSeams) {
+    $hit = @(Get-Content $s[0] -ErrorAction SilentlyContinue | Where-Object { $_ -cnotmatch $idsCmt -and $_.Contains($s[1]) })
+    if ($hit.Count -eq 0) { $idsMiss += "$($s[0]): no '$($s[1])' - a seam between two identities is a String again" }
+}
+$idsRoot = (Get-Location).Path + [System.IO.Path]::DirectorySeparatorChar
+$idsHub = @(Get-ChildItem -Recurse -File -Include *.kt -Path hub/src/main/kotlin)
+foreach ($h in @(@("X-Token", "EnrolmentToken.parse("), @("X-Device-Id", "PairingToken.parse("))) {
+    $needle = 'getFirst("' + $h[0] + '")'
+    $reads = @($idsHub | ForEach-Object {
+        $rel = $_.FullName.Replace($idsRoot, "").Replace("\", "/")
+        $n = 0
+        foreach ($line in (Get-Content $_.FullName)) {
+            $n++
+            if ($line -cnotmatch $idsCmt -and $line.Contains($needle)) { "${rel}:${n}: $($line.Trim())" }
+        }
+    })
+    if ($reads.Count -ne 1 -or -not $reads[0].Contains($h[1])) {
+        $idsMiss += "$($h[0]) must be read once, through $($h[1]) - found $($reads.Count) read(s): $($reads -join '; ')"
+    }
+}
+$idsWrapRe = '(PairingToken|HubSelfToken)(\.parse)?\([^()]*\.token(\.value)?\)|EnrolmentToken(\.parse)?\([^()]*(deviceId|deviceToken|selfToken)'
+$idsWrapped = @(Get-ChildItem -Recurse -File -Include *.kt -Path app/src/main, core/src/main, hub/src/main/kotlin | ForEach-Object {
+    $rel = $_.FullName.Replace($idsRoot, "").Replace("\", "/")
+    $n = 0
+    foreach ($line in (Get-Content $_.FullName)) {
+        $n++
+        if ($line -cnotmatch $idsCmt -and $line -cmatch $idsWrapRe) { "${rel}:${n}: $($line.Trim())" }
+    }
+})
+if ($idsWrapped.Count -gt 0) { $idsMiss += "one identity is wrapped in another: $($idsWrapped -join '; ')" }
+if ($idsMiss.Count -gt 0) {
+    Fail-Guard "identities are mixed at a seam: $($idsMiss -join ' | '). A pairing token names a screen (deviceProfiles, devicePaused, X-Device-Id); an enrolment token is a hub credential (X-Token at the hub); the self token names the hub in masterDeviceToken. Keep the seam typed: when the compiler refuses, the code is about to file something under a key nothing reads."
+}
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 

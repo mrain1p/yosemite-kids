@@ -275,6 +275,7 @@ WATCHMETER=hub/src/main/kotlin/io/yosemitekids/hub/HubWatchMeter.kt
 MAINACT=app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt
 RAILS=app/src/main/java/io/yosemitekids/app/ui/PlaylistShelves.kt
 HUBCRAWL=hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt
+HUBTOKENS=hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt
 # Built from parts so the doc-path guard in check.sh does not look for a plan
 # file that exists only for the length of one canary run.
 HTTP=crawl/src/main/kotlin/io/yosemitekids/app/data/Http.kt
@@ -737,6 +738,27 @@ canary 87 "$CONSOLE" \
   "the console reading a ruling map and deciding for itself" \
   "deciding a ruling" \
   'sed -i "s/  function review() { return state[.]review || null; }/  function review() { var held = cfg().blockedFor; return state.review || null; }/" "$CONSOLE"'
+
+# Identities at a seam: the device row's own identity typed as a String
+# again, the refactor that would let an enrolment token back into its place.
+canary 88 "$HUBTOKENS" \
+  "the device row's own identity goes back to being a String" \
+  "a seam between two identities is a String again" \
+  'sed -i "s/val deviceId: PairingToken? = null,/val deviceId: String? = null,/" "$HUBTOKENS"'
+
+# The way round the type: wrapping the enrolment token as a pairing token to
+# make the assignment compile, which is the season-long bug spelled typed.
+canary 88 "$HUBWEB" \
+  "the assignment wraps the enrolment token to make it compile" \
+  "one identity is wrapped in another" \
+  'sed -i "s/val id = device.deviceId ?: return Assigned.NEVER_CALLED/val id = PairingToken(device.token.value)/" "$HUBWEB"'
+
+# The hub taking X-Device-Id off the wire without the parser, so a malformed
+# id could take the first-writer slot an assignment is filed under.
+canary 88 "$HUBSRV" \
+  "the hub takes X-Device-Id without the parser" \
+  "X-Device-Id must be read once" \
+  'sed -i "s/PairingToken.parse(ex.requestHeaders/PairingToken(ex.requestHeaders/" "$HUBSRV"'
 
 echo
 if [ "$failed" -gt 0 ]; then

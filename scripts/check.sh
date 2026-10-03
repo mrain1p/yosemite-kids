@@ -3182,6 +3182,74 @@ console_rule=$(grep -nE 'allowedFor|blockedFor' hub/src/main/resources/web/index
 $console_rule"
 grep -qF 'api("/api/rule", body)' hub/src/main/resources/web/index.html ||
   guard_fail "the console no longer rules through /api/rule."
+# 88. Three identities are three types, and every seam where two of them meet keeps them apart.
+#     A device's pairing token, a hub enrolment token and the hub's self token
+#     are all 32 characters. For a season the hub filed "this device is for
+#     Emma" under the enrolment token it had minted - a key no device reads -
+#     and nothing failed: a map lookup that misses looks exactly like a device
+#     nobody assigned. Since ROADMAP 10.3 they are PairingToken, EnrolmentToken
+#     and HubSelfToken (:core Identities.kt) and the seams take them by type,
+#     so that mix-up is a compile error. A compile error lasts only while the
+#     types do, so this holds: (a) the three value classes; (b) the seam
+#     declarations - Whitelist's two device maps and limitsFor, HubTokens'
+#     device row and noteSeen, PairingStore.deviceToken; (c) the hub reads
+#     X-Token and X-Device-Id once each, through the parser; (d) no main source
+#     wraps one identity in another to quiet the compiler. The bytes on the
+#     wire are IdentityWireTest's job, not this guard's.
+#     noteSeen's seam is a prefix with no closing paren on purpose: a later
+#     parameter may be appended to that line and the seam is still typed.
+# Here-strings, never printf | grep -q: under pipefail an early-exiting grep
+# kills the writer and reads as a miss.
+ids_file=core/src/main/kotlin/io/yosemitekids/app/data/Identities.kt
+ids_miss=""
+if [ -f "$ids_file" ]; then
+  for t in PairingToken EnrolmentToken HubSelfToken; do
+    grep -qE "^value class $t\(val value: String\)" "$ids_file" ||
+      ids_miss="$ids_miss
+  $ids_file: no 'value class $t(val value: String)'"
+  done
+  [ "$(grep -c '^@JvmInline' "$ids_file" || true)" -ge 3 ] ||
+    ids_miss="$ids_miss
+  $ids_file: each identity must be @JvmInline"
+else
+  ids_miss="$ids_miss
+  $ids_file is gone"
+fi
+while IFS='|' read -r f decl; do
+  [ -n "$f" ] || continue
+  code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$f" 2>/dev/null || true)
+  grep -qF "$decl" <<<"$code" ||
+    ids_miss="$ids_miss
+  $f: no '$decl' - a seam between two identities is a String again"
+done <<'SEAMS'
+core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt|val deviceProfiles: Map<PairingToken, String>
+core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt|val devicePaused: Map<PairingToken, Long>
+core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt|fun limitsFor(profileId: String?, deviceId: PairingToken?
+hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|val token: EnrolmentToken,
+hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|val deviceId: PairingToken? = null,
+hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long
+app/src/main/java/io/yosemitekids/app/data/Pairing.kt|fun deviceToken(): PairingToken
+SEAMS
+for hdr in "X-Token|EnrolmentToken.parse(" "X-Device-Id|PairingToken.parse("; do
+  h=${hdr%%|*}; via=${hdr#*|}
+  reads=$(grep -rnF --include=*.kt "getFirst(\"$h\")" hub/src/main/kotlin | grep -vE '^[^:]*:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+  n=$(grep -c . <<<"$reads" || true)
+  if [ "$n" -ne 1 ] || ! grep -qF "$via" <<<"$reads"; then
+    ids_miss="$ids_miss
+  $h must be read once, through $via - found $n read(s):
+$reads"
+  fi
+done
+wrapped=$(grep -rnE --include=*.kt '(PairingToken|HubSelfToken)(\.parse)?\([^()]*\.token(\.value)?\)|EnrolmentToken(\.parse)?\([^()]*(deviceId|deviceToken|selfToken)' app/src/main core/src/main hub/src/main/kotlin | grep -vE '^[^:]*:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+[ -z "$wrapped" ] || ids_miss="$ids_miss
+  one identity is wrapped in another:
+$wrapped"
+[ -z "$ids_miss" ] ||
+  guard_fail "identities are mixed at a seam:$ids_miss
+A pairing token names a screen (deviceProfiles, devicePaused, X-Device-Id); an
+enrolment token is a hub credential (X-Token at the hub); the self token names
+the hub in masterDeviceToken. Keep the seam typed: when the compiler refuses,
+the code is about to file something under a key nothing reads."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
