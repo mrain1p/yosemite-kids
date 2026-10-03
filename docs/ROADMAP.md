@@ -1297,15 +1297,8 @@ signatures but no behaviour. Forward-only: an old build never sees `/leave`.
 
 ### 10.4 What one child sees has one owner
 
-**Why.** A deleted kid is resolved three ways and the fail-open one wins:
-`ConfigMerge.scrubReferences` writes `PROFILE_NONE` (hidden, test-pinned),
-`HubWeb.applyPatch` keeps the stale id (hidden by accident),
-`SettingsForm.toConfig` intersects to **empty — visible to everyone** 1.5 s
-after any later edit on an admin phone. `src|<id>` is one stamp for a
-channel's restriction *and* its multiplier, note, label and playlists, so two
-parents editing one channel lose one edit and it may be the restriction. Four
-of the five add paths (Suggested channels, Discover with AI, Import, the
-console textarea) never ask who a channel is for and land it on every kid —
+**Why.** Four of the five add paths (Suggested channels, Discover with AI,
+Import, the console textarea) never ask who a channel is for and land it on every kid —
 the bulk paths most. `HomeRows.withOrder` fails open on the phone (a
 `playlist:` row fetches from YouTube with no `visibleTo`) while the hub's
 fails closed. The first Settings open invents a kid named "Kid" and moves the
@@ -1350,15 +1343,47 @@ unlabelled "+"; the add sheet never mentions which child.
   channel's all-playlists page gets no parent (`openPlaylist` reads only
   `Screen.ChannelVideos`), so it drains at the default rate and Back goes
   home.
-- **One scrub.** `Whitelist.withoutKid(id)` in `:core` — the only place a
-  kid is removed from a document; `SettingsForm.toConfig`,
-  `HubWeb.applyPatch` and `ConfigMerge.scrubReferences` all call it;
-  `PROFILE_NONE` is the only representable orphan state. `SourceFilter.Nobody`
-  becomes a real, stable tab — "Reserved for a kid who is gone: pick who gets
-  these" — instead of a label that lives for a second and a half.
-- **One stamp per decision.** `src.kids|<id>` splits out of `src|<id>` (one
-  namespace, one `safeState` row, ABSENT), the way `kid.pin` was split from
-  `kid` for the same reason the stamper's own comment gives.
+- **Done: one scrub** (74215a3). A deleted kid was resolved three ways and
+  the fail-open one won: the merge wrote `PROFILE_NONE`, the console kept
+  the stale id, and the phone's autosave intersected the list to empty —
+  everyone — 1.5 s after any later edit. `KidRefs` in `:core` is the one
+  rule (a list that loses its last kid becomes the sentinel, never
+  everyone), and its two callers are `ConfigStamp.stamped`, through
+  `Whitelist.withKidRefsTo`, on every write on every face, and
+  `ConfigMerge.scrubReferences` after every merge (`DeletedKidTest`, guard
+  85). The phone's Reserved tab is stable and offered only while it holds
+  something; a one-kid family gets chips for a reserved channel; the chips
+  count only kids who exist; the console marks reserved rows from
+  `/api/state`; both removal confirmations say what happens to the
+  channels, in `SettingsSurface`'s words. Left on purpose: no
+  `Whitelist.withoutKid(id)`, because neither face removes a kid by id (both
+  replace the kid list), so the owner is the stamper every write already
+  passes through. An admin phone older than this build still widens a
+  reserved channel on its next save, and nothing newer can tell that from a
+  deliberate "everyone": the fix holds once every admin phone has updated,
+  which the release notes owe the family. The console still lets a parent
+  untick the last kid (everyone) where the phone refuses.
+- **Done, in part: one stamp per decision** (647ebe5). `src|<id>` is one
+  stamp for a channel's restriction *and* its multiplier, note, label and
+  playlists. The stamper now keeps the disk's copy of a channel the editor
+  left alone, and the disk's kid list when the editor changed only the rest
+  (`section3`'s rule one level down), so a co-parent's restriction that
+  lands under an open form survives an unrelated tap instead of being
+  written back over under their own stamp and settled by string order
+  (`ConfigStampTest`, `SettingsFormSaveTest`). Left on purpose: the
+  `src.kids|<id>` split. Two devices that edit one channel before they sync
+  still resolve the whole channel by its stamp, so one edit loses. The split
+  is not one more namespace an older peer carries — an older merge drops
+  every `at` stamp in a namespace it has no loop for — and an older peer
+  that adopts or restores a newer document carries a stale `src.kids` stamp
+  that would let a newer, earlier restriction revert its later one (fail
+  open). Closing that needs a second witness namespace and the first
+  `syncHash` exception: too much risk in the merge for a rare two-device
+  race this change already narrows. A family report of a lost restriction
+  would justify revisiting it with the witness design. Kids, pinned cards
+  and home rows keep the stale-copy shape this fixed for channels: a
+  co-parent's bedtime change can be written back over by an unrelated edit
+  on another phone whose form held the kid.
 - **Rows fail closed everywhere.** `HomeRows.withOrder(…, sources)` filters
   `channel:`/`playlist:` refs by `visibleTo`; the stamper tombstones a row
   whose source died, as it already does for a pinned card.
@@ -1395,12 +1420,13 @@ unlabelled "+"; the add sheet never mentions which child.
   continue through a channel as its televisions do - the release notes owe
   them that sentence.
 
-**Proof.** `ConfigMergeTest` and `MergeConvergenceTest` gain the `src.kids`
-namespace; `WithoutKidTest` drives the three former writers through one
-function and asserts the sentinel.
+**Proof.** The done halves name theirs. What remains — rows that fail
+closed, one door, a first run — is proved where each lands, on both faces.
 
-**Cost.** ~450 lines for what remains. Forward-only: a
-legacy peer carries one more unit namespace it does not read.
+**Cost.** What remains is UI and stamper work with no format change. A
+`src.kids` split, if a report ever asks for it, costs a witness namespace,
+a `syncHash` exception and a mixed-fleet convergence suite, not one line in
+`safeState`.
 
 ### 10.5 Every face stays fresh, and the app gets quieter at YouTube
 
@@ -1754,6 +1780,5 @@ fires: confirm the work is done, then delete the item and its row.
 | §9A extractor canary reaches the owner | `.github/workflows/extractor-smoke.yml` | path |
 | §9F TV service on a real TV | `class LanService` | code |
 | §10.3 the unmaking half | `suspend fun clearHub(` | code |
-| §10.4 one owner for a deleted kid | `const val PROFILE_NONE` | code |
 | §10.5 the hub keeps its index fresh | `suspend fun harvestPage1(` | code |
 | §10.6 one clock vocabulary | `fun remainingShort(` | code |
