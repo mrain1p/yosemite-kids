@@ -9,6 +9,7 @@ import io.yosemitekids.app.data.LanClient
 import io.yosemitekids.app.data.ChannelIndex
 
 import io.yosemitekids.app.data.ConfigJson
+import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.HubEnrolment
 import io.yosemitekids.app.data.PairedDevice
 import io.yosemitekids.app.data.SourceKind
@@ -217,8 +218,8 @@ class HubIntegrationTest {
         assertEquals("127.0.0.1", device.host)
         assertEquals(port, device.port)
         assertTrue(device.token.isNotBlank())
-        assertTrue("the hub must now know this device", tokens.isEnrolled(device.token))
-        assertEquals("Dad's phone", tokens.nameOf(device.token))
+        assertTrue("the hub must now know this device", tokens.isEnrolled(EnrolmentToken(device.token)))
+        assertEquals("Dad's phone", tokens.nameOf(EnrolmentToken(device.token)))
     }
 
     @Test
@@ -328,8 +329,8 @@ class HubIntegrationTest {
             HubEnrolment.tokenFor("127.0.0.1:$port", 8765, admin, "Living Room")
         }.getOrThrow()
 
-        assertTrue("the hub must accept the minted token", tokens.isEnrolled(token))
-        assertEquals("Living Room", tokens.nameOf(token))
+        assertTrue("the hub must accept the minted token", tokens.isEnrolled(EnrolmentToken(token)))
+        assertEquals("Living Room", tokens.nameOf(EnrolmentToken(token)))
     }
 
     @Test
@@ -381,7 +382,7 @@ class HubIntegrationTest {
         val token = runBlocking {
             HubEnrolment.tokenFor("127.0.0.1:$port", 8765, admin, "Living Room")
         }.getOrThrow()
-        assertEquals("Living Room", tokens.nameOf(token))
+        assertEquals("Living Room", tokens.nameOf(EnrolmentToken(token)))
     }
 
     /** A config as bytes with explicit bookkeeping, so tombstones are exact. */
@@ -483,7 +484,7 @@ class HubIntegrationTest {
     @Test
     fun theAppLearnsTheHubsIdentityFromStatus() {
         val status = runBlocking { LanClient.fullStatus(joined("Dad's phone")) }!!
-        assertEquals(tokens.selfToken(), status.deviceToken)
+        assertEquals(tokens.selfToken().value, status.deviceToken)
         assertEquals("hub", status.kind)
     }
 

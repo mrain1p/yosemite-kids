@@ -15,7 +15,8 @@ import io.yosemitekids.app.ui.KidWords
  *
  * The identity is [PairingStore.deviceToken] — the key `deviceProfiles` is
  * already keyed by and the one `X-Device-Id` carries, so there is no second
- * notion anywhere of who this device is.
+ * notion anywhere of who this device is. It is a [PairingToken], so a kid id
+ * in its place does not compile.
  */
 internal fun Whitelist.limitsHere(context: Context, profileId: String?): Limits =
     limitsFor(profileId, PairingStore(context).deviceToken())

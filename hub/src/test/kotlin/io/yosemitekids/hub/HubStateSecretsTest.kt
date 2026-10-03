@@ -2,6 +2,8 @@ package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.ConfigJson
+import io.yosemitekids.app.data.EnrolmentToken
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Pbkdf2
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.Whitelist
@@ -48,7 +50,10 @@ class HubStateSecretsTest {
 
     private val pin = "UDLR"
     private val masterToken = "master-token-0123456789abcdef"
-    private val deviceToken = "device-token-fedcba9876543210"
+    private val deviceToken = PairingToken("device-token-fedcba9876543210")
+    // A different screen from the assigned one, so the sweep cannot pass on
+    // the strength of the deviceProfiles redaction alone.
+    private val pausedTv = PairingToken("paused-tv-0123456789abcdef0123")
     private val now = 1_780_000_000_000L
 
     /**
@@ -70,7 +75,7 @@ class HubStateSecretsTest {
         val tokens: HubTokens,
         val index: ChannelIndex,
         val browsers: HubBrowsers,
-        val deviceSecret: String,
+        val deviceSecret: EnrolmentToken,
         val cookie: String,
         val pendingCode: String
     )
@@ -85,6 +90,7 @@ class HubStateSecretsTest {
                 Profile(id = "ada", name = "Ada", pin = pin, webPassword = record)
             ),
             deviceProfiles = mapOf(deviceToken to "ada"),
+            devicePaused = mapOf(pausedTv to now + 3_600_000),
             masterDeviceToken = masterToken
         )
         store.edit("test", now) { config }
@@ -135,8 +141,9 @@ class HubStateSecretsTest {
             record.key to "the hash behind a kid's browser password",
             record.salt to "the salt behind a kid's browser password",
             masterToken to "the pairing token of the phone that builds the index",
-            deviceToken to "a device's pairing token, as a deviceProfiles key",
-            w.deviceSecret to "an enrolled device's own pairing token",
+            deviceToken.value to "a device's pairing token, as a deviceProfiles key",
+            pausedTv.value to "a frozen screen's pairing token, as a devicePaused key",
+            w.deviceSecret.value to "an enrolled device's enrolment token, its credential at this hub",
             w.cookie to "the cookie a child's browser watches with"
         ).forEach { (secret, what) ->
             assertFalse(
@@ -192,6 +199,10 @@ class HubStateSecretsTest {
         assertNotNull("nor the browser password", after.webPassword)
         assertEquals(masterToken, store.load().masterDeviceToken)
         assertEquals(mapOf(deviceToken to "ada"), store.load().deviceProfiles)
+        assertEquals(
+            "nor a frozen screen the page was never shown",
+            mapOf(pausedTv to now + 3_600_000), store.load().devicePaused
+        )
     }
 
     @Test

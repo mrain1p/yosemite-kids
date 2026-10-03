@@ -38,6 +38,24 @@ object MasterElection {
     }
 
     /**
+     * A phone's question, asked with its own [PairingToken]. See the full form
+     * below for [holderSeen]; a phone is never armed or unarmed.
+     */
+    fun decide(config: Whitelist, me: PairingToken, now: Long, holderSeen: Boolean = false): Decision =
+        decide(config, me.value, isHub = false, now = now, armed = true, holderSeen = holderSeen)
+
+    /**
+     * The hub's question, asked with its [HubSelfToken]. See the full form
+     * below for [armed]. Two typed doors rather than one `me: String,
+     * isHub: Boolean`, so the token and the kind can no longer disagree.
+     */
+    fun decide(config: Whitelist, me: HubSelfToken, now: Long, armed: Boolean): Decision =
+        decide(config, me.value, isHub = true, now = now, armed = armed, holderSeen = false)
+
+    /**
+     * Internal: the faces call the typed forms above, and this module's tests
+     * call this one to say exactly what they mean.
+     *
      * @param me this peer's token: a device token, or the hub's self token.
      * @param isHub whether [me] is a hub. Passed rather than derived from
      *   the prefix so a test can say what it means.
@@ -53,7 +71,7 @@ object MasterElection {
      *   claimed, reclaim (it is armed), and be fought over every quarter
      *   hour for as long as the clock stayed wrong.
      */
-    fun decide(
+    internal fun decide(
         config: Whitelist,
         me: String,
         isHub: Boolean,

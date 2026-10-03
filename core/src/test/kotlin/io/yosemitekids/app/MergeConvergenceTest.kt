@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigMerge
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Pin
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
@@ -48,7 +49,7 @@ class MergeConvergenceTest {
 
     /** A config as bytes, with an explicit sync blob so stamps are exact. */
     /** One device, by its own pairing token. */
-    private val DEVICE = "aa11bb22cc33dd44ee55ff6600112233"
+    private val DEVICE = PairingToken("aa11bb22cc33dd44ee55ff6600112233")
 
     private fun doc(
         sources: List<WhitelistEntry> = emptyList(),
@@ -60,7 +61,7 @@ class MergeConvergenceTest {
         autoplay: Boolean = true,
         master: String? = null,
         pins: List<Pin> = emptyList(),
-        devicePaused: Map<String, Long> = emptyMap(),
+        devicePaused: Map<PairingToken, Long> = emptyMap(),
         at: Map<String, Long> = emptyMap(),
         gone: Map<String, Long> = emptyMap()
     ): String = pinUpdatedAt(
@@ -190,19 +191,19 @@ class MergeConvergenceTest {
             "one phone freezing a screen and the other resuming it",
             doc(
                 devicePaused = mapOf(DEVICE to T + 3_600_000),
-                at = mapOf(ConfigStamp.devPause(DEVICE) to T)
+                at = mapOf(ConfigStamp.devPause(DEVICE.value) to T)
             ),
-            doc(gone = mapOf(ConfigStamp.devPause(DEVICE) to T + 1))
+            doc(gone = mapOf(ConfigStamp.devPause(DEVICE.value) to T + 1))
         ),
         Triple(
             "two freezes on the same screen that disagree about when it comes back",
             doc(
                 devicePaused = mapOf(DEVICE to T + 3_600_000),
-                at = mapOf(ConfigStamp.devPause(DEVICE) to T)
+                at = mapOf(ConfigStamp.devPause(DEVICE.value) to T)
             ),
             doc(
                 devicePaused = mapOf(DEVICE to Long.MAX_VALUE),
-                at = mapOf(ConfigStamp.devPause(DEVICE) to T)
+                at = mapOf(ConfigStamp.devPause(DEVICE.value) to T)
             )
         ),
         // The plain daily cap, which is the rules scalar a parent is most

@@ -30,6 +30,7 @@ object ConfigStamp {
     fun kidBrk(id: String) = "kid.brk|$id"
     fun blk(id: String) = "blk|$id"
     fun allow(id: String) = "allow|$id"
+    /** A merge-unit name; ConfigMerge builds the same from raw JSON keys, so it takes the plain token. */
     fun dev(token: String) = "dev|$token"
 
     /**
@@ -459,7 +460,7 @@ object ConfigStamp {
         }
         val deviceProfiles = mapUnit(
             previous.deviceProfiles, base.deviceProfiles, edited.deviceProfiles,
-            ::dev, at, gone, mint
+            { dev(it.value) }, at, gone, mint
         )
         // Through mapUnit like the assignment above, so a resume writes a
         // TOMBSTONE rather than just dropping the entry: without one, a
@@ -468,7 +469,7 @@ object ConfigStamp {
         // again, every quarter of an hour, forever.
         val devicePaused = mapUnit(
             previous.devicePaused, base.devicePaused, edited.devicePaused,
-            ::devPause, at, gone, mint
+            { devPause(it.value) }, at, gone, mint
         )
         // Its own change line, and deliberately NOT the settings one that
         // carries the device assignment a few lines up. An assignment is a setup
@@ -685,15 +686,15 @@ object ConfigStamp {
      * that drifts: the carry pass is the half a reader forgets, and forgetting
      * it drops a co-parent's edit that this save never had in hand.
      */
-    private fun <V> mapUnit(
-        previous: Map<String, V>,
-        base: Map<String, V>,
-        next: Map<String, V>,
-        key: (String) -> String,
+    private fun <K, V> mapUnit(
+        previous: Map<K, V>,
+        base: Map<K, V>,
+        next: Map<K, V>,
+        key: (K) -> String,
         at: MutableMap<String, Long>,
         gone: MutableMap<String, Long>,
         mint: Long
-    ): Map<String, V> {
+    ): Map<K, V> {
         val out = LinkedHashMap(next)
         next.forEach { (token, value) -> if (base[token] != value) at[key(token)] = mint }
         (base.keys - next.keys).forEach { at.remove(key(it)); gone[key(it)] = mint }

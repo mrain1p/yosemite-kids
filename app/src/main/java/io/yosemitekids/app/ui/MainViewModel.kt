@@ -364,7 +364,7 @@ class MainViewModel(
                 val isParent = pairingStore?.role() != io.yosemitekids.app.data.PairingStore.Role.KID
                 val relayForHub = master != null &&
                     io.yosemitekids.app.data.MasterToken.isHub(master) && isParent
-                if (master != me && !relayForHub) return@launch
+                if (master != me.value && !relayForHub) return@launch
                 devices.filterNot { it.isHub }.forEach { device ->
                     if (relayForHub) {
                         val v = LanClient.fullStatus(device)?.versionCode ?: return@forEach

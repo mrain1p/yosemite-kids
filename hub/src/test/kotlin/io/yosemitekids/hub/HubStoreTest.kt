@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStamp
+import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
@@ -391,7 +392,7 @@ class HubStoreTest {
         val legacy = enrol("An older phone", HubTokens.Kind.PARENT)
         stripKindFromDevicesFile()
 
-        assertEquals(HubTokens.Kind.DEVICE, tokens.kindOf(legacy))
+        assertEquals(HubTokens.Kind.DEVICE, tokens.kindOf(EnrolmentToken(legacy)))
         assertFalse(getAs("/config", legacy).second.contains(oldKey))
     }
 
@@ -438,7 +439,7 @@ class HubStoreTest {
     /** An enrolled token of a given kind, the way the approver records it. */
     private fun enrol(name: String, kind: HubTokens.Kind): String {
         val code = tokens.startEnrolment(name, clock)!!
-        return tokens.approve(code, clock, kind).getOrThrow()
+        return tokens.approve(code, clock, kind).getOrThrow().value
     }
 
     /** Every enrolment as an older build wrote it: no `kind` at all. */

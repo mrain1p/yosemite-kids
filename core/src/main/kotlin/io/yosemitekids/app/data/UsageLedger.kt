@@ -30,8 +30,10 @@ import org.json.JSONObject
  *
  * - `kidId` — the 8-hex profile id, or [NO_KID] for a family with no profiles.
  * - `<yyyy-MM-dd>` — the writer's own [FamilyDay], never a peer's.
- * - `deviceId` — the writer's own pairing token, the same identity
- *   `Whitelist.deviceProfiles` is keyed by. Not a hub-issued enrolment token.
+ * - `deviceId` — the writer's own pairing token ([PairingToken.value]), the
+ *   same identity `Whitelist.deviceProfiles` is keyed by. Not a hub-issued
+ *   enrolment token. The ledger stays String-keyed because the hub writes
+ *   browser cells under `web:` ids beside it.
  * - `m` — whole **counted** minutes (post-multiplier, the unit
  *   `dailyWatchedMs` is in), rounded down, so the ledger is never ahead of
  *   what the kid actually spent.

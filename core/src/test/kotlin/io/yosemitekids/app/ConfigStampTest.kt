@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.FamilyDay
 import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.SyncMeta
@@ -41,7 +42,7 @@ class ConfigStampTest {
     )
 
     /** A device's own pairing token — 32 hex, the shape PairingStore mints. */
-    private val DEV = "aa11bb22cc33dd44ee55ff6600112233"
+    private val DEV = PairingToken("aa11bb22cc33dd44ee55ff6600112233")
 
     private fun config(
         sources: List<WhitelistEntry> = emptyList(),
@@ -50,8 +51,8 @@ class ConfigStampTest {
         limits: Limits = Limits(),
         sync: SyncMeta = SyncMeta.EMPTY,
         autoplay: Boolean = true,
-        deviceProfiles: Map<String, String> = emptyMap(),
-        devicePaused: Map<String, Long> = emptyMap()
+        deviceProfiles: Map<PairingToken, String> = emptyMap(),
+        devicePaused: Map<PairingToken, Long> = emptyMap()
     ) = Whitelist(
         sources = sources,
         blockedVideoIds = blocked,
@@ -221,7 +222,7 @@ class ConfigStampTest {
         val base = config(deviceProfiles = mapOf(DEV to "k1"), profiles = listOf(Profile(id = "k1", name = "Leo")))
         val frozen = base.copy(devicePaused = mapOf(DEV to T0 + 3_600_000))
         assertEquals(
-            setOf(ConfigStamp.devPause(DEV)),
+            setOf(ConfigStamp.devPause(DEV.value)),
             stamp(base, base, frozen).config.sync.at.keys
         )
     }
@@ -234,16 +235,16 @@ class ConfigStampTest {
         // resumed state, so absence needs the evidence.
         val frozen = config(devicePaused = mapOf(DEV to T0 + 3_600_000))
         val stamped = stamp(frozen, config(), frozen).config
-        assertTrue(stamped.sync.at.containsKey(ConfigStamp.devPause(DEV)))
+        assertTrue(stamped.sync.at.containsKey(ConfigStamp.devPause(DEV.value)))
 
         val resumed = stamp(
             stamped, stamped, stamped.copy(devicePaused = emptyMap()), now = T0 + 1000
         ).config.sync
         assertNull(
             "keeping both would let the freeze satisfy its own causality check",
-            resumed.at[ConfigStamp.devPause(DEV)]
+            resumed.at[ConfigStamp.devPause(DEV.value)]
         )
-        assertEquals(T0 + 1000, resumed.gone.getValue(ConfigStamp.devPause(DEV)))
+        assertEquals(T0 + 1000, resumed.gone.getValue(ConfigStamp.devPause(DEV.value)))
     }
 
     @Test

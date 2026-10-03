@@ -2,8 +2,10 @@ package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.Http
+import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.IndexCrawlRun
 import io.yosemitekids.app.data.IndexCrawler
+import io.yosemitekids.app.data.MasterToken
 import io.yosemitekids.app.data.Source
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.YouTubeRepository
@@ -28,7 +30,7 @@ class HubCrawl(
     private val store: HubStore,
     private val index: ChannelIndex,
     /** This hub's self token, the value the master slot holds when it is ours. */
-    private val me: String,
+    private val me: HubSelfToken,
     /** One page of one source, true when there is more. The real one is IndexCrawler; tests swap it. */
     private val crawlOnce: suspend (Source) -> Boolean,
     private val dropSource: (String) -> Unit,
@@ -59,7 +61,7 @@ class HubCrawl(
         }.getOrDefault(false)
 
         /** The real thing: IndexCrawler over the shared repository. */
-        fun real(store: HubStore, index: ChannelIndex, me: String, watching: () -> Boolean = { false }): HubCrawl {
+        fun real(store: HubStore, index: ChannelIndex, me: HubSelfToken, watching: () -> Boolean = { false }): HubCrawl {
             val yt = YouTubeRepository()
             val crawler = IndexCrawler(yt, index)
             return HubCrawl(
@@ -124,7 +126,7 @@ class HubCrawl(
         val wanted = sources.map { it.id }.toSet()
         index.allStates().keys.filter { it !in wanted }.forEach { runCatching { dropSource(it) } }
 
-        if (config.masterDeviceToken != me) {
+        if (!MasterToken.heldBy(config, me)) {
             last = "idle: not building the index (another peer holds it, or nobody does)"
             return null
         }

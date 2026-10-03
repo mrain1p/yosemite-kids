@@ -1,8 +1,10 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ConfigStamp
+import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.MasterElection
 import io.yosemitekids.app.data.MasterElection.Decision
+import io.yosemitekids.app.data.MasterToken
 import io.yosemitekids.app.data.Whitelist
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -32,12 +34,12 @@ class HubMaster(
         const val TICK_MS = 15 * 60 * 1000L
     }
 
-    val me: String get() = tokens.selfToken()
+    val me: HubSelfToken get() = tokens.selfToken()
 
     private fun config(): Whitelist =
         runCatching { store.load() }.getOrElse { Whitelist(emptyList(), emptySet()) }
 
-    fun isMaster(): Boolean = config().masterDeviceToken == me
+    fun isMaster(): Boolean = MasterToken.heldBy(config(), me)
 
     /** What the last tick concluded, in words, for the GUI's Devices page. */
     @Volatile
@@ -49,7 +51,7 @@ class HubMaster(
         val t = now()
         val config = config()
         val armed = tokens.armed(t)
-        val decision = MasterElection.decide(config, me, isHub = true, now = t, armed = armed)
+        val decision = MasterElection.decide(config, me, now = t, armed = armed)
         when (decision) {
             Decision.CLAIM -> {
                 if (!probe()) {
@@ -59,7 +61,7 @@ class HubMaster(
                 }
                 // The refresh is redundant with the token change but harmless,
                 // and it makes the claim and the heartbeat the same write.
-                store.edit("hub", t, refresh = setOf(ConfigStamp.MASTER)) { it.copy(masterDeviceToken = me) }
+                store.edit("hub", t, refresh = setOf(ConfigStamp.MASTER)) { it.copy(masterDeviceToken = me.value) }
                 last = "this hub builds the search index"
                 println("claimed the search index: a device pulled from this hub within the last day")
             }
@@ -71,9 +73,9 @@ class HubMaster(
                 last = "this hub builds the search index"
             }
             Decision.NOTHING -> last = when {
-                config.masterDeviceToken == me && !armed ->
+                MasterToken.heldBy(config, me) && !armed ->
                     "this hub built the index, but no device has pulled it for a day; letting a phone take over"
-                config.masterDeviceToken == me -> "this hub builds the search index"
+                MasterToken.heldBy(config, me) -> "this hub builds the search index"
                 !armed -> "idle: no device has pulled the index from this hub in the last day"
                 else -> "idle: another peer builds the search index"
             }

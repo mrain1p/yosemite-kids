@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigMerge
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.KidRefs
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.SyncMeta
@@ -105,7 +106,7 @@ class DeletedKidTest {
             sources = listOf(entry("UCx", setOf("k1"))),
             blockedVideoIds = emptySet(),
             profiles = listOf(leo, mia),
-            deviceProfiles = mapOf("tv-token" to "k1")
+            deviceProfiles = mapOf(PairingToken("tv-token") to "k1")
         )
         val out = stamp(current, current, current.copy(profiles = listOf(mia)))
 
@@ -214,7 +215,7 @@ class DeletedKidTest {
             profiles = listOf(mia),
             blockedFor = mapOf("v1" to setOf("k1"), "v2" to setOf("k1", "k2")),
             allowedFor = mapOf("v3" to setOf("k1"), "v4" to setOf("k2")),
-            deviceProfiles = mapOf("t1" to "k1", "t2" to "k2")
+            deviceProfiles = mapOf(PairingToken("t1") to "k1", PairingToken("t2") to "k2")
         )
         val root = JSONObject(ConfigJson.toJson(w))
         ConfigMerge.scrubReferences(root)

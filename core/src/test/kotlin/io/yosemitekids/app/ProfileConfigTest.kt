@@ -3,6 +3,7 @@ package io.yosemitekids.app
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.TimeWindow
@@ -47,7 +48,7 @@ class ProfileConfigTest {
             profiles = listOf(dave, katy),
             blockedFor = mapOf("aaaaaaaaaaa" to setOf(dave.id)),
             allowedFor = mapOf("bbbbbbbbbbb" to setOf(katy.id)),
-            deviceProfiles = mapOf("0123456789abcdef0123456789abcdef" to dave.id)
+            deviceProfiles = mapOf(PairingToken("0123456789abcdef0123456789abcdef") to dave.id)
         )
         val parsed = ConfigJson.fromJson(ConfigJson.toJson(config))
 

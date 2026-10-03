@@ -388,8 +388,12 @@ data class Whitelist(
     /**
      * Device pairing-token → the kid that device is dedicated to. Devices not
      * listed are shared and show the who's-watching screen.
+     *
+     * Keyed by [PairingToken], the device's own identity; never an
+     * [EnrolmentToken] — a hub before 1.0.7 filed assignments under one and
+     * nothing read them.
      */
-    val deviceProfiles: Map<String, String> = emptyMap(),
+    val deviceProfiles: Map<PairingToken, String> = emptyMap(),
     /**
      * Watching is off on these devices until the instant named, keyed by the
      * device's own pairing token — the same key [deviceProfiles] uses, which is
@@ -415,12 +419,19 @@ data class Whitelist(
      * a tombstone on resume: two parents, one pausing the lounge TV and one
      * reassigning it to another kid, must not collide on one stamp — which is
      * exactly why `kid` and `kid.pause` are two units and not one.
+     *
+     * Keyed by [PairingToken] like [deviceProfiles], and never by an
+     * [EnrolmentToken], for the same reason.
      */
-    val devicePaused: Map<String, Long> = emptyMap(),
+    val devicePaused: Map<PairingToken, Long> = emptyMap(),
     /**
      * The one parent device that builds the search index (its YouTube crawl is
      * rate-limit-expensive — doing it once per family, not once per admin
      * phone). null = never chosen: the next admin phone to see that claims it.
+     *
+     * A [PairingToken] or a [HubSelfToken] as its string — the one field that
+     * holds either, so it stays a String; [MasterElection.decide] and
+     * [MasterToken.heldBy] are the typed ways in. Never an [EnrolmentToken].
      */
     val masterDeviceToken: String? = null,
     /**
@@ -566,8 +577,11 @@ data class Whitelist(
      * kid's own ("pause today" on their page) and the family-wide "pause
      * everyone". Whichever runs later wins — a per-kid Resume must not undo a
      * whole-family timeout, and vice versa.
+     *
+     * [deviceId] is a [PairingToken], so a kid id passed in its place - two
+     * adjacent nullable parameters - no longer compiles.
      */
-    fun limitsFor(profileId: String?, deviceId: String? = null): Limits {
+    fun limitsFor(profileId: String?, deviceId: PairingToken? = null): Limits {
         val base = profile(profileId)?.limits ?: limits
         // Three pauses can be in force at once and the LATEST wins, which is
         // the rule this function already applied to the first two: a parent who

@@ -133,8 +133,8 @@ object ConfigJson {
                 appendOverlay("AF", w.allowedFor)
                 if (w.deviceProfiles.isNotEmpty()) {
                     append(";DP:")
-                    w.deviceProfiles.entries.sortedBy { it.key }
-                        .forEach { (t, p) -> append("$t=$p;") }
+                    w.deviceProfiles.entries.sortedBy { it.key.value }
+                        .forEach { (t, p) -> append("${t.value}=$p;") }
                 }
                 // Same shape, and present only while a screen is actually
                 // frozen: a family that never uses it keeps the hash it had,
@@ -142,8 +142,8 @@ object ConfigJson {
                 // the freeze to the television it is meant to stop.
                 if (w.devicePaused.isNotEmpty()) {
                     append(";DQ:")
-                    w.devicePaused.entries.sortedBy { it.key }
-                        .forEach { (t, until) -> append("$t=$until;") }
+                    w.devicePaused.entries.sortedBy { it.key.value }
+                        .forEach { (t, until) -> append("${t.value}=$until;") }
                 }
                 // Append-only-when-set, same reasoning as pauses: the offline
                 // reconcile only re-pushes on a mismatch, so a master change
@@ -300,7 +300,14 @@ object ConfigJson {
             if (w.blockedFor.isNotEmpty()) root.put("blockedFor", overlayJson(w.blockedFor))
             if (w.allowedFor.isNotEmpty()) root.put("allowedFor", overlayJson(w.allowedFor))
             if (w.deviceProfiles.isNotEmpty()) {
-                root.put("deviceProfiles", JSONObject(w.deviceProfiles as Map<String, String>))
+                // Each key written as its plain token, in the map's own order as
+                // JSONObject(map) iterated it. Not that constructor any more: it
+                // stringifies keys with toString and took the map through an
+                // unchecked cast, so a retyped key compiled either way.
+                root.put(
+                    "deviceProfiles",
+                    JSONObject().also { o -> w.deviceProfiles.forEach { (token, kid) -> o.put(token.value, kid) } }
+                )
             }
             // Omitted while empty, so a household that never freezes a screen
             // keeps its bytes and its fingerprint across the build that added
@@ -310,8 +317,8 @@ object ConfigJson {
                 root.put(
                     "devicePaused",
                     JSONObject().also { o ->
-                        w.devicePaused.entries.sortedBy { it.key }
-                            .forEach { (token, until) -> o.put(token, until) }
+                        w.devicePaused.entries.sortedBy { it.key.value }
+                            .forEach { (token, until) -> o.put(token.value, until) }
                     }
                 )
             }
@@ -787,7 +794,7 @@ object ConfigJson {
                 }
             }
             val deviceProfiles = root.optJSONObject("deviceProfiles")?.let { o ->
-                o.keys().asSequence().associateWith { o.getString(it) }
+                o.keys().asSequence().associate { PairingToken(it) to o.getString(it) }
             } ?: emptyMap()
             // Carried exactly as written, lapsed entries included. `> 0` is a
             // validity test and NOT an expiry one: dropping a pause whose
@@ -798,7 +805,7 @@ object ConfigJson {
             // `now < until` - and the entry goes when a parent resumes.
             val devicePaused = root.optJSONObject("devicePaused")?.let { o ->
                 o.keys().asSequence()
-                    .mapNotNull { t -> o.optLong(t, 0L).takeIf { it > 0L }?.let { t to it } }
+                    .mapNotNull { t -> o.optLong(t, 0L).takeIf { it > 0L }?.let { PairingToken(t) to it } }
                     .toMap()
             } ?: emptyMap()
 

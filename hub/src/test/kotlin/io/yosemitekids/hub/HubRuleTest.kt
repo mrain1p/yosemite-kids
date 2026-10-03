@@ -132,7 +132,7 @@ class HubRuleTest {
         store.edit("test", clock) {
             it.copy(blockedVideoIds = setOf(v), allowedFor = mapOf(v to setOf("11111111")))
         }
-        val device = tokens.approve(tokens.startEnrolment("Mum's phone", clock)!!, clock, HubTokens.Kind.PARENT).getOrThrow()
+        val device = tokens.approve(tokens.startEnrolment("Mum's phone", clock)!!, clock, HubTokens.Kind.PARENT).getOrThrow().value
         post("/verdicts", verdictJson(v), null, device)
 
         val session = signIn()!!

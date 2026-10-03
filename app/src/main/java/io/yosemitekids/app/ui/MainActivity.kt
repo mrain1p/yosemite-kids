@@ -408,8 +408,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         }
                         var awaitingApproval by remember(flow) { mutableStateOf(false) }
                         LaunchedEffect(flow) {
+                            // This phone's identity, which the TV takes as its
+                            // credential: sent to /pair-request, then presented as
+                            // X-Token. A plain string from here on, like
+                            // PairedDevice.token, which holds either kind.
                             val myToken = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                pairingStore.deviceToken()
+                                pairingStore.deviceToken().value
                             }
                             val myName = android.os.Build.MODEL ?: "Phone"
                             suspend fun paired() {

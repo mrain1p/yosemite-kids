@@ -1,6 +1,8 @@
 package io.yosemitekids.hub
 
-import io.yosemitekids.app.data.MasterToken
+import io.yosemitekids.app.data.EnrolmentToken
+import io.yosemitekids.app.data.HubSelfToken
+import io.yosemitekids.app.data.PairingToken
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,7 +34,8 @@ class HubTokens(dataDir: File) {
      * simply never nudged rather than nudged at a guess.
      */
     data class Device(
-        val token: String,
+        /** This hub's credential for the device, minted at [approve]. Names nothing in the config. */
+        val token: EnrolmentToken,
         val name: String,
         val enrolledAt: Long,
         val host: String? = null,
@@ -41,16 +44,12 @@ class HubTokens(dataDir: File) {
         /** When it last asked this hub for the search index. See [armed]. */
         val pulledAt: Long = 0L,
         /**
-         * The device's **own** pairing token, as it announced it
-         * (`X-Device-Id`), or null until it has called from a build that says.
-         *
-         * Emphatically not [token]. That one was minted here at enrolment and
-         * no device has ever heard of it, while every device resolves
-         * `config.deviceProfiles` by the token in this field. Writing an
-         * assignment under the enrolment token — which is what the hub did —
-         * files it where nothing will ever look.
+         * The device's **own** identity, as it announced it (`X-Device-Id`),
+         * or null until it has called from a build that says. The key
+         * `config.deviceProfiles` is read by on every device; first writer
+         * wins ([noteSeen]).
          */
-        val deviceId: String? = null,
+        val deviceId: PairingToken? = null,
         /** Two different identities have announced themselves under this enrolment. See [noteSeen]. */
         val idConflict: Boolean = false,
         /**
@@ -159,11 +158,13 @@ class HubTokens(dataDir: File) {
         return (0 until arr.length()).mapNotNull { i ->
             arr.optJSONObject(i)?.let {
                 Device(
-                    it.optString("token"), it.optString("name"), it.optLong("enrolledAt"),
+                    // Wrapped as written: a row an older or newer hub wrote reads
+                    // back byte for byte, and only the wire parses strictly.
+                    EnrolmentToken(it.optString("token")), it.optString("name"), it.optLong("enrolledAt"),
                     it.optString("host").ifBlank { null },
                     it.optInt("port"), it.optLong("lastSeenAt"),
                     it.optLong("pulledAt"),
-                    it.optString("deviceId").ifBlank { null },
+                    it.optString("deviceId").ifBlank { null }?.let(::PairingToken),
                     it.optBoolean("idConflict"),
                     // Fail closed. An unknown word from a newer build, or no
                     // word at all from an older one, is a device — never a
@@ -204,14 +205,13 @@ class HubTokens(dataDir: File) {
      * Written only when something actually moved. Every sync would otherwise
      * rewrite devices.json on a fixed schedule for the life of the hub.
      */
-    fun noteSeen(token: String?, host: String?, port: Int, deviceId: String?, now: Long) {
-        if (token.isNullOrBlank()) return
+    fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long) {
         synchronized(lock) {
             val root = read()
             val arr = root.optJSONArray("devices") ?: return
             for (i in 0 until arr.length()) {
                 val d = arr.optJSONObject(i) ?: continue
-                if (d.optString("token") != token) continue
+                if (d.optString("token") != token.value) continue
                 var moved = false
                 if (!host.isNullOrBlank() && port in 1..65535 &&
                     (d.optString("host") != host || d.optInt("port") != port)
@@ -219,12 +219,12 @@ class HubTokens(dataDir: File) {
                     d.put("host", host).put("port", port).put("lastSeenAt", now)
                     moved = true
                 }
-                if (!deviceId.isNullOrBlank()) {
+                if (deviceId != null) {
                     val known = d.optString("deviceId")
                     if (known.isBlank()) {
-                        d.put("deviceId", deviceId)
+                        d.put("deviceId", deviceId.value)
                         moved = true
-                    } else if (known != deviceId && !d.optBoolean("idConflict")) {
+                    } else if (known != deviceId.value && !d.optBoolean("idConflict")) {
                         d.put("idConflict", true)
                         moved = true
                     }
@@ -240,14 +240,13 @@ class HubTokens(dataDir: File) {
      * length breaks. Minted once and kept under `self`. An identity, never a
      * credential — no route accepts it — which is what lets it travel in
      * config.masterDeviceToken and lets the merge tell a hub from a phone by
-     * its prefix (MasterToken).
+     * its prefix (MasterToken). The shape and the minting are [HubSelfToken]'s.
      */
-    fun selfToken(): String = synchronized(lock) {
+    fun selfToken(): HubSelfToken = synchronized(lock) {
         val root = read()
-        root.optString("self").takeIf { MasterToken.isHub(it) && it.length == 32 }?.let { return it }
-        val minted = MasterToken.HUB_PREFIX +
-            (1..28).map { "0123456789abcdef"[rng.nextInt(16)] }.joinToString("")
-        root.put("self", minted)
+        HubSelfToken.parse(root.optString("self"))?.let { return it }
+        val minted = HubSelfToken.mint(rng)
+        root.put("self", minted.value)
         write(root)
         minted
     }
@@ -258,14 +257,14 @@ class HubTokens(dataDir: File) {
      * a fleet pulling every fifteen minutes would otherwise rewrite
      * devices.json on a schedule for the life of the hub.
      */
-    fun notePull(token: String?, now: Long) {
-        if (token.isNullOrBlank()) return
+    fun notePull(token: EnrolmentToken?, now: Long) {
+        if (token == null) return
         synchronized(lock) {
             val root = read()
             val arr = root.optJSONArray("devices") ?: return
             for (i in 0 until arr.length()) {
                 val d = arr.optJSONObject(i) ?: continue
-                if (d.optString("token") != token) continue
+                if (d.optString("token") != token.value) continue
                 if (now - d.optLong("pulledAt") < PULL_WRITE_INTERVAL_MS) return
                 d.put("pulledAt", now)
                 write(root)
@@ -284,10 +283,10 @@ class HubTokens(dataDir: File) {
     fun armed(now: Long): Boolean =
         devices().any { it.pulledAt > 0L && now - it.pulledAt <= ARM_WINDOW_MS }
 
-    fun isEnrolled(token: String?): Boolean =
-        token != null && token.isNotBlank() && devices().any { it.token == token }
+    fun isEnrolled(token: EnrolmentToken?): Boolean =
+        token != null && devices().any { it.token == token }
 
-    fun nameOf(token: String?): String? = devices().firstOrNull { it.token == token }?.name
+    fun nameOf(token: EnrolmentToken?): String? = devices().firstOrNull { it.token == token }?.name
 
     /**
      * What kind of enrolment a token is, or null when it is not one at all.
@@ -296,7 +295,7 @@ class HubTokens(dataDir: File) {
      * key and a kid device is not. An unknown token answers null and is
      * refused before it gets this far.
      */
-    fun kindOf(token: String?): Kind? = devices().firstOrNull { it.token == token }?.kind
+    fun kindOf(token: EnrolmentToken?): Kind? = devices().firstOrNull { it.token == token }?.kind
 
     /**
      * Mint a code for a device that wants in, or null when [MAX_PENDING] are
@@ -354,13 +353,14 @@ class HubTokens(dataDir: File) {
     enum class Refusal { UNKNOWN_CODE, EXPIRED, TOO_MANY_TRIES }
 
     /**
-     * Approve a code typed in by a human, returning the new device token.
+     * Approve a code typed in by a human, returning the device's new
+     * credential at this hub.
      *
      * A wrong code counts against *every* live code, not just the one it
      * resembles — otherwise the try limit is per-code and an attacker gets
      * five guesses per outstanding enrolment.
      */
-    fun approve(code: String, now: Long, kind: Kind = Kind.DEVICE): Result<String> = synchronized(lock) {
+    fun approve(code: String, now: Long, kind: Kind = Kind.DEVICE): Result<EnrolmentToken> = synchronized(lock) {
         val root = read()
         val arr = root.optJSONArray("pending") ?: JSONArray()
         val wanted = code.trim().uppercase()
@@ -389,10 +389,10 @@ class HubTokens(dataDir: File) {
             )
         }
 
-        val token = (1..32).map { "0123456789abcdef"[rng.nextInt(16)] }.joinToString("")
+        val token = EnrolmentToken.mint(rng)
         val devices = root.optJSONArray("devices") ?: JSONArray()
         devices.put(
-            JSONObject().put("token", token)
+            JSONObject().put("token", token.value)
                 .put("name", found.optString("name"))
                 .put("enrolledAt", now)
                 .put("kind", kind.name)
@@ -517,13 +517,13 @@ class HubTokens(dataDir: File) {
     private fun mintAdminToken(): String =
         (1..24).map { "0123456789abcdef"[rng.nextInt(16)] }.joinToString("")
 
-    fun revoke(token: String) = synchronized(lock) {
+    fun revoke(token: EnrolmentToken) = synchronized(lock) {
         val root = read()
         val arr = root.optJSONArray("devices") ?: return
         val kept = JSONArray()
         for (i in 0 until arr.length()) {
             val d = arr.optJSONObject(i) ?: continue
-            if (d.optString("token") != token) kept.put(d)
+            if (d.optString("token") != token.value) kept.put(d)
         }
         root.put("devices", kept)
         write(root)

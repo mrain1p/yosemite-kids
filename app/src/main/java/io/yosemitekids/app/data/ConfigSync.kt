@@ -318,7 +318,7 @@ object ConfigSync {
             val holderSeen = config.masterDeviceToken != null &&
                 answered.values.any { it.deviceToken == config.masterDeviceToken }
             val decision = MasterElection.decide(
-                config, me, isHub = false, now = System.currentTimeMillis(), holderSeen = holderSeen
+                config, me, now = System.currentTimeMillis(), holderSeen = holderSeen
             )
             val wrote = when (decision) {
                 MasterElection.Decision.CLAIM -> {
@@ -327,7 +327,7 @@ object ConfigSync {
                     // fresh add, which clears its tombstone and resurrects a
                     // deleted channel. No change-log line: claiming the
                     // index is not a parent's action.
-                    store.update(refresh = setOf(ConfigStamp.MASTER)) { it.copy(masterDeviceToken = me) }
+                    store.update(refresh = setOf(ConfigStamp.MASTER)) { it.copy(masterDeviceToken = me.value) }
                     android.util.Log.i("YosemiteKids", "claimed the search index (master)")
                     true
                 }

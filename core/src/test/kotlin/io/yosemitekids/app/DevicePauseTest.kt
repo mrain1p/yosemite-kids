@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.Whitelist
@@ -31,8 +32,8 @@ import org.junit.Test
  */
 class DevicePauseTest {
 
-    private val TV = "aa11bb22cc33dd44ee55ff6600112233"
-    private val PHONE = "ffeeddccbbaa99887766554433221100"
+    private val TV = PairingToken("aa11bb22cc33dd44ee55ff6600112233")
+    private val PHONE = PairingToken("ffeeddccbbaa99887766554433221100")
     private val now = 1_790_000_000_000L
     private val tonight = now + 4 * 3_600_000L
     private val sunday = now + 3 * 24 * 3_600_000L
@@ -200,7 +201,7 @@ class DevicePauseTest {
         // reassigning the lounge TV to another child and one parent turning it
         // off for the evening are different edits, and on one unit the later
         // stamp would silently discard the other.
-        assertNotEquals(ConfigStamp.dev(TV), ConfigStamp.devPause(TV))
-        assertEquals("dev.pause|$TV", ConfigStamp.devPause(TV))
+        assertNotEquals(ConfigStamp.dev(TV.value), ConfigStamp.devPause(TV.value))
+        assertEquals("dev.pause|${TV.value}", ConfigStamp.devPause(TV.value))
     }
 }

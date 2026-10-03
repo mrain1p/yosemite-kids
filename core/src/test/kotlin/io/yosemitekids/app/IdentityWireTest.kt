@@ -2,6 +2,7 @@ package io.yosemitekids.app
 
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStamp
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.Whitelist
 import org.json.JSONObject
@@ -31,8 +32,8 @@ class IdentityWireTest {
     private val fixture = Whitelist(
         sources = emptyList(), blockedVideoIds = emptySet(),
         profiles = listOf(Profile(id = "leo", name = "Leo"), Profile(id = "noa", name = "Noa")),
-        deviceProfiles = mapOf(TV to "leo", TAB to "noa"),
-        devicePaused = mapOf(TV to UNTIL),
+        deviceProfiles = mapOf(PairingToken(TV) to "leo", PairingToken(TAB) to "noa"),
+        devicePaused = mapOf(PairingToken(TV) to UNTIL),
         masterDeviceToken = HUB
     )
 
@@ -76,7 +77,10 @@ class IdentityWireTest {
     @Test
     fun `the stamper names a device unit by the plain token`() {
         val base = fixture.copy(deviceProfiles = emptyMap(), devicePaused = emptyMap())
-        val next = base.copy(deviceProfiles = mapOf(TV to "leo"), devicePaused = mapOf(TV to UNTIL))
+        val next = base.copy(
+            deviceProfiles = mapOf(PairingToken(TV) to "leo"),
+            devicePaused = mapOf(PairingToken(TV) to UNTIL)
+        )
         val at = ConfigStamp.stamped(base, base, next, now = UNTIL - 1_000L, who = "Dad", by = "0a0a0a0a")
             .config.sync.at
         assertTrue(at.keys.toString(), "dev|$TV" in at.keys)

@@ -142,7 +142,7 @@ class HubReportsTest {
     // --- helpers --------------------------------------------------------------
 
     private fun enrol(name: String): String =
-        tokens.approve(tokens.startEnrolment(name, T)!!, T, HubTokens.Kind.DEVICE).getOrThrow()
+        tokens.approve(tokens.startEnrolment(name, T)!!, T, HubTokens.Kind.DEVICE).getOrThrow().value
 
     private fun seedKid(): String {
         store.edit("test", T) { w ->

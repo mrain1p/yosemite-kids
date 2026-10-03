@@ -8,6 +8,8 @@ import io.yosemitekids.app.data.ChannelIndex
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.yosemitekids.app.data.BackupFile
+import io.yosemitekids.app.data.EnrolmentToken
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SyncMeta
 import org.json.JSONObject
@@ -352,7 +354,7 @@ class HubServer(
                 // Identity, so a phone backfills PairedDevice.id with it and
                 // can recognise the hub in config.masterDeviceToken; never a
                 // credential. `kind` is what the settings screens badge by.
-                .put("token", tokens.selfToken())
+                .put("token", tokens.selfToken().value)
                 .put("kind", "hub")
                 // Which build a paired device is talking to. `/health` says
                 // the same thing to anything that can reach the port; this
@@ -381,7 +383,7 @@ class HubServer(
      */
     private fun sharesKeyWith(ex: HttpExchange): Boolean =
         store.holdsKey() &&
-            tokens.kindOf(ex.requestHeaders.getFirst("X-Token")) == HubTokens.Kind.PARENT
+            tokens.kindOf(enrolmentOf(ex)) == HubTokens.Kind.PARENT
 
     private fun config(ex: HttpExchange) {
         if (!authorised(ex)) return
@@ -394,7 +396,7 @@ class HubServer(
             }
             "POST" -> {
                 val body = readBody(ex) ?: return respond(ex, 413, "too large")
-                val who = tokens.nameOf(ex.requestHeaders.getFirst("X-Token"))
+                val who = tokens.nameOf(enrolmentOf(ex))
                 val outcome = store.merge(body, who, now())
                 if (outcome == null) respond(ex, 400, "bad config")
                 else respond(
@@ -423,7 +425,7 @@ class HubServer(
         // The pull marker is what arms this hub to claim the master slot
         // (HubTokens.armed): the caller says it takes its index from here.
         if (ex.requestHeaders.getFirst("X-Index-Pull") == "1") {
-            tokens.notePull(ex.requestHeaders.getFirst("X-Token"), now())
+            tokens.notePull(enrolmentOf(ex), now())
         }
         respond(ex, 200, index.statusJson())
     }
@@ -477,7 +479,8 @@ class HubServer(
      * `X-Device-Id` it presented alongside the token [authorised] just
      * checked — the same id `Whitelist.deviceProfiles` is keyed by, and the
      * only identity this box can tie to a caller. A body with no author is
-     * refused rather than half-trusted.
+     * refused rather than half-trusted, and so is one whose author is not a
+     * well-formed identity ([announcedId]).
      *
      * There is no hub-side enforcement anywhere near this. The number is
      * carried so the device about to *start* can add it to its own live
@@ -489,7 +492,7 @@ class HubServer(
             "GET" -> respond(ex, 200, ledger.exportJson())
             "POST" -> {
                 val body = readBody(ex) ?: return respond(ex, 413, "too large")
-                val stored = ledger.merge(body, ex.requestHeaders.getFirst("X-Device-Id")?.take(64))
+                val stored = ledger.merge(body, announcedId(ex)?.value)
                 if (stored < 0) respond(ex, 400, JSONObject().put("error", "bad usage").toString())
                 else respond(ex, 200, JSONObject().put("cells", stored).toString())
             }
@@ -515,7 +518,7 @@ class HubServer(
         val body = readBody(ex) ?: return respond(ex, 413, "too large")
         val json = runCatching { JSONObject(body) }.getOrNull()
             ?: return respond(ex, 400, JSONObject().put("error", "bad report").toString())
-        val who = tokens.nameOf(ex.requestHeaders.getFirst("X-Token")) ?: "a device"
+        val who = tokens.nameOf(enrolmentOf(ex)) ?: "a device"
         val kept = reports.record(
             from = "device",
             who = who,
@@ -615,7 +618,7 @@ class HubServer(
         else HubTokens.Kind.DEVICE
 
         tokens.approve(code, now(), enrolling).fold(
-            onSuccess = { respond(ex, 200, JSONObject().put("token", it).toString()) },
+            onSuccess = { respond(ex, 200, JSONObject().put("token", it.value).toString()) },
             onFailure = {
                 val reason = (it as? EnrolmentRefused)?.reason
                 // Named, because "that code is wrong" and "that code expired"
@@ -1436,8 +1439,8 @@ class HubServer(
     }
 
     private fun authorised(ex: HttpExchange): Boolean {
-        val token = ex.requestHeaders.getFirst("X-Token")
-        if (tokens.isEnrolled(token)) {
+        val token = enrolmentOf(ex)
+        if (token != null && tokens.isEnrolled(token)) {
             // Learn where to call this device back. Here because it is the one
             // gate every device call passes, and only for calls that proved a
             // token — an unauthenticated caller must not be able to move an
@@ -1449,8 +1452,8 @@ class HubServer(
                 // And who it is. The token above is one this hub minted at
                 // enrolment; this is the one the device itself resolves
                 // config.deviceProfiles by, and the only way the hub can
-                // learn it. Bounded, because it comes off the wire.
-                ex.requestHeaders.getFirst("X-Device-Id")?.take(64),
+                // learn it.
+                announcedId(ex),
                 now()
             )
             return true
@@ -1458,6 +1461,24 @@ class HubServer(
         respond(ex, 401, "not paired")
         return false
     }
+
+    /**
+     * The caller's credential at this hub: the one read of `X-Token` (guard
+     * 88). Parsed, so a malformed one is no credential, and typed, so it
+     * cannot be handed to anything that wants the device's own identity.
+     */
+    private fun enrolmentOf(ex: HttpExchange): EnrolmentToken? =
+        EnrolmentToken.parse(ex.requestHeaders.getFirst("X-Token"))
+
+    /**
+     * Who the caller says it is: the one read of `X-Device-Id` (guards 24
+     * and 88). Strict, because the first id an enrolment announces is kept for
+     * good ([HubTokens.noteSeen]) and assignments are filed under it: every
+     * build ever shipped sends 32 lowercase hex, so anything else is no
+     * identity at all - not recorded, not a conflict, not a ledger writer.
+     */
+    private fun announcedId(ex: HttpExchange): PairingToken? =
+        PairingToken.parse(ex.requestHeaders.getFirst("X-Device-Id"))
 
     /** Null when the body is over the cap — refused rather than read. */
     private fun readBody(ex: HttpExchange): String? {

@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.Budget
 import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Pin
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.Whitelist
@@ -31,9 +32,9 @@ internal data class SettingsForm(
     val profiles: List<Profile>,
     val blockedFor: Map<String, Set<String>>,
     val allowedFor: Map<String, Set<String>>,
-    val deviceProfiles: Map<String, String>,
+    val deviceProfiles: Map<PairingToken, String>,
     /** Which screens are turned off. See `Whitelist.devicePaused`. */
-    val devicePaused: Map<String, Long>,
+    val devicePaused: Map<PairingToken, Long>,
     val masterDeviceToken: String?,
     val sponsorSkip: Boolean,
     val autoplayNext: Boolean,

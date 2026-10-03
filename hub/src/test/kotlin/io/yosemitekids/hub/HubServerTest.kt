@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.ChannelIndex
 
 import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.BackupFile
+import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.SourceKind
@@ -133,7 +134,7 @@ class HubServerTest {
     fun aRevokedDeviceStopsBeingAbleToRead() {
         val token = enrolled()
         assertEquals(200, call("/status", token = token).first)
-        tokens.revoke(token)
+        tokens.revoke(EnrolmentToken(token))
         assertEquals(401, call("/status", token = token).first)
     }
 
@@ -411,7 +412,7 @@ class HubServerTest {
         // LanClient.fullStatus reads both: 'token' backfills PairedDevice.id,
         // 'kind' is what the settings screens badge by.
         val json = JSONObject(call("/status", token = enrolled()).second)
-        assertEquals(tokens.selfToken(), json.getString("token"))
+        assertEquals(tokens.selfToken().value, json.getString("token"))
         assertEquals("hub", json.getString("kind"))
     }
 
@@ -887,7 +888,7 @@ class HubServerTest {
         // /approve with X-Admin-Token. Neither carries an Origin, and both
         // must keep working after the hardening above.
         val token = enrolled("Dad's phone")
-        assertTrue(tokens.isEnrolled(token))
+        assertTrue(tokens.isEnrolled(EnrolmentToken(token)))
         assertEquals(200, call("/status", token = token).first)
     }
 

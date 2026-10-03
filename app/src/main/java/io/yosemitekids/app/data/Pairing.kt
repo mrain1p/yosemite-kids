@@ -34,7 +34,13 @@ data class PairedDevice(
     val name: String,
     val host: String,
     val port: Int,
-    /** OUR token, presented as X-Token — the credential, not the device's name. */
+    /**
+     * OUR token, presented as X-Token — the credential, not the device's name.
+     * For a TV, this phone's own [PairingToken] as a string: its identity,
+     * which that TV takes as its credential. For the hub, the
+     * [EnrolmentToken] it minted. Two kinds, so it stays a String, and it is
+     * never a deviceProfiles key (guard 88 refuses `PairingToken(device.token)`).
+     */
     val token: String,
     /**
      * The remote device's own identity token, learned from its /status reply.
@@ -150,18 +156,23 @@ class PairingStore(context: Context) {
         prefs.edit().putString("role", Role.KID.name).apply()
     }
 
-    /** This device's stable identity token (a phone presents it when pairing). */
-    fun deviceToken(): String {
-        val token = prefs.getString("device_token", null) ?: ByteArray(16)
-            .also { SecureRandom().nextBytes(it) }
-            .joinToString("") { "%02x".format(it) }
-            .also { prefs.edit().putString("device_token", it).apply() }
+    /**
+     * This device's stable identity token (a phone presents it when pairing).
+     * The one place a device resolves its own identity, so it is typed here:
+     * every `deviceProfiles`/`devicePaused` lookup and `limitsFor` call that
+     * names this device takes a [PairingToken] (guard 88). What is stored is
+     * wrapped as written, so an install keeps the identity it has.
+     */
+    fun deviceToken(): PairingToken {
+        val token = prefs.getString("device_token", null)?.let(::PairingToken)
+            ?: PairingToken.mint(SecureRandom())
+                .also { prefs.edit().putString("device_token", it.value).apply() }
         // Published for LanClient, which has no Context and stamps this on
         // every outbound call (X-Device-Id). Here rather than at the call
         // sites because this is the one place the identity is resolved, so
         // nothing that reaches a peer can forget to say who it is — the
         // background worker has no Activity to be told by.
-        LanClient.selfId = token
+        LanClient.selfId = token.value
         return token
     }
 
@@ -174,7 +185,7 @@ class PairingStore(context: Context) {
      * config travels the LAN so there is no reason to put more of the token
      * in it than that.
      */
-    fun by(): String = deviceToken().take(8)
+    fun by(): String = deviceToken().value.take(8)
 
     /**
      * What the change log calls this device. Defaults to the model name and is
@@ -942,7 +953,7 @@ class LanServer(
                     .put("syncHash", configStore.syncHash())
                     // Our own identity token, so the admin phone can key this
                     // device in deviceProfiles (dedicated-to-a-kid assignment).
-                    .put("token", pairingStore.deviceToken())
+                    .put("token", pairingStore.deviceToken().value)
                     // What build answered: "pushed, still out of sync" is a
                     // version skew nine times in ten, and this is how the
                     // phone gets to say so instead of guessing.

@@ -7,6 +7,7 @@ import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.AiScreener
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ControlKind
+import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.FamilyDay
 import io.yosemitekids.app.data.FirstKid
@@ -23,6 +24,7 @@ import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.VideoRulings
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistParser
+import io.yosemitekids.app.data.withoutMisfiled
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -210,7 +212,7 @@ object HubWeb {
                 // booleans below for the rest. Eight characters also match
                 // the Devices rows, which have always been refs.
                 .put("master", holder?.let { deviceRef(it) } ?: "")
-                .put("masterIsMe", holder != null && holder == tokens.selfToken())
+                .put("masterIsMe", MasterToken.heldBy(config, tokens.selfToken()))
                 .put("masterIsHub", MasterToken.isHub(holder))
                 .put("armed", tokens.armed(now))
                 .put("lastPullAt", tokens.devices().maxOfOrNull { it.pulledAt } ?: 0L)
@@ -573,6 +575,9 @@ object HubWeb {
      */
     fun deviceRef(token: String): String = token.take(8)
 
+    /** An enrolled device's ref. The String form stays for the master holder, which may be any kind of token. */
+    fun deviceRef(token: EnrolmentToken): String = deviceRef(token.value)
+
     /**
      * Each kid's day, as the console may draw it.
      *
@@ -630,11 +635,14 @@ object HubWeb {
      *  - `master`, the pairing token of the phone that builds the index: a
      *    bearer credential for every device route on the LAN.
      *  - `deviceProfiles`, which is keyed BY device token.
+     *  - `devicePaused`, keyed by device token like the one above (withheld
+     *    since ROADMAP 10.3; the page reads each screen's freeze from its
+     *    `devices` row, never from here).
      *
      * What the page actually asks of the first two is "is there one": it
      * draws "Set" or "Change" from `!!k.hasWeb` and nothing else. So that is
      * what it gets, and the record stays on the box. Nothing reads the last
-     * two at all, and `devicePage`'s own KDoc says this hub "holds no
+     * three at all, and `devicePage`'s own KDoc says this hub "holds no
      * credential" on a device - which was true of what it stores and false
      * of what it served.
      *
@@ -645,6 +653,7 @@ object HubWeb {
     private fun withoutCredentials(raw: JSONObject): JSONObject {
         raw.remove("master")
         raw.remove("deviceProfiles")
+        raw.remove("devicePaused")
         val profiles = raw.optJSONArray("profiles") ?: return raw
         for (i in 0 until profiles.length()) {
             val p = profiles.optJSONObject(i) ?: continue
@@ -1246,19 +1255,19 @@ object HubWeb {
     /**
      * Dedicate a device to one kid, or hand it back to the picker with "".
      *
-     * Keyed by the device's **own** pairing token, which it announces on every
-     * authenticated call (`X-Device-Id` → [HubTokens.noteSeen]) — never by
-     * [HubTokens.Device.token], the enrolment token this hub minted. That was
-     * the bug: every device resolves `config.deviceProfiles` by its own
-     * pairing token (`ConfigSync.kidHere`, `Stats`, `SettingsDevices`), so an
-     * assignment filed under the enrolment token was filed where nothing
-     * would ever look. "This device is for Emma", set here, did nothing at
-     * all — and it failed silently, because a map lookup that misses is
-     * indistinguishable from a device nobody assigned.
+     * Filed under [HubTokens.Device.deviceId], the [io.yosemitekids.app.data.PairingToken]
+     * the device announced on `X-Device-Id` — the key every device reads this
+     * map by (`ConfigSync.kidHere`, `Stats`, `SettingsDevices`).
+     * [HubTokens.Device.token] is an [EnrolmentToken] and the map does not
+     * take one, so the mix-up a hub before 1.0.7 shipped ("this device is for
+     * Emma", filed where nothing would ever look) is a compile error
+     * (ROADMAP §10.3, guard 88). `withoutMisfiled` removes what that build
+     * filed under the enrolment token: inert, but a `dev|` unit in the sync
+     * blob for ever otherwise.
      *
-     * A device that has never called has not said who it is, so there is no
-     * key to file under. That is [Assigned.NEVER_CALLED] and the page says
-     * so: unavailable is recoverable, silently wrong is not.
+     * A device that has never announced itself has no key to file under.
+     * That is [Assigned.NEVER_CALLED] and the page says so: unavailable is
+     * recoverable, silently wrong is not.
      */
     fun assignDevice(
         store: HubStore,
@@ -1272,11 +1281,9 @@ object HubWeb {
             ?: return Assigned.NO_SUCH_DEVICE
         val id = device.deviceId ?: return Assigned.NEVER_CALLED
         store.edit(who, now) { current ->
-            // The enrolment token comes off with it. Entries this hub wrote
-            // under that key before the fix name no device and are inert, but
-            // they are a `dev|<token>` unit in the sync blob for ever
-            // otherwise, propagated to the whole fleet.
-            val cleared = current.deviceProfiles - device.token - id
+            // What an older hub filed under the enrolment token comes off with
+            // it; the only thing that may meet this map by that token.
+            val cleared = current.deviceProfiles.withoutMisfiled(device.token) - id
             current.copy(
                 deviceProfiles = if (kidId.isBlank()) cleared else cleared + (id to kidId)
             )
@@ -1287,11 +1294,11 @@ object HubWeb {
     /**
      * Turn watching off on one device, or back on with a null [until].
      *
-     * Keyed by the device's **own** pairing token for exactly the reason
-     * [assignDevice] is, and the same silence is on offer if it is not: a freeze
-     * filed under the enrolment token this hub minted sits in the config
-     * forever, propagates to the whole fleet, and stops nothing — because every
-     * device resolves this map by the token it announces on `X-Device-Id`.
+     * Filed under [HubTokens.Device.deviceId] for exactly the reason
+     * [assignDevice] is: every device resolves this map by the token it
+     * announces on `X-Device-Id`, and a freeze filed under the enrolment token
+     * would stop nothing. The map takes only a pairing token, so that no
+     * longer compiles (guard 88).
      *
      * So this is not a config patch, and `devicePaused` is deliberately not in
      * [PATCHABLE]: a browser holds a *ref*, the resolution from ref to identity
@@ -1321,10 +1328,9 @@ object HubWeb {
             else -> return Assigned.BAD_UNTIL
         }
         store.edit(who, now) { current ->
-            // The enrolment token comes off with it, as the assignment does:
-            // an entry written under that key before this existed names no
-            // device and is inert, but it is a unit in the sync blob for ever.
-            val cleared = current.devicePaused - device.token - id
+            // As the assignment does: what an older hub filed under the
+            // enrolment token comes off with it.
+            val cleared = current.devicePaused.withoutMisfiled(device.token) - id
             current.copy(
                 devicePaused = if (bounded == null) cleared else cleared + (id to bounded)
             )

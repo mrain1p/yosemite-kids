@@ -2837,7 +2837,7 @@ private fun SearchIndexSection(
     }
     fun stateFor(e: io.yosemitekids.app.data.WhitelistEntry) =
         states[canonicalByUrl[e.url]] ?: states[e.id]
-    val isMaster = masterToken != null && masterToken == myToken
+    val isMaster = masterToken != null && masterToken == myToken.value
     // A hub's token starts with ".hub" (MasterToken). While one holds the
     // slot this phone pulls rather than crawls, and the wording has to say so
     // or "another device is the master" reads as a mystery.

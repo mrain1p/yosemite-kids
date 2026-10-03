@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigMerge
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.Whitelist
 import org.junit.Assert.assertEquals
@@ -140,21 +141,21 @@ class ConfigOverlayStampTest {
     fun dedicatingADeviceToAKidReachesTheOtherDevice() {
         // Without this the television stays on the who's-watching screen, or
         // shows a sibling's profile and their limits.
-        val edited = edit { it.copy(deviceProfiles = mapOf("tokB" to "k1")) }
-        assertEquals(mapOf("tokB" to "k1"), pushedToPeer(edited).deviceProfiles)
+        val edited = edit { it.copy(deviceProfiles = mapOf(PairingToken("tokB") to "k1")) }
+        assertEquals(mapOf(PairingToken("tokB") to "k1"), pushedToPeer(edited).deviceProfiles)
     }
 
     @Test
     fun reassigningADeviceToAnotherKidWins() {
         // A later reassignment must beat the earlier one rather than resolving
         // on a lexicographic tie-break between two equally-stamped kid ids.
-        val first = edit { it.copy(deviceProfiles = mapOf("tokB" to "k1")) }
+        val first = edit { it.copy(deviceProfiles = mapOf(PairingToken("tokB") to "k1")) }
         val second = ConfigStamp.stamped(
-            first, first, first.copy(deviceProfiles = mapOf("tokB" to "k2")), T + 2000, "Mum", "m1"
+            first, first, first.copy(deviceProfiles = mapOf(PairingToken("tokB") to "k2")), T + 2000, "Mum", "m1"
         ).config
 
         val merged = ConfigMerge.merge(ConfigJson.toJson(first), ConfigJson.toJson(second)).merged!!
-        assertEquals(mapOf("tokB" to "k2"), ConfigJson.fromJson(merged).deviceProfiles)
+        assertEquals(mapOf(PairingToken("tokB") to "k2"), ConfigJson.fromJson(merged).deviceProfiles)
     }
 
     @Test
@@ -197,6 +198,6 @@ class ConfigOverlayStampTest {
         assertTrue("allow", "allow" in namespacesFor { it.copy(aiAllowedVideoIds = setOf("v1")) })
         assertTrue("for", "for" in namespacesFor { it.copy(blockedFor = mapOf("v1" to setOf("k1"))) })
         assertTrue("afor", "afor" in namespacesFor { it.copy(allowedFor = mapOf("v1" to setOf("k1"))) })
-        assertTrue("dev", "dev" in namespacesFor { it.copy(deviceProfiles = mapOf("t" to "k1")) })
+        assertTrue("dev", "dev" in namespacesFor { it.copy(deviceProfiles = mapOf(PairingToken("t") to "k1")) })
     }
 }

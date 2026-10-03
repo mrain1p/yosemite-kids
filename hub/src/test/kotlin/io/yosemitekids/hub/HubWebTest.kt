@@ -277,7 +277,7 @@ class HubWebTest {
         val token = tokens.approve(code, clock).getOrThrow()
 
         val body = call("/api/state", cookie = session).second
-        assertFalse("a device token must never reach the page", body.contains(token))
+        assertFalse("a device token must never reach the page", body.contains(token.value))
         assertTrue(body.contains(HubWeb.deviceRef(token)))
     }
 
@@ -962,8 +962,8 @@ class HubWebTest {
         // every device route on the LAN, and this one used to go out whole to
         // every signed-in tab; the page only ever tested it for truthiness.
         // HubWeb.withoutCredentials is the rest of that argument.
-        assertEquals(HubWeb.deviceRef(tokens.selfToken()), ix.getString("master"))
-        assertFalse("and not the token itself", ix.getString("master") == tokens.selfToken())
+        assertEquals(HubWeb.deviceRef(tokens.selfToken().value), ix.getString("master"))
+        assertFalse("and not the token itself", ix.getString("master") == tokens.selfToken().value)
         assertEquals(clock, ix.getLong("lastPullAt"))
         assertEquals(0, ix.getJSONObject("lastRun").getInt("pages"))
         assertTrue(ix.getString("election").contains("builds the search index"))

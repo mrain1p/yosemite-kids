@@ -1,8 +1,10 @@
 package io.yosemitekids.app
 
 import io.yosemitekids.app.data.ConfigStamp
+import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.MasterElection
 import io.yosemitekids.app.data.MasterElection.Decision
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.SyncMeta
 import io.yosemitekids.app.data.Whitelist
 import org.junit.Assert.assertEquals
@@ -90,5 +92,32 @@ class MasterElectionTest {
             Decision.NOTHING,
             MasterElection.decide(staleHub, phone, isHub = false, now = T, holderSeen = true)
         )
+    }
+
+    // --- the typed doors the faces use --------------------------------------
+
+    @Test
+    fun `a phone decides by its pairing token exactly as the table says`() {
+        val p = PairingToken(phone)
+        listOf(
+            held(null, null) to Decision.CLAIM,
+            held(phone, T - 1 * H) to Decision.NOTHING,
+            held(phone, T - MasterElection.HEARTBEAT_MS - 1) to Decision.HEARTBEAT
+        ).forEach { (config, expected) ->
+            assertEquals(expected, MasterElection.decide(config, p, now = T))
+            assertEquals(
+                MasterElection.decide(config, phone, isHub = false, now = T),
+                MasterElection.decide(config, p, now = T)
+            )
+        }
+    }
+
+    @Test
+    fun `a hub decides by its self token, armed or not`() {
+        val h = HubSelfToken(hub)
+        assertEquals(Decision.CLAIM, MasterElection.decide(held(null, null), h, now = T, armed = true))
+        assertEquals(Decision.NOTHING, MasterElection.decide(held(null, null), h, now = T, armed = false))
+        // A slot a live phone holds is the hub's to take: it is always on.
+        assertEquals(Decision.CLAIM, MasterElection.decide(held(phone, T - 1 * H), h, now = T, armed = true))
     }
 }

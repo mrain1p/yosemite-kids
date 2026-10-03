@@ -1,6 +1,9 @@
 package io.yosemitekids.app
 
+import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.MasterToken
+import io.yosemitekids.app.data.PairingToken
+import io.yosemitekids.app.data.Whitelist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,5 +46,15 @@ class MasterTokenTest {
         assertEquals(phoneA, MasterToken.preferred(null, phoneA))
         assertEquals(phoneA, MasterToken.preferred(phoneA, null))
         assertEquals(null, MasterToken.preferred(null, null))
+    }
+
+    @Test
+    fun `heldBy compares the wire value, for a phone and for a hub`() {
+        fun held(by: String) = Whitelist(sources = emptyList(), blockedVideoIds = emptySet(), masterDeviceToken = by)
+        assertTrue(MasterToken.heldBy(held(phoneA), PairingToken(phoneA)))
+        assertFalse(MasterToken.heldBy(held(phoneA), PairingToken(phoneB)))
+        assertTrue(MasterToken.heldBy(held(hub), HubSelfToken(hub)))
+        assertFalse(MasterToken.heldBy(held(hub), HubSelfToken(hub2)))
+        assertEquals(HubSelfToken.PREFIX, MasterToken.HUB_PREFIX)
     }
 }

@@ -3,7 +3,11 @@ package io.yosemitekids.hub
 import java.io.File
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import io.yosemitekids.app.data.EnrolmentToken
+import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.MasterToken
+import io.yosemitekids.app.data.PairingToken
+import org.json.JSONObject
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +31,7 @@ class HubTokensTest {
     val tmp = TemporaryFolder()
 
     private val T = 1_780_000_000_000L
+    private val TV = "aa11bb22cc33dd44ee55ff6600778899"
 
     private fun tokens() = HubTokens(tmp.newFolder())
 
@@ -140,9 +145,9 @@ class HubTokensTest {
         t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()
 
         assertFalse(t.isEnrolled(null))
-        assertFalse(t.isEnrolled(""))
-        assertFalse(t.isEnrolled("   "))
-        assertFalse(t.isEnrolled("0".repeat(32)))
+        assertFalse(t.isEnrolled(EnrolmentToken.parse("")))
+        assertFalse(t.isEnrolled(EnrolmentToken.parse("   ")))
+        assertFalse(t.isEnrolled(EnrolmentToken("0".repeat(32))))
     }
 
     @Test
@@ -210,11 +215,44 @@ class HubTokensTest {
     fun theSelfTokenIsMintedOnceAndLooksLikeAHub() {
         val dir = tmp.newFolder()
         val a = HubTokens(dir).selfToken()
-        assertEquals(32, a.length)
-        assertTrue(MasterToken.isHub(a))
-        assertTrue(a.drop(MasterToken.HUB_PREFIX.length).all { it in "0123456789abcdef" })
+        assertEquals(32, a.value.length)
+        assertTrue(MasterToken.isHub(a.value))
+        assertTrue(a.value.drop(MasterToken.HUB_PREFIX.length).all { it in "0123456789abcdef" })
         assertEquals("the same hub keeps its identity across restarts", a, HubTokens(dir).selfToken())
         assertNotEquals("two hubs differ", a, tokens().selfToken())
+    }
+
+    @Test
+    fun devicesJsonStillHoldsPlainStrings() {
+        // The types stop at this file's edge: devices.json is read by every
+        // hub image, older and newer, so what is written is the plain token.
+        val dir = tmp.newFolder()
+        val t = HubTokens(dir)
+        val token = t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()
+        t.noteSeen(token, "10.0.0.5", 8765, PairingToken(TV), T)
+        val self = t.selfToken()
+
+        val root = JSONObject(File(dir, "devices.json").readText())
+        val row = root.getJSONArray("devices").getJSONObject(0)
+        assertEquals(token.value, row.getString("token"))
+        assertTrue(Regex("^[0-9a-f]{32}$").matches(row.getString("token")))
+        assertEquals(TV, row.getString("deviceId"))
+        assertEquals(self.value, root.getString("self"))
+    }
+
+    @Test
+    fun aFileAnOlderHubWroteReadsBackTyped() {
+        val dir = tmp.newFolder()
+        val e = "0123456789abcdef0123456789abcdef"
+        val h = ".hub0123456789abcdef0123456789ab"
+        File(dir, "devices.json").writeText(
+            """{"devices":[{"token":"$e","name":"TV","enrolledAt":1,"deviceId":"$TV"}],"self":"$h"}"""
+        )
+        val t = HubTokens(dir)
+        val d = t.devices().single()
+        assertEquals(EnrolmentToken(e), d.token)
+        assertEquals(PairingToken(TV), d.deviceId)
+        assertEquals("not re-minted", HubSelfToken(h), t.selfToken())
     }
 
     @Test
@@ -222,7 +260,7 @@ class HubTokensTest {
         val t = tokens()
         val token = t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()
         assertFalse(t.armed(T))
-        t.notePull("not-enrolled", T)
+        t.notePull(EnrolmentToken("not-enrolled"), T)
         assertFalse("an unknown token arms nothing", t.armed(T))
         t.notePull(token, T)
         assertTrue(t.armed(T))

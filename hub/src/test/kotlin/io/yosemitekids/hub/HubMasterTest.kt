@@ -50,7 +50,7 @@ class HubMasterTest {
     fun `an armed hub claims a vacant slot and stamps it now`() {
         armed()
         assertEquals(Decision.CLAIM, master().tick())
-        assertEquals(tokens.selfToken(), holder())
+        assertEquals(tokens.selfToken().value, holder())
         assertEquals(T, stamp())
     }
 
@@ -81,7 +81,7 @@ class HubMasterTest {
         clock = T + 1 * H
         val m = master()
         assertEquals(Decision.CLAIM, m.tick())
-        assertEquals(tokens.selfToken(), holder())
+        assertEquals(tokens.selfToken().value, holder())
         assertEquals(T + 1 * H, stamp())
 
         clock = T + 2 * H
@@ -91,7 +91,7 @@ class HubMasterTest {
         clock = T + 7 * H
         assertEquals(Decision.HEARTBEAT, m.tick())
         assertEquals(T + 7 * H, stamp())
-        assertEquals(tokens.selfToken(), holder())
+        assertEquals(tokens.selfToken().value, holder())
     }
 
     @Test

@@ -29,6 +29,7 @@ import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.LanClient
 import io.yosemitekids.app.data.PairedDevice
 import io.yosemitekids.app.data.PairingStore
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.RemoteUpdate
 import io.yosemitekids.app.data.Updater
 import kotlinx.coroutines.cancel
@@ -97,8 +98,12 @@ internal sealed interface DeviceSync {
     data class Reachable(
         val hash: String,
         val updatedAt: Long,
-        /** The device's own identity token — the key in deviceProfiles. */
-        val deviceToken: String? = null,
+        /**
+         * The device's own identity — the key in deviceProfiles and devicePaused.
+         * Parsed from the status reply's `token`, so a hub's self token (which a
+         * hub answers with) is null here and a hub is never offered as a screen.
+         */
+        val deviceId: PairingToken? = null,
         /** Null for a build that predates the sync blob: push-only, never a merge source. */
         val syncV: Int? = null,
         val syncHash: String? = null,
@@ -243,7 +248,7 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
     /** Devices with an "Update now" in flight: the button waits rather than asks twice. */
     var updating by mutableStateOf<Set<String>>(emptySet())
         private set
-    val myToken: String = pairingStore.deviceToken()
+    val myToken: PairingToken = pairingStore.deviceToken()
 
     /**
      * Its own scope, not the page's: a refresh started from the list must
@@ -288,7 +293,7 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
         val status = LanClient.fullStatus(device)
         if (status != null) {
             val answer = DeviceSync.Reachable(
-                status.hash, status.updatedAt, status.deviceToken, status.syncV, status.syncHash,
+                status.hash, status.updatedAt, PairingToken.parse(status.deviceToken), status.syncV, status.syncHash,
                 status.versionName, status.versionCode, status.kind, status.hashWithKey
             )
             syncStates = syncStates + (device.key to answer)
@@ -365,7 +370,7 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
      * — so this is the one place it can be seen from, and it exists only
      * once a sweep has asked.
      */
-    fun otherParents(): List<Parent> = otherParents(devices, adminsByDevice, myToken)
+    fun otherParents(): List<Parent> = otherParents(devices, adminsByDevice, myToken.value)
 
     data class Parent(val token: String, val name: String, val manages: List<PairedDevice>)
 }
@@ -662,7 +667,7 @@ internal fun PhoneDevicesSection(
             name = pairingStore.myName(),
             badge = "PARENT · THIS DEVICE",
             status = listOfNotNull(
-                if (masterToken == fleet.myToken) "Search-index master" else null,
+                if (masterToken == fleet.myToken.value) "Search-index master" else null,
                 "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
             ).joinToString(" · "),
             amber = false, dot = false, refreshing = false, onRefresh = null,
@@ -919,10 +924,10 @@ private fun DeviceRow(
 @Composable
 internal fun WatchingAsRow(
     label: String,
-    deviceToken: String?,
+    deviceToken: PairingToken?,
     profiles: List<io.yosemitekids.app.data.Profile>,
-    deviceProfiles: Map<String, String>,
-    onAssign: (String, String?) -> Unit
+    deviceProfiles: Map<PairingToken, String>,
+    onAssign: (PairingToken, String?) -> Unit
 ) {
     if (profiles.size < 2) return
     Row(
@@ -978,21 +983,21 @@ internal fun DevicePage(
     pairingStore: PairingStore,
     configStore: ConfigStore,
     profiles: List<io.yosemitekids.app.data.Profile>,
-    deviceProfiles: Map<String, String>,
+    deviceProfiles: Map<PairingToken, String>,
     /** Which screens are turned off, by device token. See `Whitelist.devicePaused`. */
-    devicePaused: Map<String, Long>,
+    devicePaused: Map<PairingToken, Long>,
     localHash: String,
     localSecretlessHash: String,
     localSyncHash: String,
     /** Saves the form's current state to disk and returns its JSON — what Push sends. */
     saveCurrent: () -> String,
     /** Assign a device (by its own token) to a kid; null = shared (picker). */
-    onAssign: (String, String?) -> Unit,
+    onAssign: (PairingToken, String?) -> Unit,
     /**
      * Turn watching off on one device (by its own token) until that instant;
      * null resumes it. [PAUSE_UNTIL_RESUMED] for "until a grown-up says so".
      */
-    onPauseDevice: (String, Long?) -> Unit,
+    onPauseDevice: (PairingToken, Long?) -> Unit,
     masterToken: String?,
     /** Promote an admin phone to master (it takes over indexing). */
     onMakeMaster: (String) -> Unit,
@@ -1234,7 +1239,7 @@ internal fun DevicePage(
                     SettingsDivider()
                     Spacer(Modifier.height(8.dp))
                     WatchingAsRow(
-                        "Watching:", last?.deviceToken, profiles, deviceProfiles, onAssign
+                        "Watching:", last?.deviceId, profiles, deviceProfiles, onAssign
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -1248,7 +1253,7 @@ internal fun DevicePage(
             // same constraint "Watching:" already has and it is said the same
             // way — and a device nobody can reach is not playing anything.
             SettingsDivider()
-            val myToken = last?.deviceToken
+            val myToken = last?.deviceId
             if (myToken == null) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(
@@ -1278,7 +1283,7 @@ internal fun DevicePage(
             SectionTitle("Parents who manage it")
             SettingsCard {
                 admins.forEach { (adminName, adminToken) ->
-                    val isThisPhone = adminToken == fleet.myToken
+                    val isThisPhone = adminToken == fleet.myToken.value
                     val isMaster = adminToken == masterToken
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

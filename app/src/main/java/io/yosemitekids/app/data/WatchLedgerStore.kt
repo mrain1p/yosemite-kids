@@ -29,7 +29,7 @@ import java.io.File
 class WatchLedgerStore(context: Context) {
 
     private val file = File(context.applicationContext.filesDir, "usage.json")
-    private val deviceId = PairingStore(context.applicationContext).deviceToken()
+    private val deviceId = PairingStore(context.applicationContext).deviceToken().value
 
     /**
      * The day this device last authored a cell under, so its own day can

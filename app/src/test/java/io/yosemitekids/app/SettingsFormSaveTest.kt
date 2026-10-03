@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.Whitelist
@@ -56,7 +57,7 @@ class SettingsFormSaveTest {
         blockedVideoIds = setOf("v1"),
         profiles = listOf(Profile(id = "k1", name = "Leo", age = 6, pin = "1234", limits = Limits(sessionMinutes = 45))),
         blockedFor = mapOf("v2" to setOf("k1")),
-        deviceProfiles = mapOf("tv-token" to "k1"),
+        deviceProfiles = mapOf(PairingToken("tv-token") to "k1"),
         ai = AiConfig(enabled = true, model = "some/model", rules = "no pranks", childAge = 6)
     )
 

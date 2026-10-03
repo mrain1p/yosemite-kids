@@ -1,6 +1,7 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
+import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.Source
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.Whitelist
@@ -27,7 +28,7 @@ class HubCrawlTest {
     val tmp = TemporaryFolder()
 
     private val T = 1_780_000_000_000L
-    private val ME = ".hub0123456789abcdef0123456789ab"
+    private val ME = HubSelfToken(".hub0123456789abcdef0123456789ab")
     private val PHONE = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
     private var clock = T
     private lateinit var store: HubStore
@@ -76,7 +77,7 @@ class HubCrawlTest {
 
     @Test
     fun `the master crawls a bounded batch and stamps the run`() {
-        config(ME, "UCa", "UCb")
+        config(ME.value, "UCa", "UCb")
         var calls = 0
         val out = crawl { calls++; calls < 5 }.runOnce()!!
         assertEquals(4, out.pages)
@@ -96,7 +97,7 @@ class HubCrawlTest {
 
     @Test
     fun `failed runs back off, doubling to a cap, and one good run resets`() {
-        config(ME, "UCa")
+        config(ME.value, "UCa")
         var wall = true
         val c = crawl { if (wall) throw IllegalStateException("429") else false }
 
@@ -122,7 +123,7 @@ class HubCrawlTest {
 
     @Test
     fun `the crawl stands aside while a child is watching, and runs at the next tick`() {
-        config(ME, "UCa")
+        config(ME.value, "UCa")
         var watching = true
         var calls = 0
         val c = HubCrawl(
@@ -140,7 +141,7 @@ class HubCrawlTest {
 
     @Test
     fun `a parent's pause holds across restarts and stops the crawl until resumed`() {
-        config(ME, "UCa")
+        config(ME.value, "UCa")
         var calls = 0
         val c = crawl { calls++; false }
         c.pause(true)

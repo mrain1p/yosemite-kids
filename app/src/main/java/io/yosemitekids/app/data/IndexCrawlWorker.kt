@@ -47,7 +47,7 @@ class IndexCrawlWorker(
         index.allStates().keys.filter { it !in wanted }.forEach { crawler.dropSource(it) }
 
         // Master-only past here: a kid device or co-parent must never crawl.
-        if (config.masterDeviceToken != me) return Result.success()
+        if (!MasterToken.heldBy(config, me)) return Result.success()
         // A child watching on this device has its link and YouTube's attention;
         // the crawl waits for the next period rather than compete (roadmap K.2).
         if (NowPlaying.current()?.playing == true) return Result.success()

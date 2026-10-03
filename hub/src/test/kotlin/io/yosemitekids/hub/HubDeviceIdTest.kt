@@ -1,7 +1,10 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ConfigJson
+import io.yosemitekids.app.data.EnrolmentToken
+import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.UsageLedger
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,7 +27,9 @@ import java.net.URL
  * resolves that map by its own pairing token (`ConfigSync.kidHere`, `Stats`,
  * `SettingsDevices`). Two different keys, no error, no log line: the setting
  * saved, synced and was ignored by everything, and a map lookup that misses
- * is indistinguishable from a device nobody assigned.
+ * is indistinguishable from a device nobody assigned. Since ROADMAP 10.3 the
+ * two are two types and the mix-up does not compile; this still pins the
+ * behaviour, because a type proves nothing about which header the hub read.
  *
  * So the assertion that matters here is not "the hub stored something". It is
  * that the hub stored it under **the key a device reads**, which is why the
@@ -39,8 +44,8 @@ class HubDeviceIdTest {
     private val ADMIN = "test-admin-token"
 
     /** What a real device sends: its own pairing token, 32 hex. */
-    private val TV_ID = "aa11bb22cc33dd44ee55ff6600778899"
-    private val TABLET_ID = "99887766ff55ee44dd33cc22bb11aa00"
+    private val TV_ID = PairingToken("aa11bb22cc33dd44ee55ff6600778899")
+    private val TABLET_ID = PairingToken("99887766ff55ee44dd33cc22bb11aa00")
 
     private lateinit var store: HubStore
     private lateinit var tokens: HubTokens
@@ -80,7 +85,12 @@ class HubDeviceIdTest {
         assertEquals("the TV must find itself in the config it syncs down", "leo", arrived[TV_ID])
         assertNull(
             "and nothing may be filed under the hub's own enrolment token — no device has heard of it",
-            arrived[enrolment]
+            arrived[PairingToken(enrolment.value)]
+        )
+        // And without the model at all: the stored key is the plain token.
+        assertEquals(
+            setOf(TV_ID.value),
+            JSONObject(store.raw()!!).getJSONObject("deviceProfiles").keySet()
         )
     }
 
@@ -139,9 +149,12 @@ class HubDeviceIdTest {
         // keyed by an enrolment token. It names no device, so it is inert —
         // but it is a `dev|<token>` unit in the sync blob, propagated to the
         // whole fleet for ever. The fix takes its own litter with it.
+        //
+        // The explicit wrap is the point: it is what that build wrote, and
+        // the only way to write it now. Guard 88 refuses it in main sources.
         val enrolment = enrol("Living Room TV")
-        store.edit("The hub", T) { it.copy(deviceProfiles = mapOf(enrolment to "leo")) }
-        assertEquals("leo", deviceProfiles()[enrolment])
+        store.edit("The hub", T) { it.copy(deviceProfiles = mapOf(PairingToken(enrolment.value) to "leo")) }
+        assertEquals("leo", deviceProfiles()[PairingToken(enrolment.value)])
 
         sync(enrolment, TV_ID)
         assign(enrolment, "leo")
@@ -173,6 +186,38 @@ class HubDeviceIdTest {
     }
 
     @Test
+    fun aMalformedIdentityIsNoIdentityAndDoesNotTakeTheSlot() {
+        // First writer wins, so whatever an enrolment announces first is kept
+        // for good. Every build ever shipped sends 32 lowercase hex; anything
+        // else is no identity at all - not recorded, and not a conflict with
+        // the real one that follows.
+        val enrolment = enrol("Living Room TV")
+        syncRaw(enrolment, "not-a-token")
+        syncRaw(enrolment, TV_ID.value.uppercase())
+
+        val before = tokens.devices().single()
+        assertNull(before.deviceId)
+        assertFalse(before.idConflict)
+
+        sync(enrolment, TV_ID)
+        assertEquals(TV_ID, tokens.devices().single().deviceId)
+        assertEquals(HubWeb.Assigned.OK, assign(enrolment, "leo"))
+        assertEquals("leo", deviceProfiles()[TV_ID])
+    }
+
+    @Test
+    fun theLedgerTakesCellsOnlyFromAWellFormedIdentity() {
+        val enrolment = enrol("Living Room TV")
+        val body = UsageLedger.toJson(
+            UsageLedger.withOwn(UsageLedger.Ledger.EMPTY, "leo", "2026-10-02", TV_ID.value, 5, T)
+        )
+        assertEquals(400, call("/usage", enrolment.value, mapOf("X-Device-Id" to "junk"), "POST", body).first)
+        val (code, text) = call("/usage", enrolment.value, mapOf("X-Device-Id" to TV_ID.value), "POST", body)
+        assertEquals(200, code)
+        assertEquals(1, JSONObject(text).getInt("cells"))
+    }
+
+    @Test
     fun anOlderDeviceThatAnnouncesNoIdentityLeavesTheOneWeHave() {
         val enrolment = enrol("Living Room TV")
         sync(enrolment, TV_ID)
@@ -188,7 +233,7 @@ class HubDeviceIdTest {
         // ride on the port, or a device that never bound could never be
         // assigned.
         val enrolment = enrol("Living Room TV")
-        call("/status", enrolment, mapOf("X-Device-Id" to TV_ID))
+        call("/status", enrolment.value, mapOf("X-Device-Id" to TV_ID.value))
         val device = tokens.devices().single()
         assertEquals(TV_ID, device.deviceId)
         assertNull("and it is still not nudgeable, which is the existing rule", device.address)
@@ -197,13 +242,13 @@ class HubDeviceIdTest {
     @Test
     fun anUnauthenticatedCallerCannotClaimAnIdentity() {
         val enrolment = enrol("Living Room TV")
-        assertEquals(401, call("/status", "not-a-token", mapOf("X-Device-Id" to TV_ID)).first)
+        assertEquals(401, call("/status", "not-a-token", mapOf("X-Device-Id" to TV_ID.value)).first)
         assertNull(tokens.devices().single { it.token == enrolment }.deviceId)
     }
 
     // --- plumbing ---------------------------------------------------------
 
-    private fun deviceProfiles(): Map<String, String> =
+    private fun deviceProfiles(): Map<PairingToken, String> =
         store.raw()?.let { ConfigJson.fromJson(it).deviceProfiles } ?: emptyMap()
 
     private fun devicesInState() =
@@ -211,11 +256,11 @@ class HubDeviceIdTest {
             (0 until arr.length()).map { arr.getJSONObject(it) }
         }
 
-    private fun assign(enrolmentToken: String, kid: String) =
-        HubWeb.assignDevice(store, tokens, "The hub", T, HubWeb.deviceRef(enrolmentToken), kid)
+    private fun assign(enrolment: EnrolmentToken, kid: String) =
+        HubWeb.assignDevice(store, tokens, "The hub", T, HubWeb.deviceRef(enrolment), kid)
 
     /** Enrol the way a real device does, and return the hub-minted token. */
-    private fun enrol(name: String): String {
+    private fun enrol(name: String): EnrolmentToken {
         val (code, body) = call("/enrol", null, emptyMap(), "POST", JSONObject().put("name", name).toString())
         assertEquals(200, code)
         val c = JSONObject(body).getString("code")
@@ -224,14 +269,17 @@ class HubDeviceIdTest {
             JSONObject().put("code", c).toString()
         )
         assertEquals(200, ac)
-        return JSONObject(ab).getString("token")
+        return EnrolmentToken(JSONObject(ab).getString("token"))
     }
 
     /** One ordinary authenticated call, exactly as `LanClient.raw` stamps it. */
-    private fun sync(enrolmentToken: String, deviceId: String?) {
+    private fun sync(enrolment: EnrolmentToken, deviceId: PairingToken?) = syncRaw(enrolment, deviceId?.value)
+
+    /** The same call with whatever X-Device-Id the wire might carry. */
+    private fun syncRaw(enrolment: EnrolmentToken, deviceId: String?) {
         val headers = mutableMapOf("X-Device-Port" to "8765")
         deviceId?.let { headers["X-Device-Id"] = it }
-        assertEquals(200, call("/status", enrolmentToken, headers).first)
+        assertEquals(200, call("/status", enrolment.value, headers).first)
     }
 
     private fun call(
