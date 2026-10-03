@@ -7,6 +7,7 @@ import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.ScreenTime
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.TimeWindow
@@ -333,6 +334,154 @@ class HubPolicyTest {
         assertEquals(HubPolicy.OUT_OF_TIME, d.reason)
     }
 
+    // --- the sitting, the break, and the passes a browser now honours ----
+    //
+    // The browser used to stop at the day: no sitting, no break, no "skip the
+    // next break", no skipped bedtime, and a grant that never waived a
+    // window. These are the same rules a television runs, from the same
+    // engine, over a sitting the watch meter keeps per browser.
+
+    private lateinit var meter: HubWatchMeter
+    private val browser = "browser-session-a"
+
+    /**
+     * [setUp]'s family, with a real watch meter wired the way HubServer wires
+     * it: the meter reads its rules from the policy and the policy reads the
+     * sitting from the meter, each through a lambda called only once a
+     * request arrives.
+     */
+    private fun withMeter(
+        limits: Limits,
+        homeZone: String? = "Pacific/Auckland",
+        grants: List<Grant> = emptyList()
+    ): HubPolicy {
+        setUp(limits = limits, homeZone = homeZone, grants = grants)
+        val u = usage()
+        lateinit var p: HubPolicy
+        meter = HubWatchMeter(u, rulesFor = { kid -> p.sittingRules(kid) }) { at }
+        p = HubPolicy(store, u, screening, index, sittingOf = { v, k, g -> meter.sitting(v, k, g) }) { at }
+        return p
+    }
+
+    private fun viewer() = meter.ledgerId(browser)
+
+    /** A browser playing for [minutes], beating every twenty seconds as kid.html does. */
+    private fun watch(minutes: Int) {
+        meter.beat(browser, leoId)
+        repeat(minutes * 3) {
+            at += 20_000
+            meter.beat(browser, leoId)
+        }
+    }
+
+    private val sittings = Limits(sessionMinutes = 30, breakMinutes = 15)
+
+    @Test
+    fun `a sitting cap stops a browser, and the break ends on time`() {
+        val p = withMeter(sittings)
+        watch(31)
+        val d = p.mayPlay(leoId, "vvvvvvvvvv1", viewer())
+        assertFalse(d.allowed)
+        assertEquals(HubPolicy.BREAK, d.reason)
+        // Armed at 21:30 in Auckland (thirty minutes of beats from 21:00),
+        // for fifteen minutes: the minute the sentence names is the family's.
+        assertEquals(21 * 60 + 45, d.reopensAtMinute)
+        at += 15 * 60_000
+        assertTrue("the break is over", p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).allowed)
+    }
+
+    @Test
+    fun `a quiet tab for the break length starts a fresh sitting`() {
+        val p = withMeter(sittings)
+        watch(20)
+        at += 15 * 60_000
+        watch(20)
+        assertTrue(p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).allowed)
+    }
+
+    @Test
+    fun `a break pass skips one break per browser, once`() {
+        val p = withMeter(sittings.copy(breakPassUntilMillis = clock + 6 * 60 * 60_000L))
+        watch(31)
+        assertTrue("the pass waived the first break", p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).allowed)
+        watch(30)
+        assertEquals(HubPolicy.BREAK, p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).reason)
+    }
+
+    @Test
+    fun `a grant during a break lifts it in the browser at once`() {
+        val p = withMeter(sittings)
+        watch(31)
+        assertEquals(HubPolicy.BREAK, p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).reason)
+        store.edit("test", at) {
+            it.copy(grants = it.grants + Grant(id = "c0ffee01", kidId = leoId, date = "2026-09-07", minutes = 15, at = at))
+        }
+        assertTrue("lifted before the browser beats again", p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).allowed)
+        at += 20_000
+        meter.beat(browser, leoId)
+        assertEquals("and the meter keeps the lift", 0L, meter.sitting(viewer(), leoId, setOf("c0ffee01")).lockUntil)
+    }
+
+    private val bedtime = TimeWindow(id = "b", label = "Bedtime", startMin = 21 * 60, endMin = 7 * 60)
+
+    @Test
+    fun `a grant during a bedtime opens it for the granted minutes, from the tap`() {
+        val p = setUp(
+            limits = Limits(windows = listOf(bedtime)),
+            grants = listOf(Grant(id = "c0ffee02", kidId = leoId, date = "2026-09-07", minutes = 15, at = clock - 5 * 60_000))
+        )
+        assertTrue("fifteen minutes from a tap five minutes ago", p.mayPlay(leoId, "vvvvvvvvvv1").allowed)
+        at = clock + 11 * 60_000
+        assertEquals(HubPolicy.WINDOW, p.mayPlay(leoId, "vvvvvvvvvv1").reason)
+    }
+
+    @Test
+    fun `a skipped bedtime is skipped in a browser too, and only that window`() {
+        val skipped = bedtime.copy(passUntilMillis = clock + 60 * 60_000)
+        assertTrue(setUp(limits = Limits(windows = listOf(skipped))).mayPlay(leoId, "vvvvvvvvvv1").allowed)
+        val homework = TimeWindow(id = "h", label = "Homework", startMin = 20 * 60 + 30, endMin = 22 * 60)
+        val d = setUp(limits = Limits(windows = listOf(skipped, homework))).mayPlay(leoId, "vvvvvvvvvv1")
+        assertEquals(HubPolicy.WINDOW, d.reason)
+        assertEquals("Homework", d.windowLabel)
+    }
+
+    @Test
+    fun `a window marked Allow listening blocks a browser outright`() {
+        // A page cannot play with the screen locked, and sound under a visible
+        // picture is still the picture: the television's rule.
+        val story = bedtime.copy(allowListening = true)
+        assertEquals(HubPolicy.WINDOW, setUp(limits = Limits(windows = listOf(story))).mayPlay(leoId, "vvvvvvvvvv1").reason)
+    }
+
+    @Test
+    fun `a window refusal names its reopening in the family's zone`() {
+        val d = setUp(limits = Limits(windows = listOf(bedtime))).mayPlay(leoId, "vvvvvvvvvv1")
+        assertEquals("Bedtime", d.windowLabel)
+        assertEquals("07:00 in Auckland", 7 * 60, d.reopensAtMinute)
+    }
+
+    @Test
+    fun `a sitting needs no home zone`() {
+        // A family with only a session length and a break never has a zone
+        // stamped (no rule of theirs needs a day), and their browser still
+        // takes its break.
+        val p = withMeter(sittings, homeZone = null)
+        watch(31)
+        val d = p.mayPlay(leoId, "vvvvvvvvvv1", viewer())
+        assertEquals(HubPolicy.BREAK, d.reason)
+        assertNull("no day may be resolved without a zone", d.day)
+        assertNull(d.spentMinutes)
+    }
+
+    @Test
+    fun `every engine kind is a hub reason code`() {
+        val hub = setOf(
+            HubPolicy.OK, HubPolicy.PAUSED, HubPolicy.NEEDS_HOME_ZONE,
+            HubPolicy.WINDOW, HubPolicy.BREAK, HubPolicy.OUT_OF_TIME
+        )
+        ScreenTime.Kind.entries.forEach { assertTrue("${it.name} has no hub code", it.code in hub) }
+    }
+
     // --- failing closed, and saying why ----------------------------------
 
     @Test
@@ -400,7 +549,7 @@ class HubPolicyTest {
         val codes = listOf(
             HubPolicy.OK, HubPolicy.NO_CONFIG, HubPolicy.UNKNOWN_VIDEO, HubPolicy.NOT_FOR_THIS_KID,
             HubPolicy.BLOCKED, HubPolicy.TOO_SHORT, HubPolicy.NOT_SCREENED,
-            HubPolicy.NEEDS_HOME_ZONE, HubPolicy.PAUSED, HubPolicy.WINDOW, HubPolicy.OUT_OF_TIME
+            HubPolicy.NEEDS_HOME_ZONE, HubPolicy.PAUSED, HubPolicy.WINDOW, HubPolicy.BREAK, HubPolicy.OUT_OF_TIME
         )
         assertEquals(codes.size, codes.toSet().size)
     }

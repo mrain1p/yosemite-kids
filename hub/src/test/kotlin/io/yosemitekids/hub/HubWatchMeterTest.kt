@@ -1,5 +1,7 @@
 package io.yosemitekids.hub
 
+import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.ScreenTime
 import io.yosemitekids.app.data.UsageLedger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -239,5 +241,102 @@ class HubWatchMeterTest {
         assertEquals(30_000L, m.unsettledMs(id, kid))
         assertEquals("a sibling's countdown is not this one's", 0L, m.unsettledMs(id, "bbbb2222"))
         assertEquals("nor is a viewer this hub has never seen", 0L, m.unsettledMs("nobody", kid))
+    }
+
+    // --- the sitting the hub measures for a browser -----------------------
+    //
+    // A device keeps its sitting in preferences; a browser's is kept here, in
+    // memory, from the same beats that count its minutes, and moved by the
+    // same ScreenTime.afterTick a television's tick calls.
+
+    private val sittingRules = Limits(sessionMinutes = 30, breakMinutes = 15)
+    private var grantIds: Set<String> = emptySet()
+
+    private fun sittingMeter(zone: String? = "Pacific/Auckland"): HubWatchMeter {
+        dir = tmp.newFolder()
+        usage = HubUsage(dir, homeZone = { zone }, now = { at })
+        return HubWatchMeter(usage, rulesFor = { HubWatchMeter.SittingRules(sittingRules, grantIds) }) { at }
+    }
+
+    /** The first beat plants the mark; then [beats] more, twenty seconds apart. */
+    private fun play(m: HubWatchMeter, beats: Int) {
+        m.beat("session-a", kid)
+        repeat(beats) {
+            at += 20_000
+            m.beat("session-a", kid)
+        }
+    }
+
+    @Test
+    fun `a sitting is measured from the hub's own beats`() {
+        val m = sittingMeter()
+        play(m, 90)
+        val id = m.ledgerId("session-a")
+        // Ninety beats of twenty seconds is the thirty-minute cap, reached
+        // now; the break is the configured fifteen from here.
+        assertEquals(at + 15 * 60_000, m.sitting(id, kid, emptySet()).lockUntil)
+    }
+
+    @Test
+    fun `beats during a break are not a sitting`() {
+        val m = sittingMeter()
+        play(m, 90)
+        val id = m.ledgerId("session-a")
+        val armed = m.sitting(id, kid, emptySet())
+        repeat(10) {
+            at += 20_000
+            m.beat("session-a", kid)
+        }
+        val later = m.sitting(id, kid, emptySet())
+        assertEquals(armed.sittingMs, later.sittingMs)
+        assertEquals(armed.lastWatchAt, later.lastWatchAt)
+    }
+
+    @Test
+    fun `a restart is a fresh sitting`() {
+        val m = sittingMeter()
+        play(m, 90)
+        val fresh = HubWatchMeter(usage, rulesFor = { HubWatchMeter.SittingRules(sittingRules, emptySet()) }) { at }
+        assertEquals(ScreenTime.SittingState(), fresh.sitting(fresh.ledgerId("session-a"), kid, emptySet()))
+    }
+
+    @Test
+    fun `with no rules to read, nothing is measured`() {
+        val m = meter()
+        play(m, 100)
+        assertEquals(ScreenTime.SittingState(), m.sitting(m.ledgerId("session-a"), kid, emptySet()))
+    }
+
+    @Test
+    fun `a grant the meter has not taken lifts its lock, once`() {
+        val m = sittingMeter()
+        play(m, 90)
+        val id = m.ledgerId("session-a")
+        assertEquals("read with the grant, the lock is lifted", 0L, m.sitting(id, kid, setOf("c0ffee01")).lockUntil)
+        assertNotEquals("but a read changes nothing", 0L, m.sitting(id, kid, emptySet()).lockUntil)
+
+        grantIds = setOf("c0ffee01")
+        at += 20_000
+        m.beat("session-a", kid)
+        assertEquals("a beat that sees the grant keeps the lift", 0L, m.sitting(id, kid, emptySet()).lockUntil)
+
+        repeat(90) {
+            at += 20_000
+            m.beat("session-a", kid)
+        }
+        assertNotEquals("a grant lifts one lock, not every lock after it", 0L, m.sitting(id, kid, setOf("c0ffee01")).lockUntil)
+    }
+
+    @Test
+    fun `with no home zone a sitting is still measured and no minute is filed`() {
+        val m = sittingMeter(zone = null)
+        assertEquals(-1, m.beat("session-a", kid))
+        repeat(9) {
+            at += 20_000
+            assertEquals(-1, m.beat("session-a", kid))
+        }
+        assertEquals("no day, so no minutes anywhere", null, UsageLedger.parse(usage.exportJson())?.cells?.get(kid))
+        assertEquals(1, m.liveCount())
+        assertEquals(3 * 60_000L, m.sitting(m.ledgerId("session-a"), kid, emptySet()).sittingMs)
     }
 }

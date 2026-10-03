@@ -3187,6 +3187,64 @@ foreach ($door in @('app:[.]checkPin[(]', 'app:KidPassword[.]verify[(]', 'app:di
     }
 }
 
+# 84. One screen-time engine, and both enforcers run it.
+#     For a season the browser enforced a strict subset of the rules and
+#     nothing said so: HubPolicy re-derived the clock half from the raw window
+#     list while SessionGuard ran its own engine, so a tablet had no sitting,
+#     no break, no "skip the next break", no skipped bedtime, and a grant that
+#     never waived a window. ScreenTime in :core is the one engine now;
+#     SessionGuard holds a device's state over prefs and HubWatchMeter holds a
+#     browser's in memory, and both decide through it. A second spelling would
+#     not throw - it would let a tablet play through a bedtime the television
+#     keeps, with nothing to say which of the two answered.
+$st84 = "core/src/main/kotlin/io/yosemitekids/app/data/ScreenTime.kt"
+$sg84 = "app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt"
+$hp84 = "hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt"
+$wm84 = "hub/src/main/kotlin/io/yosemitekids/hub/HubWatchMeter.kt"
+foreach ($f in @($st84, $sg84, $hp84, $wm84)) {
+    if (-not (Test-Path $f)) { Fail-Guard "$f is gone; guard 84 is blind. The screen-time engine and its three callers live there." }
+}
+#     (a) The rules' arithmetic is called from the engine and nowhere else.
+#         Budget.kt and TimeWindows.kt define it. SettingsScreenTime may SHOW a
+#         parent how long a weekday is under the rules being edited
+#         (Budget.dayMs, no bonus): a sentence about a rule, not a decision.
+$engineCalls = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "core/src/main", "crawl/src/main", "hub/src/main") |
+    Where-Object { @("ScreenTime.kt", "Budget.kt", "TimeWindows.kt") -notcontains $_.Name } |
+    Select-String -CaseSensitive -Pattern 'Budget\.dayMs\(|TimeWindows\.(activeAt|blockedForMin)\(' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } |
+    Where-Object { -not ($_.Filename -eq "SettingsScreenTime.kt" -and $_.Line -match 'Budget\.dayMs\(') } |
+    ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" })
+if ($engineCalls.Count -gt 0) {
+    Fail-Guard "a screen-time rule is evaluated outside ScreenTime:`n$($engineCalls -join "`n")`nAsk ScreenTime.decide, ScreenTime.remaining or ScreenTime.activeWindow. A window or a day's length worked out beside the engine is the browser's old subset in a new place."
+}
+#     (b) Both enforcers run it - on code lines, because a comment naming the
+#         call is not the call - and the device declares no rule of its own.
+$sg84Code = ((Get-Content $sg84) | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+foreach ($want in @("ScreenTime.decide(", "ScreenTime.afterTick(", "ScreenTime.remaining(")) {
+    if (-not $sg84Code.Contains($want)) {
+        Fail-Guard "SessionGuard no longer calls $want. The device is ScreenTime's state holder: prefs in, prefs out, the rules decided in :core where the hub decides them too."
+    }
+}
+$sg84Rules = @(Get-Content $sg84 | Select-String -CaseSensitive -Pattern 'fun (liveWindows|activeWindow|breakPassActive|startFreshSittingAfterGap|msUntilWindow)\(' |
+    ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($sg84Rules.Count -gt 0) {
+    Fail-Guard "SessionGuard declares a screen-time rule of its own again:`n$($sg84Rules -join "`n")`nThat is ScreenTime's, in :core, where the browser's enforcer can reach it."
+}
+$hp84Code = ((Get-Content $hp84) | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (-not $hp84Code.Contains("ScreenTime.decide(")) {
+    Fail-Guard "HubPolicy no longer decides the clock half through ScreenTime.decide. A browser judged by a second engine plays through whatever that engine forgot."
+}
+$wm84Code = ((Get-Content $wm84) | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (-not $wm84Code.Contains("ScreenTime.afterTick(")) {
+    Fail-Guard "HubWatchMeter no longer measures a browser's sitting through ScreenTime.afterTick. Without it a browser never takes a break."
+}
+#     (c) A browser has no sound-only mode, so the hub never asks as if it had:
+#         a window marked Allow listening blocks it outright, as it blocks a
+#         television.
+if ($hp84Code -cmatch 'listening\s*=\s*true') {
+    Fail-Guard "HubPolicy asks ScreenTime as if a browser were listening with the screen off. It cannot, so an Allow-listening window must block it outright."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

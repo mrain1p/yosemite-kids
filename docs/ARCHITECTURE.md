@@ -220,9 +220,9 @@ core/src/main/kotlin/io/yosemitekids/app/data/     the pure rules: no disk, no c
 ├── MasterElection.kt / MasterToken.kt   Who builds the search index (clock passed in)
 ├── Budget.kt           How many ms a kid's rules allow in a day. Three lines of
 │                       arithmetic, shared because two faces now answer it
-├── ScreenTime.kt       The screen-time rules as one engine: pause, windows, the
-│                       sitting and its break, the day. Pure, clock passed in;
-│                       ROADMAP 10.2 moves both enforcers onto it
+├── ScreenTime.kt       The one screen-time engine: pause, windows, the sitting
+│                       and its break, the day. Both enforcers decide through it
+│                       (guard 84); pure, clock passed in
 ├── HomeRows.kt         One row of a kid's home as the parent arranged it; the
 │                       shelves themselves are HOME_SHELVES in ui/
 ├── Pins.kt             The pinned hero's ranks: withRow is the ONLY place a
@@ -304,11 +304,14 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubKidHome.kt       What every kid route answers: home, channels, search, You
 ├── HubKidHistory.kt    Where a browser got to in each video
 ├── HubMedia.kt         Ranges, content types, the stream and segment slots
-├── HubPolicy.kt        The one answer to "may this child play this video"
+├── HubPolicy.kt        The one answer to "may this child play this video"; its
+│                       clock half is ScreenTime.decide over this browser's sitting
 ├── HubQr.kt            The claim QR the console draws
 ├── HubSavedLists.kt    The kid's four lists, over :crawl's store
 ├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump
-├── HubWatchMeter.kt    Minutes for a browser, and whether anyone is watching
+├── HubWatchMeter.kt    Minutes for a browser, its sitting (one per browser, in
+│                       memory, moved by ScreenTime.afterTick), and whether
+│                       anyone is watching
 ├── HubKidServer.kt     The kid app: the page at /kid and every route under
 │                       /kid/, a JSON 404 for everything else there, and no
 │                       CORS header anywhere. The wall between it and the
@@ -438,10 +441,10 @@ PlayerActivity.onCreate
 
 | Rule | Where set | Where enforced | Where shown |
 | --- | --- | --- | --- |
-| Daily budget: the plain cap (weekday/weekend minutes) or session length × sessions/day, whichever is smaller — `Budget.dayMs` | `Limits` in config, per kid | `SessionGuard.tick`/`checkStart` on a device; `HubPolicy.clock` for a browser, as one day total | TimeChip, "N min left" picker line, player chip, the browser's day bar |
-| Break between sittings, and "skip the next break" | `Limits.breakMinutes`, `breakPassUntilMillis` | `ScreenTime.decide`/`afterTick`, over `SessionGuard`'s prefs (lockUntil, breakPassSpent) on a device. **Not on the hub** — a browser is never made to take a break | BlockedBanner, BlockedCard |
-| Blocked windows (bedtime…), and "skip tonight's" | `Limits.windows`, `TimeWindow.passUntilMillis` | `ScreenTime.activeWindow` through `SessionGuard` (honours the skip and `allowListening`); `HubPolicy.clock` on the raw list (honours neither) | BlockedBanner, BlockedCard, listen-only card |
-| Grants (+15/30/60) | `/grant` from a phone (fast) **and** `Whitelist.grants` in the config (durable, for the TV that was asleep); dedup by id, guard 21 | `SessionGuard.applyGrants` → `lift` (bonusMs, windowPassUntil); on the hub `Budget.bonusMs` only — a grant never waives a window there | KidNotices pill |
+| Daily budget: the plain cap (weekday/weekend minutes) or session length × sessions/day, whichever is smaller — `Budget.dayMs` | `Limits` in config, per kid | `ScreenTime.decide`, through `SessionGuard.tick`/`checkStart` on a device and `HubPolicy.clock` for a browser, as one day total | TimeChip, "N min left" picker line, player chip, the browser's day bar |
+| Break between sittings, and "skip the next break" | `Limits.breakMinutes`, `breakPassUntilMillis` | `ScreenTime.decide`/`afterTick`, over `SessionGuard`'s prefs (lockUntil, breakPassSpent) on a device, and over `HubWatchMeter`'s per-browser sitting on the hub (in memory: a restart is a fresh sitting) | BlockedBanner, BlockedCard |
+| Blocked windows (bedtime…), and "skip tonight's" | `Limits.windows`, `TimeWindow.passUntilMillis` | `ScreenTime.decide` on both faces, honouring the skip; `allowListening` only for a phone's sound-only mode — a television and a browser are blocked outright | BlockedBanner, BlockedCard, listen-only card |
+| Grants (+15/30/60) | `/grant` from a phone (fast) **and** `Whitelist.grants` in the config (durable, for the TV that was asleep); dedup by id, guard 21 | `SessionGuard.applyGrants` → `lift` (bonusMs, windowPassUntil, from when the device hears it); on the hub `Budget.bonusMs` and `Grants.passUntil` (from the tap), and a grant lifts a browser's break by id | KidNotices pill |
 | Pause — everyone, this kid, or this device; until midnight or until resumed (`PAUSE_UNTIL_RESUMED`) | `Limits.pausedUntilMillis` (family or kid), `Whitelist.devicePaused` (unit `dev.pause`) | `Whitelist.limitsFor` resolves the three to the latest; `ScreenTime.paused`, first thing on a device, and first thing in `HubPolicy.clock` on the hub (a browser has no device pause) | BlockedBanner, the kid's pill |
 | Minimum video length | `Limits.minVideoMinutes`, per kid | a listing filter on a device; a play refusal on the hub | — |
 | Per-channel multiplier | `WhitelistEntry.timeMultiplierPercent` | `tick(deltaMs * percent/100)` | Price tag on tiles |
@@ -568,7 +571,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what rows sit above a channel's grid | `PlaylistShelves.kt` (`playlistShelves`, `newForYouRow`, `playlistRow`), assembled in `YosemiteScreen` (`header`); the data is `MainViewModel.loadPlaylistShelves` / `loadPlaylistRow` |
 | Let the parent pick a channel's playlists | `SettingsChannels.kt` (`PinnedPlaylistsDialog`, from the source's own page) → `WhitelistEntry.playlistIds` |
 | Change when the phone shrinks to PiP, or what the window does | `PlayerActivity.pipEligible` / `enterPip` / `onPictureInPictureModeChanged` |
-| Add a screen-time rule | `Whitelist.Limits` + `ConfigStore` (de)serializers + `SessionGuard` + settings section |
+| Add a screen-time rule | `Whitelist.Limits` + `ConfigJson` (de)serializers + `ScreenTime` (both faces decide there, guard 84) + settings section |
 | Change what a kid's minutes are measured against | `SessionGuard.spentTodayMs()` — the only place the own tally and the peers' figure are added, and guard 45 keeps it the only reader of `dailyWatchedMs` |
 | Change how a day is decided anywhere a counter buckets by one | `FamilyDay` in `:core` (guard 43 makes it the only such place); the hub gets its zone from `Whitelist.homeZone` through `FamilyDay.zoneOrNull` and reads no calendar of its own (guard 27) |
 | Carry watch minutes between devices | `UsageLedger` in `:core` (the join: grow-only cells, per-cell `max`, no clock), `WatchLedgerStore` on a device, `HubUsage` on the hub, `GET\|POST /usage` on both faces |

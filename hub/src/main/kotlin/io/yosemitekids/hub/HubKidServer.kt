@@ -499,7 +499,7 @@ class HubKidServer(
     private fun home(ex: HttpExchange) {
         if (ex.requestMethod != "GET") return respond(ex, 405, "no")
         val browser = watching(ex) ?: return
-        respond(ex, 200, browse.home(browser.kid, meter.ledgerId(browser.token)).toString())
+        respond(ex, 200, browse.home(browser.kid, meter.ledgerId(browser.token), h24(ex)).toString())
     }
 
     /**
@@ -715,7 +715,9 @@ class HubKidServer(
      * anything, so the hub counts the time *it* has observed passing between
      * beats ([HubWatchMeter.beat]) and files it under a cell derived from the
      * credential. The position is remembered alongside, which is what makes
-     * Keep watching work on a tablet.
+     * Keep watching work on a tablet. The same beats move this browser's
+     * sitting, which is how a tablet comes to take the break a television
+     * takes.
      *
      * The kid, again, is the cookie's. The body names a video and a position
      * and nothing else — a page that could name the kid is a page that could
@@ -750,7 +752,11 @@ class HubKidServer(
         // saying "two shapes for one pill is how a countdown comes to say
         // different things on the same screen a minute apart" - and when the
         // seconds arrived, only one of the two shapes got them.
-        val time = browse.timeJson(browser.kid, meter.ledgerId(browser.token))
+        // The block a play press would meet and the next stop ride along, from
+        // the same verdict as the day, so a page open across a bedtime or the
+        // end of a sitting hears about it on its next beat.
+        val clock = browse.clockJson(browser.kid, meter.ledgerId(browser.token), h24(ex))
+        val time = clock.time
         respond(
             ex, 200,
             JSONObject()
@@ -764,6 +770,8 @@ class HubKidServer(
                         t.keys().forEach { k -> put(k, t.get(k)) }
                     }
                 }
+                .put("block", clock.block)
+                .put("stop", clock.stop)
                 .toString()
         )
     }
@@ -1059,8 +1067,9 @@ class HubKidServer(
             // What a CHILD reads. `detail` is written for a parent's log and
             // says so in its own KDoc; the page was putting it in front of a
             // five-year-old. One vocabulary in :core, so the television and the
-            // tablet refuse in the same words.
-            .put("say", io.yosemitekids.app.ui.KidWords.refusal(verdict.sayKey))
+            // tablet refuse in the same words — a window or a break named,
+            // with when it lifts, in this browser's clock.
+            .put("say", browse.say(verdict, h24(ex)))
             .apply {
                 verdict.spentMinutes?.let { put("spentMinutes", it) }
                 verdict.budgetMinutes?.let { put("budgetMinutes", it) }
@@ -1345,6 +1354,14 @@ class HubKidServer(
      * a page on some other site on the LAN posting here.
      */
     private fun sameOrigin(ex: HttpExchange): Boolean = HubServer.sameOrigin(ex)
+
+    /**
+     * Whether this browser's household reads a 24-hour clock, from the
+     * language it sends with every request (`FamilyDay.uses24h`). Spelling
+     * only: it chooses how "7:00am" looks in a sentence, never a rule.
+     */
+    private fun h24(ex: HttpExchange): Boolean =
+        io.yosemitekids.app.data.FamilyDay.uses24h(ex.requestHeaders.getFirst("Accept-Language"))
 
     /** Null when the body is over the cap — refused rather than read. */
     private fun readBody(ex: HttpExchange): String? {

@@ -33,7 +33,8 @@ Three faces, four modules, two enforcers, three sync planes, one document.
   is the container. Anything two faces both draw or both decide lives in
   `:core` or `:crawl` first.
 - **Enforcers.** On a device `SessionGuard` stops a child; in a browser
-  `HubPolicy` decides and `HubStream.pump` stops. They are not peers (§7).
+  `HubPolicy` decides and `HubStream.pump` stops. They are not peers, but
+  both decide the clock through one engine, `ScreenTime` (§7).
 - **Document.** `config.json`, one per peer, identical shape everywhere,
   merged per unit. Nothing is authoritative; convergence is the merge (§3).
 
@@ -484,36 +485,42 @@ mirror an older build wrote (the `l_*` keys, one per field) is read until the
 first write removes it; one that does not parse is rebuilt from `config.json`
 where it is read (§8).
 
-Two enforcers, not peers:
+Two enforcers, not peers, over one engine: `ScreenTime` in `:core` decides
+the pause, the windows, the sitting and its break, and the day for both
+(guard 84), and each enforcer only holds the state it decides over.
 
-- **Device: `SessionGuard`.** `checkStart` is a play *attempt* with side
-  effects (spends a break pass, lifts a lapsed lock, logs); `tick` re-checks
+- **Device: `SessionGuard`.** `checkStart` is a play *attempt* that keeps
+  the state `ScreenTime.decide` hands back (spends a break pass, lifts a
+  lapsed lock, starts a fresh sitting) and logs; `tick` re-checks
   every 5 s at the channel's drain rate; `blockReason` is the read-only twin a
   banner is drawn from. A screen that only looks must call `blockReason` —
   drawing a home screen with `checkStart` would spend the parent's break pass.
-- **Browser: `HubPolicy.mayPlay`** returns a verdict and nothing else; the
-  stopping is `HubStream.pump`'s per-chunk gate, which re-asks before every
-  2 MB. The beat reply carries `allowed`/`reason` and the page reads neither,
-  so a child keeps watching what is buffered until the next chunk is refused
-  and the `<video>` errors.
+- **Browser: `HubPolicy.mayPlay`** returns a verdict and nothing else, over
+  a sitting `HubWatchMeter` keeps for each browser in memory and moves on
+  every beat (a restart is a fresh sitting); the stopping is
+  `HubStream.pump`'s per-chunk gate, which re-asks before every 2 MB. The
+  beat reply carries the refusal as `block` and the next stop as `stop`, and
+  the page reads neither yet, so a child keeps watching what is buffered
+  until the next chunk is refused and the `<video>` errors.
 
 Shared arithmetic lives in `:core`: `Budget.dayMs` = min(sittings × length,
 daily cap) + bonus (guard 50); `Whitelist.limitsFor(kid, device)` resolves the
 family, kid and per-device pauses to the latest (on `:app` always through
-`limitsHere`, guard 80); `TimeWindows.activeAt`; `Grants`; `FamilyDay`;
-`KidWords`, the one vocabulary (guard 51).
+`limitsHere`, guard 80); `ScreenTime`, the engine over `TimeWindows` and
+`Budget` (guard 84); `Grants`; `FamilyDay`; `KidWords`, the one vocabulary
+(guard 51).
 
 | Rule | Phone / TV | Browser |
 | --- | --- | --- |
 | Daily budget (cap, or sittings × length) | yes | yes, as one day total |
-| Sitting cap → forced break; break between sittings; "skip the next break" | yes | **no sitting, no break, no pass** — 30 min × 3 with a break is 90 minutes straight in a browser |
-| Blocked windows | yes; honours `passUntilMillis` ("skip tonight's bedtime") and `allowListening` (sound-only) | the raw window list: **no skip, no listening** |
-| A grant waives a window | yes (`windowPassUntil`) | **no** — the window is checked before the bonus is computed |
+| Sitting cap → forced break; break between sittings; "skip the next break" | yes | yes, one sitting per browser, kept in memory by `HubWatchMeter`: a restart is a fresh sitting and a skipped-break pass usable once more |
+| Blocked windows | yes; honours `passUntilMillis` ("skip tonight's bedtime") and `allowListening` (sound-only) | yes; the skip honoured, and an `allowListening` window blocks outright — a browser has no sound-only mode, the television's rule |
+| A grant waives a window | yes (`windowPassUntil`), from when the device hears it | yes, from the tap (`Grants.passUntil`) |
 | Pause: everyone / this kid / this device | yes / yes / yes | yes / yes / not applicable — a browser has no pairing token (declared, with reason) |
 | Minimum video length | a listing filter only; a saved list, queue or download can still play a short one | a **play refusal** — the browser is stricter here |
 | Which day it is | the device's own zone | `homeZone`, required for any window or budget; stamped only by a **phone** settings save, never settable, never from the console — so a console-only family that sets a bedtime turns every browser into "Something is not set up" with no switch to fix it |
 | Stop latency | 5 s | the next 2 MB chunk |
-| Sentences | `KidWords`, the bedtime one through `KidWords.refusal(reason, windowLabel, reopensAt)` and its times through `KidWords.clock`, and `KidNotices` — whose pause notices are `KidWords`' own, through `SessionGuard.pausedMessage` | `KidWords` only — "It's bedtime — you can watch again at 7:00am 🌙" on the TV is "It is not watching time right now." on the tablet |
+| Sentences | `KidWords`, the bedtime one through `KidWords.refusal(reason, windowLabel, reopensAt)` and its times through `KidWords.clock`, and `KidNotices` — whose pause notices are `KidWords`' own, through `SessionGuard.pausedMessage` | `KidWords.refusal` with the same three arguments, its times spelled by the browser's `Accept-Language` — on a refused play (`/kid/media`'s `say`) and in `block`, which the page does not draw yet |
 
 The minute of watching has four homes: `limits{sfx}.dailyWatchedMs`
 (milliseconds, the live figure), this device's own cell in `files/usage.json`
@@ -545,7 +552,9 @@ this is the table nobody had.
 | Autoplay and "More from channel" rows | **open** to title-blocked rows | the two player rows skip the screener the shelves apply — a defect, not a decision | `PlayerActivity.channelCandidates` |
 | An enrolment `kind` an old or new build does not recognise | **DEVICE** (no API key) | failing open hands a credential to a television | `HubTokens` |
 | The hub's clock half with no `homeZone` | **closed** | thirteen hours wrong is worse than a refusal | `HubPolicy` |
-| A pause on a hub with no zone | checked anyway | an instant needs no calendar | `HubPolicy.clock` |
+| A pause on a hub with no zone | checked anyway | an instant needs no calendar | `ScreenTime.decide` |
+| A browser's sitting on a hub with no zone | measured anyway | a break needs no calendar | `ScreenTime.decide`, `HubWatchMeter` |
+| A hub restart mid-sitting | **more time** (a fresh sitting; a skipped-break pass usable again) | in memory, like the minutes meter | `HubWatchMeter` |
 | Budget edges; peers out of touch; a browser that stops beating | **more time** | a wrongly taken minute cannot be debugged | `UsageSync`, `HubWatchMeter` |
 | An orphaned `profileIds` | **closed** in the merge; closed by accident on the hub; **open** on the phone's autosave, which wins | the one genuine inversion in the product | `ConfigMerge`, `HubWeb`, `SettingsForm` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
@@ -566,7 +575,7 @@ this is the table nobody had.
 | Phone(s) + TVs, no hub | push and pull, grants, the ledger relayed by the phone, co-parents meeting on a TV | convergence while nobody is home; the browser face; the five-slot rollback ring; the diagnostics drain; playlists in any browser |
 | Phone(s) + TVs + hub, Android parents | everything | — (the browser's subset of the rules, §7; verdicts only as fresh as a phone's screening) |
 | Hub + an iPhone parent (console is the only admin surface) | the console and the browser face | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser); the index freezes at `complete`; `homeZone` is never stamped, so any window or budget refuses every browser play |
-| Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock | per-device pause, sittings and breaks, window skips, favourites that travel to the TV. AirPlay covers the television |
+| Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock | per-device pause, favourites that travel to the TV. AirPlay covers the television |
 
 ---
 
@@ -600,7 +609,9 @@ file that would not parse: its bytes, served by nothing).
 Lose the volume and `config.json` refills from the first device that syncs;
 `devices.json` does not — everyone re-enrols, the password is gone, a new self
 token re-elects the master; the browser's state has no second copy anywhere.
-`GET /api/backup` carries the config only.
+`GET /api/backup` carries the config only. A browser's sitting and its
+unsettled seconds live in memory only (`HubWatchMeter`), so a restart is a
+fresh sitting.
 
 Both faces write every document temp-then-rename; eleven stores do it by hand
 with a delete-then-rename fallback and no fsync, while the one shared
@@ -649,8 +660,9 @@ hub's own staleness, the one that destroys data, is invisible.
 
 Each is designed in `ROADMAP.md` §10; this is the index.
 
-- The browser enforces a strict subset of screen time and nothing declares it;
-  three child vocabularies for one rule. → §10.2
+- The browser runs the screen-time engine but its page draws none of it (no
+  banner, no pause on a refusal, no warning before a stop), and no control
+  declares which faces honour it. → §10.2
 - Credentials have a minting half and no unmaking half; revoked reads as
   asleep; three 32-hex identities typed as `String`. → §10.3
 - Three answers to a deleted kid and the fail-open one wins; one stamp for a

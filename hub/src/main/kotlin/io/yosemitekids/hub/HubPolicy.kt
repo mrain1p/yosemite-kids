@@ -3,11 +3,13 @@ package io.yosemitekids.hub
 import io.yosemitekids.app.data.Budget
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.FamilyDay
+import io.yosemitekids.app.data.Grants
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.Remaining
+import io.yosemitekids.app.data.ScreenTime
 import io.yosemitekids.app.data.Screening
 import io.yosemitekids.app.data.ScreeningRules
 import io.yosemitekids.app.data.ScreeningStore
-import io.yosemitekids.app.data.TimeWindows
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 
@@ -26,11 +28,17 @@ import io.yosemitekids.app.data.WhitelistEntry
  * **Not one rule here is new.** Blocks are `Whitelist.isBlockedFor`, per-kid
  * visibility is `WhitelistEntry.visibleTo`, parent overrides are
  * `Whitelist.allowedIdsFor`, screening is `Screening.isVisible` in `:crawl`
- * (guard 46), windows are `TimeWindows.activeAt`, the budget is `Budget` in
- * `:core` (guard 50), and the minutes are the ledger's. A second copy of any
- * of them would not throw and would not log — it would let a video the
- * television hides play on a tablet, and what a parent reports is "the filter
- * does not work", with nothing anywhere to say which of the two answered.
+ * (guard 46), and the minutes are the ledger's. Every clock rule — the pause,
+ * the windows with their skips, the sitting and its break, the day's budget
+ * (guard 50) — is `ScreenTime.decide` in `:core`, the engine a television
+ * runs (guard 84). The sitting it is decided over is this browser's own, kept
+ * by [HubWatchMeter] from the beats it watches. It always asks as a viewer
+ * that is not listening: a browser has no sound-only mode, so a window marked
+ * "Allow listening" blocks it outright, as it blocks a television. A second
+ * copy of any of these would not throw and would not log — it would let a
+ * video the television hides play on a tablet, and what a parent reports is
+ * "the filter does not work", with nothing anywhere to say which of the two
+ * answered.
  *
  * **It stops nobody watching anything by itself.** This is a verdict, not an
  * enforcer: the hub cannot reach into a television, and a device's own
@@ -58,6 +66,15 @@ class HubPolicy(
     private val screening: ScreeningStore,
     /** Public for the kid routes that read the index beside the catalogue (a channel's playlists); the rules stay here. */
     val index: ChannelIndex,
+    /**
+     * A browser's sitting, from the meter that watches its beats —
+     * `HubWatchMeter.sitting`, given today's grant ids. Before [now] so every
+     * caller that passes the clock as a trailing lambda still does; defaults
+     * to a fresh sitting for a caller that holds no meter, which measures no
+     * break.
+     */
+    private val sittingOf: (viewer: String, kidId: String?, grantIds: Set<String>) -> ScreenTime.SittingState =
+        { _, _, _ -> ScreenTime.SittingState() },
     private val now: () -> Long = { System.currentTimeMillis() }
 ) {
 
@@ -105,7 +122,22 @@ class HubPolicy(
          * on it, and the words have to stop promising tomorrow when there
          * is no tomorrow attached to the pause.
          */
-        val sayKey: String = reason
+        val sayKey: String = reason,
+        /** The window refusing, by its name, for the child's sentence; null for every other reason. */
+        val windowLabel: String? = null,
+        /**
+         * When a window or a break lifts, as a minute of the family's day —
+         * what a sentence names, spelled by the page's household
+         * (`KidWords.clock`). Null when nothing knows, or no zone was named
+         * to read the instant in.
+         */
+        val reopensAtMinute: Int? = null,
+        /**
+         * What is left before each rule that could stop watching will, from
+         * `ScreenTime.remaining` — on an allowed verdict only. The kid routes
+         * take the first of them as the page's next stop, apart from the day.
+         */
+        val remaining: List<Remaining> = emptyList()
     )
 
     companion object {
@@ -125,6 +157,8 @@ class HubPolicy(
         const val NEEDS_HOME_ZONE = "needs-home-zone"
         const val PAUSED = "paused"
         const val WINDOW = "window"
+        /** This browser's sitting reached its cap and its break is running. */
+        const val BREAK = "break"
         const val OUT_OF_TIME = "out-of-time"
     }
 
@@ -177,73 +211,110 @@ class HubPolicy(
         return clock(config, config.limitsFor(kidId), kidId, viewer)
     }
 
+    /**
+     * The rules a browser's sitting is measured under, and today's grants by
+     * id — what [HubWatchMeter] reads on every beat (`rulesFor`), fresh,
+     * because a parent may have changed the break or granted time since the
+     * last one. Null when this hub holds no config it can read: then nothing
+     * is measured, and [mayPlay] refuses anyway.
+     *
+     * Today's grants only when the family named a zone; with none there is no
+     * day a grant could be for, and the meter takes no grant's lift.
+     */
+    fun sittingRules(kidId: String?): HubWatchMeter.SittingRules? {
+        val config = runCatching { store.load() }.getOrNull() ?: return null
+        val day = FamilyDay.zoneOrNull(config.homeZone)?.let { FamilyDay.of(now(), it) }
+        return HubWatchMeter.SittingRules(
+            config.limitsFor(kidId),
+            day?.let { d -> config.grantsFor(kidId, d).mapTo(HashSet()) { it.id } }.orEmpty()
+        )
+    }
+
     private fun clock(
         config: Whitelist,
         limits: Limits,
         kidId: String?,
         viewer: String?
     ): Decision {
-        // A parent's pause first, and outside the zone gate below on purpose:
-        // it is an instant on the wall clock, compared against another
-        // instant, and answering it needs no calendar at all. A hub that
-        // refused to honour a pause because nobody had set a timezone would be
-        // failing OPEN on the strictest rule the app has.
-        if (now() < (limits.pausedUntilMillis ?: 0L)) {
-            // The parent's own log line. The child's words come from
-            // KidWords.refusal, which the kid routes pick by the same
-            // question — a pause with no end must not promise tomorrow.
-            return no(
+        val at = now()
+        // The one calendar this box may read is the family's (guard 27): a
+        // day and a week only when a parent named a zone. Without one the
+        // engine refuses a rule that needs a day and still decides a pause
+        // and a sitting, which need none — a hub that refused to honour a
+        // pause for want of a timezone would be failing OPEN on the strictest
+        // rule the app has.
+        val zone = FamilyDay.zoneOrNull(config.homeZone)
+        val day = zone?.let { FamilyDay.of(at, it) }
+        val week = zone?.let { ScreenTime.weekAt(at, it) }
+
+        // Grants ride the config, so a parent's "20 more minutes" reaches this
+        // box the same way it reaches a sleeping television — and by the same
+        // date-as-text rule, so two faces in two zones agree which taps are
+        // today's without agreeing when today started. They add to the day and
+        // waive every window for their minutes, from the tap (Grants.passUntil).
+        val grants = day?.let { config.grantsFor(kidId, it) }.orEmpty()
+        val bonus = Budget.bonusMs(0L, grants)
+        val pass = Grants.passUntil(grants)
+        // This browser's sitting, as the meter has watched it beat. No viewer
+        // named is no sitting to hold against the rules — the minutes still
+        // fall back to the family's whole total below.
+        val sitting = viewer?.let { sittingOf(it, kidId, grants.mapTo(HashSet()) { g -> g.id }) }
+            ?: ScreenTime.SittingState()
+        val spent = day?.let { spentMinutes(kidId, it, limits, viewer) }
+        val spentMs = (spent ?: 0) * 60_000L
+
+        // Never listening: a browser has no sound-only mode, so a window
+        // marked "Allow listening" blocks it outright, as it blocks a
+        // television (guard 84).
+        val d = ScreenTime.decide(limits, sitting, spentMs, bonus, pass, at, week, listening = false)
+        // Built from the ledger's whole minutes; a caller holding the watch
+        // meter adds its unsettled remainder with `copy(spentMs = …)`, which
+        // is why nothing here subtracts it.
+        val budgetMin = d.today?.let { (it.budgetMs / 60_000L).toInt() }
+        // A reopening instant as the minute of the family's day it falls on,
+        // which is what a sentence names; nothing without a zone to read it in.
+        val reopensAtMinute = d.reopensAt?.let { r -> zone?.let { ScreenTime.weekAt(r, it).minuteOfDay } }
+
+        return when (d.kind) {
+            ScreenTime.Kind.PAUSED -> no(
+                // The parent's own log line. The child's words come from
+                // KidWords.refusal, which the kid routes pick by the same
+                // question — a pause with no end must not promise tomorrow.
                 PAUSED,
                 if (limits.pausedIndefinitely) "a parent has paused watching until they turn it back on"
                 else "a parent has paused watching",
                 sayKey = if (limits.pausedIndefinitely) "paused-open" else PAUSED
             )
-        }
-
-        val zone = FamilyDay.zoneOrNull(config.homeZone)
-        if (zone == null) {
-            if (limits.windows.isNotEmpty() || Budget.configured(limits)) {
-                return no(
-                    NEEDS_HOME_ZONE,
-                    "this kid has a bedtime or a daily budget and nobody has set the " +
-                        "family's home timezone, so this hub cannot tell what day it is here"
-                )
-            }
-            // Nothing left that a day would decide.
-            return yes("no time rules apply to this kid")
-        }
-
-        val day = FamilyDay.of(now(), zone)
-        val (dayOfWeek, minuteOfDay) = FamilyDay.clockAt(now(), zone)
-
-        TimeWindows.activeAt(limits.windows, dayOfWeek, minuteOfDay)?.let { w ->
-            return no(WINDOW, "${w.label} is on now", day = day)
-        }
-
-        // Grants ride the config, so a parent's "20 more minutes" reaches this
-        // box the same way it reaches a sleeping television — and by the same
-        // date-as-text rule, so two faces in two zones agree which taps are
-        // today's without agreeing when today started.
-        val bonus = Budget.bonusMs(0L, config.grantsFor(kidId, day))
-        val budget = Budget.dayMs(limits, Budget.isWeekend(dayOfWeek), bonus)
-            ?: return yes("no daily budget is set", day = day)
-
-        val spent = spentMinutes(kidId, day, limits, viewer)
-        val budgetMin = (budget / 60_000L).toInt()
-        // The same numbers, kept apart. Built from the ledger's whole minutes;
-        // a caller holding the watch meter adds its unsettled remainder with
-        // `copy(spentMs = …)`, which is why nothing here subtracts it.
-        val today = Budget.today(limits, dayOfWeek, 0L, config.grantsFor(kidId, day), spent * 60_000L)
-        if (spent * 60_000L >= budget) {
-            return no(
-                OUT_OF_TIME, "$spent of $budgetMin minutes used today",
-                day = day, spent = spent, budgetMin = budgetMin, today = today
+            ScreenTime.Kind.NEEDS_HOME_ZONE -> no(
+                NEEDS_HOME_ZONE,
+                "this kid has a bedtime or a daily budget and nobody has set the " +
+                    "family's home timezone, so this hub cannot tell what day it is here"
             )
+            ScreenTime.Kind.WINDOW -> no(
+                WINDOW, "${d.window?.label} is on now",
+                day = day, windowLabel = d.window?.label, reopensAtMinute = reopensAtMinute
+            )
+            ScreenTime.Kind.BREAK -> no(
+                BREAK, "this browser's sitting reached its limit and its break is running",
+                day = day, reopensAtMinute = reopensAtMinute
+            )
+            ScreenTime.Kind.OUT_OF_TIME -> no(
+                OUT_OF_TIME, "$spent of $budgetMin minutes used today",
+                day = day, spent = spent, budgetMin = budgetMin, today = d.today
+            )
+            ScreenTime.Kind.OK -> {
+                val left = ScreenTime.remaining(limits, sitting, spentMs, bonus, pass, at, week)
+                when {
+                    week == null -> yes("no rule here needs a day", remaining = left)
+                    d.today == null || budgetMin == null || spent == null ->
+                        yes("no daily budget is set", day = day, remaining = left)
+                    else -> yes(
+                        "${budgetMin - spent} minutes left today",
+                        day = day, spent = spent, budgetMin = budgetMin, today = d.today, remaining = left
+                    )
+                }
+            }
         }
-        return yes(
-            "${budgetMin - spent} minutes left today",
-            day = day, spent = spent, budgetMin = budgetMin, today = today
-        )
     }
 
     /**
@@ -389,14 +460,17 @@ class HubPolicy(
         spent: Int? = null,
         budgetMin: Int? = null,
         today: Budget.Today? = null,
-        sayKey: String = reason
-    ) = Decision(false, reason, detail, day, spent, budgetMin, today, sayKey)
+        sayKey: String = reason,
+        windowLabel: String? = null,
+        reopensAtMinute: Int? = null
+    ) = Decision(false, reason, detail, day, spent, budgetMin, today, sayKey, windowLabel, reopensAtMinute)
 
     private fun yes(
         detail: String,
         day: String? = null,
         spent: Int? = null,
         budgetMin: Int? = null,
-        today: Budget.Today? = null
-    ) = Decision(true, OK, detail, day, spent, budgetMin, today)
+        today: Budget.Today? = null,
+        remaining: List<Remaining> = emptyList()
+    ) = Decision(true, OK, detail, day, spent, budgetMin, today, remaining = remaining)
 }

@@ -1,5 +1,7 @@
 package io.yosemitekids.hub
 
+import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.ScreenTime
 import io.yosemitekids.app.data.UsageLedger
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -41,17 +43,44 @@ import java.security.SecureRandom
  * rather than from anything the page hands over. Until that exists this is a
  * counting primitive with no route, on purpose.
  *
+ * **It measures the sitting as well as the minutes.** A device keeps its
+ * sitting in preferences and moves it on every five-second tick; a browser's
+ * is kept here, one per browser, and moved on every beat by the same
+ * [ScreenTime.afterTick] — so a tablet takes the break a television takes, and
+ * a skipped break is skipped once per browser, as once per device. Each beat
+ * reads the rules fresh ([rulesFor]), because a parent may have changed the
+ * break since the last one, and takes a grant's lift by id, as a device's
+ * `applyGrants` does: a timestamp mark would drop a grant from a phone whose
+ * clock is behind this box's. `HubPolicy` reads the sitting back through
+ * [sitting] when it decides.
+ *
  * In memory only, like [HubSessions] and for the same reason. A restart
  * forgets the mark and mints a new salt, so a browser's minutes land in a new
  * cell — which still counts, because browsers are summed as a group
- * ([HubUsage.minutesFor]). Nothing about a watching session is worth writing
- * to a volume a family backs up.
+ * ([HubUsage.minutesFor]). It also forgets the sitting and which breaks were
+ * skipped: a fresh sitting, and a pass usable once more that day, which is
+ * the lenient direction the minutes already chose. Nothing about a watching
+ * session is worth writing to a volume a family backs up.
+ *
+ * A family with no zone still gets its sitting measured — only a sitting
+ * length and a break, the one kind of family that never has a zone stamped,
+ * needs no day for either — and no minute is filed, because a minute with no
+ * day has no cell to go in.
  */
 class HubWatchMeter(
     private val usage: HubUsage,
+    /**
+     * A kid's sitting rules and today's grant ids, read on every beat —
+     * `HubPolicy.sittingRules`. Null measures no sitting: the default, so a
+     * caller that only counts minutes needs none.
+     */
+    private val rulesFor: (kidId: String?) -> SittingRules? = { null },
     /** Passed in so tests need no clock, like every other hub class. */
     private val now: () -> Long = { System.currentTimeMillis() }
 ) {
+
+    /** What a beat needs to move a sitting: the kid's rules, and today's grants by id. */
+    data class SittingRules(val limits: Limits, val grantIds: Set<String>)
 
     companion object {
         /**
@@ -79,12 +108,19 @@ class HubWatchMeter(
 
         /** Cell ids are this many hex characters after the prefix. */
         private const val ID_HEX = 12
+
+        /** A meter's day when the family has named no zone: a sitting with no minutes. */
+        private const val NO_DAY = ""
     }
 
     private class Meter(var day: String, var kid: String?) {
         var lastBeatAt = 0L
         var accruedMs = 0L
         var creditedMinutes = 0
+        /** This browser's sitting: a device's four prefs keys, held in memory. */
+        var sitting = ScreenTime.SittingState()
+        /** The grants whose lift this sitting has taken, by id. */
+        var grantsTaken: Set<String> = emptySet()
     }
 
     /**
@@ -129,30 +165,54 @@ class HubWatchMeter(
      *
      * The first beat of a session credits nothing — it plants the mark. That
      * is the honest reading: the hub has watched no time pass yet.
+     *
+     * The same elapsed time moves the sitting, through [ScreenTime.afterTick],
+     * whether or not there is a day to file minutes under.
      */
     fun beat(clientKey: String, kidId: String?): Int {
-        val day = usage.today() ?: return -1
+        val day = usage.today()
+        // Outside this class's lock: it reads the config, which holds a lock
+        // of its own.
+        val rules = rulesFor(kidId)
+        // No day and no sitting to measure is nothing to keep at all.
+        if (day == null && rules?.limits?.let(ScreenTime::measuresSitting) != true) return -1
+        val key = day ?: NO_DAY
         val id = ledgerId(clientKey)
         val credited: Int
         synchronized(lock) {
             var m = meters[id]
             // A new day, or the same browser now watching as a different kid,
             // is a different cell: the accrual restarts rather than carrying
-            // one child's minutes onto another's budget.
-            if (m == null || m.day != day || m.kid != kidId) {
-                m = Meter(day, kidId).also { it.lastBeatAt = now() }
+            // one child's minutes onto another's budget, and so does the
+            // sitting, as a device's does at its midnight rollover.
+            if (m == null || m.day != key || m.kid != kidId) {
+                m = Meter(key, kidId).also {
+                    it.lastBeatAt = now()
+                    // Grants already made are not news to a sitting that
+                    // starts now; only one made after this may lift its break.
+                    it.grantsTaken = rules?.grantIds.orEmpty()
+                }
                 meters.remove(id)
                 meters[id] = m
                 while (meters.size > MAX_LIVE) {
                     meters.remove(meters.keys.first())
                 }
-                return 0
+                return if (day == null) -1 else 0
             }
             // Clamped at both ends. A clock that stepped backwards must credit
             // nothing rather than a negative; a gap longer than MAX_GAP_MS is
             // time this hub did not see pass.
             val elapsed = (now() - m.lastBeatAt).coerceIn(0L, MAX_GAP_MS)
             m.lastBeatAt = now()
+            if (rules != null) {
+                val fresh = rules.grantIds - m.grantsTaken
+                if (fresh.isNotEmpty()) {
+                    m.sitting = ScreenTime.afterGrant(m.sitting)
+                    m.grantsTaken = m.grantsTaken + fresh
+                }
+                m.sitting = ScreenTime.afterTick(rules.limits, m.sitting, elapsed, now()).state
+            }
+            if (day == null) return -1
             m.accruedMs += elapsed
             // Rounded down, so the ledger is never ahead of what was actually
             // watched — the same rule a device's cell follows.
@@ -184,6 +244,24 @@ class HubWatchMeter(
         val m = meters[ledgerId] ?: return 0L
         if (m.day != usage.today() || m.kid != kidId) return 0L
         (m.accruedMs - m.creditedMinutes * 60_000L).coerceIn(0L, 59_999L)
+    }
+
+    /**
+     * This browser's sitting as `HubPolicy` should judge it: the meter's own,
+     * or a fresh one when this hub has not watched this browser beat for
+     * [kidId] today. Read-only, under the lock the beats take.
+     *
+     * A grant in [grantIds] that the sitting has not yet taken lifts its break
+     * here at once, without being kept — a child whose parent just granted
+     * time may press play before the next beat, and must not be refused for a
+     * break the grant already ended. The next beat keeps the lift.
+     */
+    fun sitting(ledgerId: String, kidId: String?, grantIds: Set<String>): ScreenTime.SittingState = synchronized(lock) {
+        val m = meters[ledgerId] ?: return ScreenTime.SittingState()
+        // usage.today() inside the lock, as unsettledMs reads it: meter, then
+        // store, never the other way round.
+        if (m.kid != kidId || m.day != (usage.today() ?: NO_DAY)) return ScreenTime.SittingState()
+        if ((grantIds - m.grantsTaken).isNotEmpty()) ScreenTime.afterGrant(m.sitting) else m.sitting
     }
 
     /** Live meters, for a test and for a health line. Never a promise about who. */

@@ -93,6 +93,38 @@ object FamilyDay {
         id?.takeIf { it.isNotBlank() }?.let { runCatching { ZoneId.of(it) }.getOrNull() }
 
     /**
+     * Whether a browser sending [acceptLanguage] belongs to a household that
+     * reads a clock in 24 hours — the hub's stand-in for a device's own
+     * 12/24-hour setting, which a browser never sends but whose language it
+     * sends with every request. True when this JVM's short time pattern for
+     * the header's first language has no 12-hour field ("HH:mm" for en-GB
+     * and de, "h:mm a" for en-US); false with no header, a wildcard, or one
+     * that does not parse — the 12-hour spelling the product already had.
+     *
+     * The test is for the hour field rather than for an am/pm marker,
+     * because some languages mark the half of the day with a word of their
+     * own ("B" in the pattern) and are still 12-hour; quoted literals are
+     * dropped first, so a pattern like Canadian French's "HH 'h' mm" is read
+     * as the 24 hours it is.
+     *
+     * Display only. It chooses how a reopening time is spelled in a sentence
+     * and never what a rule decides, so a browser that lies about its
+     * language changes the look of "7:00am" and nothing else.
+     */
+    fun uses24h(acceptLanguage: String?): Boolean = runCatching {
+        val tag = acceptLanguage?.substringBefore(',')?.substringBefore(';')?.trim().orEmpty()
+        if (tag.isEmpty() || tag == "*") return false
+        // A tag that does not parse comes back as the root locale, whose
+        // pattern is 24-hour; that is not a household saying so.
+        val locale = java.util.Locale.forLanguageTag(tag).takeIf { it.language.isNotEmpty() } ?: return false
+        val pattern = java.time.format.DateTimeFormatterBuilder.getLocalizedDateTimePattern(
+            null, java.time.format.FormatStyle.SHORT, java.time.chrono.IsoChronology.INSTANCE, locale
+        )
+        val fields = pattern.replace(Regex("'[^']*'"), "")
+        'h' !in fields && 'K' !in fields
+    }.getOrDefault(false)
+
+    /**
      * The later of [previous] and [candidate] — the day a device writes under
      * next.
      *

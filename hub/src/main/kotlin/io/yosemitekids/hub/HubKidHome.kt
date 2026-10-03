@@ -2,6 +2,7 @@ package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.KidHome
+import io.yosemitekids.app.data.LimitKind
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA_DESC
 import io.yosemitekids.app.data.CHANNEL_ORDER_RANDOM
@@ -13,6 +14,7 @@ import io.yosemitekids.app.ui.HOME_SHELVES
 import io.yosemitekids.app.ui.HomeShelf
 import io.yosemitekids.app.ui.KID_DARK
 import io.yosemitekids.app.ui.KidSurface
+import io.yosemitekids.app.ui.KidWords
 import io.yosemitekids.app.ui.PinnableSource
 import io.yosemitekids.app.ui.VideoItem
 import io.yosemitekids.app.ui.defaultFilterFor
@@ -171,9 +173,12 @@ class HubKidHome(
      * The whole home screen for one kid.
      *
      * [viewer] is the ledger id the caller derived from its own credential —
-     * never from a request — and reaches [HubPolicy.timeFor] for the countdown.
+     * never from a request — and reaches [HubPolicy.timeFor] for the countdown,
+     * the block a play press would meet and the next stop ([clockJson]); [h24]
+     * is how this browser's household reads a clock, for the times those
+     * sentences and the blocked-times list name.
      */
-    fun home(kidId: String, viewer: String?): JSONObject {
+    fun home(kidId: String, viewer: String?, h24: Boolean = false): JSONObject {
         val config = runCatching { store.load() }.getOrNull()
         val catalogue = policy.catalogueFor(kidId)
         val watched = history.pointsFor(kidId)
@@ -187,7 +192,11 @@ class HubKidHome(
         val out = JSONObject()
         out.put("kid", kidJson(kidId))
         out.put("theme", themeJson(kidId))
-        out.put("time", timeJson(kidId, viewer))
+        val clock = clockJson(kidId, viewer, h24)
+        out.put("time", clock.time)
+        out.put("block", clock.block)
+        out.put("stop", clock.stop)
+        out.put("windows", windowsJson(kidId, h24))
         // The rows a parent added by hand (HomeRowKind: a playlist or a channel
         // as a home row), each resolved to a name and its first videos this kid
         // may see; the section list borrows the name so the page draws it.
@@ -362,7 +371,7 @@ class HubKidHome(
         return JSONObject()
             .put("kid", kidJson(kidId))
             .put("theme", themeJson(kidId))
-            .put("time", timeJson(kidId, viewer))
+            .put("time", clockJson(kidId, viewer, h24 = false).time)
             .put("shelves", shelves)
     }
 
@@ -807,20 +816,20 @@ class HubKidHome(
      * same screen a minute apart". There were two shapes, and when the seconds
      * arrived only one of them got them.
      */
-    internal fun timeJson(kidId: String, viewer: String?): Any {
-        val verdict = policy.timeFor(kidId, viewer)
+    internal fun timeJson(kidId: String, viewer: String?): Any = clockJson(kidId, viewer, h24 = false).time
+
+    /**
+     * [timeJson]'s block from a verdict already taken, and the meter's
+     * unsettled remainder ([clockJson] reads both once for all three blocks).
+     */
+    private fun dayJson(verdict: HubPolicy.Decision, unsettled: Long): Any {
         val ledgered = verdict.today ?: return JSONObject.NULL
-        // The seconds the ledger has not written down yet. Without them the
-        // last minute is a lie: a child reads "1 minute left" for sixty
-        // seconds and then stops mid-sentence.
-        //
         // Folded into `spent` rather than subtracted from `left` afterwards,
         // which is the whole repair here. It used to come off `leftSeconds`
         // alone, so the seconds and the sentence beside them in the same
         // payload were computed from two different numbers — a countdown
         // saying two things on one screen, which is the exact failure this
         // function was made `internal` to stop.
-        val unsettled = viewer?.let { meter?.unsettledMs(it, kidId) } ?: 0L
         val today = ledgered.copy(spentMs = ledgered.spentMs + unsettled)
         val leftSeconds = today.leftMs / 1000L
         return JSONObject()
@@ -841,10 +850,84 @@ class HubKidHome(
             // The sentence, from :core, so the tablet and the television count
             // down in the same words — and from the SAME seconds as the
             // numbers above it.
-            .put("say", io.yosemitekids.app.ui.KidWords.timeLeft(leftSeconds))
-            .put("low", leftSeconds <= io.yosemitekids.app.ui.KidWords.LOW_SECONDS)
+            .put("say", KidWords.timeLeft(leftSeconds))
+            .put("low", leftSeconds <= KidWords.LOW_SECONDS)
             .put("allowed", verdict.allowed)
             .put("reason", verdict.reason)
+    }
+
+    /**
+     * The three clock blocks one payload carries — the day, the block a play
+     * press would meet, and the next stop — from ONE verdict, so the three
+     * cannot describe two different moments.
+     */
+    internal data class ClockJson(val time: Any, val block: Any, val stop: Any)
+
+    /**
+     * Everything the page draws about time, for /kid/home and every beat on
+     * /kid/progress: [ClockJson.time] is the day's countdown ([timeJson]'s
+     * block), [ClockJson.block] the hub's sentence for what a play press
+     * would meet right now (null when nothing would), and [ClockJson.stop]
+     * the first rule that will end watching — a sitting, a bedtime or the
+     * day, whichever comes first (null when none applies).
+     *
+     * `stop` is apart from `time` on purpose. The time block is one
+     * consistent day — its minutes, seconds and sentence agree with each
+     * other and with the parent's bar — and a bedtime ten minutes away does
+     * not make the day ten minutes long. A page that warns before a stop
+     * warns from `stop`; one that draws the day draws `time`. [h24] spells
+     * the reopening time the way this browser's household reads a clock.
+     */
+    internal fun clockJson(kidId: String, viewer: String?, h24: Boolean): ClockJson {
+        val verdict = policy.timeFor(kidId, viewer)
+        // The seconds the ledger has not written down yet. Without them the
+        // last minute is a lie: a child reads "1 minute left" for sixty
+        // seconds and then stops mid-sentence.
+        val unsettled = viewer?.let { meter?.unsettledMs(it, kidId) } ?: 0L
+        val block: Any =
+            if (verdict.allowed) JSONObject.NULL
+            else JSONObject().put("reason", verdict.reason).put("say", say(verdict, h24))
+        // The meter's sitting is current to the last beat; only the day's
+        // minutes have an unwritten remainder, so only the budget loses it.
+        val stop: Any = verdict.remaining
+            .minOfOrNull { r -> if (r.kind == LimitKind.BUDGET) (r.ms - unsettled).coerceAtLeast(0L) else r.ms }
+            ?.let { ms ->
+                val seconds = ms / 1000L
+                JSONObject()
+                    .put("seconds", seconds)
+                    .put("say", KidWords.timeLeft(seconds))
+                    .put("low", seconds <= KidWords.LOW_SECONDS)
+            }
+            ?: JSONObject.NULL
+        return ClockJson(dayJson(verdict, unsettled), block, stop)
+    }
+
+    /**
+     * What a CHILD reads about a refusal: KidWords.refusal over the verdict's
+     * code, the window's name and the reopening time — the call a device
+     * makes with the same three arguments, so a bedtime is one sentence on
+     * the television and in the browser.
+     */
+    internal fun say(v: HubPolicy.Decision, h24: Boolean): String =
+        KidWords.refusal(v.sayKey, v.windowLabel, v.reopensAtMinute?.let { KidWords.clock(it, h24) })
+
+    /**
+     * This kid's blocked windows as the phone's You card lists them: every
+     * window the rules hold, named and spanned in KidWords' words, whether
+     * or not one is skipped tonight — the card says when watching stops on
+     * an ordinary day, and the banner says what is true now.
+     */
+    private fun windowsJson(kidId: String, h24: Boolean): JSONArray {
+        val out = JSONArray()
+        val windows = runCatching { store.load().limitsFor(kidId).windows }.getOrNull().orEmpty()
+        for (w in windows) {
+            out.put(
+                JSONObject()
+                    .put("label", KidWords.windowLabel(w.label))
+                    .put("span", KidWords.windowSpan(w.startMin, w.endMin, h24))
+            )
+        }
+        return out
     }
 
     /**

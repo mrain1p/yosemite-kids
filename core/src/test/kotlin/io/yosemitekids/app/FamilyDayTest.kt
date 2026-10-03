@@ -93,4 +93,17 @@ class FamilyDayTest {
         assertEquals(-1L, FamilyDay.daysAfter("2026-09-04", "2026-09-05"))
         assertNull(FamilyDay.daysAfter("rubbish", "2026-09-05"))
     }
+
+    @Test
+    fun `a browser's language says how its household reads a clock`() {
+        // The hub's stand-in for a device's 12/24-hour setting: spelling only,
+        // and the 12-hour spelling the product had whenever it cannot tell.
+        assertEquals(false, FamilyDay.uses24h("en-US,en;q=0.9"))
+        assertEquals(true, FamilyDay.uses24h("en-GB"))
+        assertEquals(true, FamilyDay.uses24h("de-DE,de;q=0.8"))
+        assertEquals(false, FamilyDay.uses24h(null))
+        assertEquals(false, FamilyDay.uses24h(""))
+        assertEquals(false, FamilyDay.uses24h("*"))
+        assertEquals(false, FamilyDay.uses24h("not a language at all"))
+    }
 }

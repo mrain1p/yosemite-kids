@@ -7,10 +7,12 @@ import io.yosemitekids.app.data.Pin
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SourceKind
+import io.yosemitekids.app.data.TimeWindow
 import io.yosemitekids.app.data.Video
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.ui.HOME_SHELVES
+import io.yosemitekids.app.ui.KidWords
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -304,5 +306,47 @@ class HubKidHomeTest {
             "the blocked video is still the channel's poster",
             channel.getString("thumb").contains("mariokart01")
         )
+    }
+
+    // --- what the page is told about time ---------------------------------
+
+    private val bedtime = TimeWindow(id = "b", label = "Bedtime", startMin = 21 * 60, endMin = 7 * 60)
+
+    @Test
+    fun `home carries the kid's windows, spelled for the browser's clock`() {
+        val home = setUp(limits = Limits(windows = listOf(bedtime)))
+        val twelve = home.home(leo, null, h24 = false).getJSONArray("windows").getJSONObject(0)
+        assertEquals("Bedtime", twelve.getString("label"))
+        assertEquals("a window crossing midnight names its start", "9:00pm", twelve.getString("span"))
+        val twentyFour = home.home(leo, null, h24 = true).getJSONArray("windows").getJSONObject(0)
+        assertEquals("21:00", twentyFour.getString("span"))
+    }
+
+    @Test
+    fun `home carries the block a play would meet, in the hub's words`() {
+        // 21:00 in Auckland: inside bedtime, which lifts at seven.
+        val block = setUp(limits = Limits(windows = listOf(bedtime))).home(leo, null).getJSONObject("block")
+        assertEquals("window", block.getString("reason"))
+        assertEquals(KidWords.refusal("window", "Bedtime", "7:00am"), block.getString("say"))
+        assertEquals(JSONObject.NULL, setUp().home(leo, null).get("block"))
+    }
+
+    @Test
+    fun `the stop is whichever rule ends watching first, and the day stays the day`() {
+        val soon = TimeWindow(id = "b", label = "Bedtime", startMin = 21 * 60 + 10, endMin = 7 * 60)
+        val home = setUp(limits = Limits(weekdayMinutes = 60, weekendMinutes = 60, windows = listOf(soon)))
+            .home(leo, null)
+        val stop = home.getJSONObject("stop")
+        assertEquals("bedtime is ten minutes away, the budget an hour", 600L, stop.getLong("seconds"))
+        assertEquals(KidWords.timeLeft(600), stop.getString("say"))
+        assertEquals("the day's countdown is still the day's", 60, home.getJSONObject("time").getInt("leftMinutes"))
+    }
+
+    @Test
+    fun `a break refusal carries its time in the household's spelling`() {
+        val home = setUp()
+        val onBreak = HubPolicy.Decision(false, HubPolicy.BREAK, "", reopensAtMinute = 19 * 60 + 10)
+        assertEquals(KidWords.breakUntil("19:10"), home.say(onBreak, h24 = true))
+        assertEquals(KidWords.breakUntil("7:10pm"), home.say(onBreak, h24 = false))
     }
 }

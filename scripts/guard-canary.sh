@@ -269,6 +269,7 @@ APP=app/src/main/java/io/yosemitekids/app/YosemiteKidsApp.kt
 SETTINGS=core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt
 KIDSURF=core/src/main/kotlin/io/yosemitekids/app/ui/KidSurface.kt
 HUBWEB=hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
+HUBPOLICY=hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt
 RAILS=app/src/main/java/io/yosemitekids/app/ui/PlaylistShelves.kt
 HUBCRAWL=hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt
 # Built from parts so the doc-path guard in check.sh does not look for a plan
@@ -605,6 +606,20 @@ canary 83 "$SETTINGSUI" \
   "the parent PIN's check renamed so the scan no longer finds it" \
   "finds no code-line call matching" \
   'sed -i "s/settings[.]checkPin(pin)/settings.verifyPinCanary(pin)/" "$SETTINGSUI"'
+
+# One screen-time engine: the hub deciding a browser's clock half without
+# it, which is the subset the browser ran for a season with nothing to say so.
+canary 84 "$HUBPOLICY" \
+  "the browser judged by a second engine again" \
+  "HubPolicy no longer decides the clock half through ScreenTime.decide" \
+  'sed -i "s/ScreenTime[.]decide(/ScreenTimeCanary.decide(/" "$HUBPOLICY"'
+
+# The other half: a window tested beside the engine, on the device, which is
+# exactly how SessionGuard and HubPolicy came to answer two different ways.
+canary 84 "$GUARD" \
+  "a bedtime tested beside the engine instead of inside it" \
+  "a screen-time rule is evaluated outside ScreenTime" \
+  'sed -i "/    private fun week(now: Long)/i\    private val canaryWindow = TimeWindows.activeAt(emptyList(), 1, 0)" "$GUARD"'
 
 echo
 if [ "$failed" -gt 0 ]; then

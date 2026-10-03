@@ -111,9 +111,20 @@ class HubServer(
      * second HubPolicy over there: two answers to "may this child watch this"
      * is the failure guard 46 exists for, and it would not throw — it would
      * let a browser play what a television hides.
+     *
+     * Each reads the other: the policy judges a browser on the sitting the
+     * meter keeps, and the meter measures that sitting under the rules the
+     * policy reads. So each refers to the other through a lambda, which runs
+     * only when a request arrives — never during construction, when the
+     * second of the two does not exist yet — and the types are written out,
+     * because inferring either would need the other first.
      */
-    private val policy = HubPolicy(store, ledger, screening, index, now)
-    private val meter = HubWatchMeter(ledger, now)
+    private val policy: HubPolicy = HubPolicy(
+        store, ledger, screening, index,
+        sittingOf = { viewer, kid, grantIds -> meter.sitting(viewer, kid, grantIds) },
+        now = now
+    )
+    private val meter: HubWatchMeter = HubWatchMeter(ledger, rulesFor = { kid -> policy.sittingRules(kid) }, now = now)
 
     /** Is a child watching in a browser right now? The crawl asks before it takes YouTube's attention. */
     fun anyoneWatching(): Boolean = meter.anyoneWatching()
