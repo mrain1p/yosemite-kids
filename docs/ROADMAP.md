@@ -1548,8 +1548,9 @@ either applied or deleted); `KidSurface.emptyText` read by `:app`;
 `KidSurface.forTv()` wired into what builds the rail; `Pairing.kt` split
 along its five responsibilities with `LanServer.handle` as a route table;
 `CHANNEL_LAYOUT_PLAYLISTS` retired; a guard for a KDoc detached from its
-declaration (53 today, several load-bearing). Guard 62(b)/(d) match
-non-comment text only.
+declaration (10.15 moved the displaced ones; the fifteen comment-on-KDoc
+pairs left are file-level notes or same-declaration splits, and the guard
+would have to allow them). Guard 62(b)/(d) match non-comment text only.
 
 ### 10.9 Every silent state gets a sentence
 
@@ -1646,18 +1647,28 @@ time, as the hub's always was.
 
 ### 10.15 Text that now says the wrong thing
 
-Fixed with this round: `ARCHITECTURE.md`'s sync-loop paragraph and screen-
-time table. Still to fix, each a few lines: the data-on-disk table (sixteen
-stores missing; `HOW-IT-WORKS.md` §10 is the inventory until then);
-`HUB.md`'s volume list and `/health` sample; `LAN-API.md`'s `/login` and
-`/logout` rows (a cookie the hub never sets); `hub/build.gradle.kts`'s
-header; `Whitelist.pins` and `MainViewModel.pinnedUrls` KDocs ("nothing sets
-it yet" — the editor shipped); `MainActivity`'s "once-a-day" update comment;
-guard 36's TEMPORARY note whose exemption list is empty; `SettingsSurface`'s
-`channelOrder` caveat (Latest video does not fall back); `KidSurface`'s
-history "same cap" (120 vs 60); `DesignTokens`' `KidGeometryParityTest`,
-which does not exist; `HubServer`'s displaced `/enrol` KDoc and two
-pre-single-port comments.
+**Done** (96ada27). Every text this item named now matches the code, and the
+list was short. `ARCHITECTURE.md`'s data-on-disk table is the device's whole
+inventory (`usage{sfx}` apart from `channel_usage{sfx}`, `guess_lock`, the
+one-key `l_json` mirror) with the backup set under it. `HUB.md` has the
+thirteen volume entries, `configOk` on `/health`, the routes that really are
+open, and the crawl's fixed delay. `LAN-API.md` has three open device routes,
+the real `/status` and `POST /config` shapes, `/login` and `/logout` on
+`X-Session`, four security headers, and no second listener. `DEV.md`'s
+outbound table and `SETUP.md`'s walkthrough (no Save button) are current.
+The pre-daily-cap budget formula and the pre-single-port wording were in
+more KDocs than the two named, and every displaced KDoc the stacked-KDoc
+scan found sits on its own declaration now, or is gone with the call it
+described. Guard 62's clauses are lettered (e) to (g) in file order. Two
+code edits change no behaviour: a dead import, and Theme.kt's unreachable
+light arm.
+
+Deliberately left: a guard for a KDoc stacked on another comment, because
+the fifteen pairs left are legitimate file-level notes and same-declaration
+splits that would need rewriting first, which is 10.16's gate work; `Updater`'s `last_check_at`
+write that nothing reads, which is code rather than text; and the accurate
+split KDocs in `ConfigJson` and `ConfigMerge`, left alone because moving
+them is churn in sync-skill files.
 
 ### 10.16 The gate's reach
 
