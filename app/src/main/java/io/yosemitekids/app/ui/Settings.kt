@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.DeviceLocks
+import io.yosemitekids.app.data.FirstKid
 import io.yosemitekids.app.data.GuessLock
 import io.yosemitekids.app.data.LanClient
 import io.yosemitekids.app.data.LanServer
@@ -515,44 +516,30 @@ private fun AdminScreen(
             // recoverable read error into permanent data loss.
             if (c.profiles.isNotEmpty() || configStore.degraded) c
             else {
-                // Every family has a kid: rules, grants and pauses all live on
-                // the kid's page now, so a kid-less config would have nowhere
-                // to edit them. The family's existing setup becomes "Kid" —
-                // the upgrade story stays "what you had, now with a name".
-                // Done here, on the admin phone only, so the id is minted once
-                // and reaches every device by the usual push; a TV inventing
-                // its own would never agree with the phone's fingerprint.
-                val kid = io.yosemitekids.app.data.Profile(
-                    // Derived from the config being migrated, not random: two
-                    // parent phones that each open Settings on the same
-                    // kid-less config must mint the *same* kid. A random id
-                    // gives two, and today's whole-file last-writer-wins hides
-                    // that by discarding one — a merge would keep both, and
-                    // the family would find two copies of their child. Same
-                    // 8-hex shape as Profile.newId; the config has no profiles
-                    // yet, so it cannot collide with one.
-                    id = ConfigJson.fingerprint(c),
-                    name = "Kid",
-                    age = c.ai.childAge,
-                    limits = c.limits.copy(pausedUntilMillis = null)
-                )
-                val migrated = c.copy(
-                    profiles = listOf(kid),
-                    // The rules moved to the kid; only "pause everyone" stays.
-                    limits = Limits(pausedUntilMillis = c.limits.pausedUntilMillis)
-                )
-                // base = c, so the migration is stamped as one deliberate act
-                // by this phone rather than as "everything changed".
-                val saved = configStore.save(
-                    migrated, base = c,
-                    who = pairingStore.myName(), by = pairingStore.by()
-                )
-                saved?.json?.let { json ->
-                    io.yosemitekids.app.data.LanPushScope.scope.launch {
-                        pairingStore.paired().forEach { LanClient.pushConfig(it, json) }
+                // A kid-less config that holds rules, blocked times or a
+                // screening age is a family from before kids existed, and
+                // only a kid can carry those now: its setup becomes one kid
+                // called "Kid", once ("what you had, now with a name";
+                // FirstKid.migrate, which also says why the id is derived).
+                // A new install holds none of them and invents nobody - the
+                // root's "Add your first kid" card asks instead. Done here, on
+                // the admin phone only, so the id is minted once and reaches
+                // every device by the usual push; a TV inventing its own would
+                // never agree with the phone's fingerprint.
+                FirstKid.migrate(c)?.let { migrated ->
+                    // base = c, so the migration is stamped as one deliberate
+                    // act by this phone rather than as "everything changed".
+                    val saved = configStore.save(
+                        migrated, base = c,
+                        who = pairingStore.myName(), by = pairingStore.by()
+                    )
+                    saved?.json?.let { json ->
+                        io.yosemitekids.app.data.LanPushScope.scope.launch {
+                            pairingStore.paired().forEach { LanClient.pushConfig(it, json) }
+                        }
                     }
-                }
-                saved?.config ?: migrated
+                    saved?.config ?: migrated
+                } ?: c
             }
         }
     }
@@ -947,8 +934,18 @@ private fun AdminScreen(
             pairingStore = pairingStore,
             onBack = { openKid = null },
             onChanged = { p ->
-                profiles = if (profiles.any { it.id == p.id }) profiles.map { if (it.id == p.id) p else it }
-                    else profiles + p
+                when {
+                    profiles.any { it.id == p.id } -> profiles = profiles.map { if (it.id == p.id) p else it }
+                    // The first kid takes whatever rules the family still
+                    // holds, or they would be stranded where limitsFor no
+                    // longer reads them; the family keeps its pause.
+                    profiles.isEmpty() -> {
+                        val (kid, family) = FirstKid.adopt(p, limits)
+                        profiles = listOf(kid)
+                        limits = family
+                    }
+                    else -> profiles = profiles + p
+                }
             },
             onRemove = {
                 profiles = profiles.filter { it.id != kid.id }
@@ -1255,7 +1252,7 @@ private fun AdminScreen(
                     // between them, and "Add a kid" is the last row of the
                     // same card (full-02-kids.png), not a button under it.
                     SettingsCard(padded = false) {
-                        KidsSection(profiles, onOpen = { kid, isNew -> openKid = kid to isNew })
+                        KidsSection(profiles, familyLimits = limits, onOpen = { kid, isNew -> openKid = kid to isNew })
                     }
                     Spacer(Modifier.height(12.dp))
                     // Where the pause is, because that is the question a
@@ -1967,6 +1964,18 @@ private fun AdminScreen(
         // parent does most. The card carries the same state the kid's page
         // shows and the same two actions, so the detail page is for the rules
         // rather than for the routine.
+        //
+        // A family with no kid yet is asked for one here, where the parent
+        // lands, rather than handed an invented "Kid". Not on a degraded read:
+        // "no kids" there is the failure, not the family.
+        if (profiles.isEmpty() && !configStore.degraded) {
+            FirstKidCard(onAdd = { kid ->
+                val (first, family) = FirstKid.adopt(kid, limits)
+                profiles = listOf(first)
+                limits = family
+            })
+            Spacer(Modifier.height(10.dp))
+        }
         profiles.forEach { kid ->
             KidErrandCard(
                 kid = kid,

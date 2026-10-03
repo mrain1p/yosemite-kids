@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,7 +48,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.yosemitekids.app.data.FirstKid
 import io.yosemitekids.app.data.KidPassword
+import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.PROFILE_AVATARS
 import io.yosemitekids.app.data.PROFILE_COLORS
 import io.yosemitekids.app.data.PairingStore
@@ -396,6 +399,33 @@ internal fun KidPage(
             }
         }
 
+        // A new kid starts with the first kid's rules (FirstKid.newKid), and
+        // says so, ticked. Derived rather than stored: it is ticked exactly
+        // while the rules match, so editing a rule below unticks it with no
+        // state to drift. Not offered when the first kid sets no rule, where
+        // ticking and unticking would be the same.
+        val first = siblings.firstOrNull()
+        if (isNew && first != null && FirstKid.holdsRules(first.limits)) {
+            val same = FirstKid.rulesOf(limits) == FirstKid.rulesOf(first.limits)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvFocusHighlight()
+                    .clickable {
+                        limits = if (same) Limits() else FirstKid.withRulesOf(limits, first.limits)
+                    }
+                    .padding(top = 12.dp)
+            ) {
+                Checkbox(
+                    checked = same,
+                    onCheckedChange = { on ->
+                        limits = if (on) FirstKid.withRulesOf(limits, first.limits) else Limits()
+                    }
+                )
+                Text("Same rules as ${first.name}", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         RulesSection(limits, onChanged = { limits = it }) {
             if (siblings.isNotEmpty()) {
                 SettingsDivider()
@@ -408,8 +438,10 @@ internal fun KidPage(
                     siblings.forEach { sibling ->
                         TextButton(
                             modifier = Modifier.tvFocusHighlight(),
-                            // Rules only: a sibling's timeout is theirs.
-                            onClick = { limits = sibling.limits.copy(pausedUntilMillis = null) }
+                            // Rules only: a sibling's timeout and break pass
+                            // are their running state, and this kid keeps
+                            // their own.
+                            onClick = { limits = FirstKid.withRulesOf(limits, sibling.limits) }
                         ) { Text(sibling.name) }
                     }
                 }

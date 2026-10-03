@@ -100,7 +100,12 @@ for your fingerprint, or a parent PIN you set on first use).
 Do these in order. There is no Save button: every change saves itself a
 moment after you make it and goes to the TV on its own.
 
-1. **Add channels** — under *Channels & playlists*, tap **Add** → **Search
+1. **Add your first kid** — the first time you open settings, the top card
+   says **Add your first kid**: their name, age and a color. The age matters
+   if you use AI screening later. More kids go under *Kids* → **Add a kid**.
+   With **one** kid the app looks unchanged; adding a **second** kid brings
+   the "Who's watching?" screen on the TV.
+2. **Add channels** — under *Channels & playlists*, tap **Add** → **Search
    YouTube**, find a channel your kid loves and add it. Repeat. (Or browse
    the in-app **Suggested channels** directory for ready-vetted picks, or
    import an exported `whitelist.txt` file — see the
@@ -108,13 +113,12 @@ moment after you make it and goes to the TV on its own.
    Once you have two or more kids, every add asks **Who is this for?** first
    — Everyone, or the kids you pick — starting from your last answer while
    you stay in settings.
-2. **Add your kids** — under *Kids*, tap **Add a kid**: name, age, a color
-   and an avatar. The age matters if you use AI screening later. With
-   **one** kid the app looks unchanged; adding a **second** kid brings the
-   "Who's watching?" screen on the TV.
-3. **Screen time** — pick a kid, then set a daily limit, or a time per
+3. **Screen time** — open a kid, then set a daily limit, or a time per
    session and a number of sessions (set both and the smaller wins), and a
-   bedtime under *Blocked times*. **Copy rules from** a sibling saves typing.
+   bedtime under *Blocked times*. A kid you add after the first starts with
+   **Same rules as** your first kid ticked; untick it to start from no
+   rules, or change any rule to make it their own. **Copy rules from** a
+   sibling is still on every kid's page.
 4. **Optional — lock a profile**: Kids → the kid → **Set code**. The code is
    four presses of the remote's arrows/OK button, entered blind (only dots
    show on the TV) — so a younger sibling can't pick an older kid's profile.

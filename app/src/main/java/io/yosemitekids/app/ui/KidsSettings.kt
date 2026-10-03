@@ -1,5 +1,7 @@
 package io.yosemitekids.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
@@ -22,6 +25,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,12 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.yosemitekids.app.data.FirstKid
 import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Limits
-import io.yosemitekids.app.data.PROFILE_AVATARS
 import io.yosemitekids.app.data.PROFILE_COLORS
 import io.yosemitekids.app.data.Profile
 
@@ -47,9 +53,11 @@ import io.yosemitekids.app.data.Profile
 
 /**
  * The family's kids. Each row opens that kid's page ([KidPage]); adding one
- * opens the page on a fresh profile. There is always at least one kid — the
- * admin form makes a "Kid" out of a kid-less config on load — so nothing here
- * has to explain a profile-free mode any more.
+ * opens the page on a fresh profile from [FirstKid.newKid], which starts with
+ * the first kid's rules - or, for the first kid, the rules the family still
+ * holds ([familyLimits]). A new install has no kid until a parent adds one,
+ * here or on the root's card, so the add row says "Add your first kid" then;
+ * nothing invents one any more.
  *
  * Rendered inside an unpadded [SettingsCard]: one row per kid, a divider,
  * then "+ Add a kid" as a row of the same card rather than a button below it.
@@ -58,6 +66,7 @@ import io.yosemitekids.app.data.Profile
 @Composable
 fun KidsSection(
     profiles: List<Profile>,
+    familyLimits: Limits,
     onOpen: (profile: Profile, isNew: Boolean) -> Unit
 ) {
     profiles.forEach { profile ->
@@ -106,17 +115,7 @@ fun KidsSection(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .tvFocusHighlight()
-            .clickable {
-                onOpen(
-                    Profile(
-                        id = Profile.newId(),
-                        name = "",
-                        colorArgb = PROFILE_COLORS[profiles.size % PROFILE_COLORS.size],
-                        avatar = PROFILE_AVATARS[profiles.size % PROFILE_AVATARS.size]
-                    ),
-                    true
-                )
-            }
+            .clickable { onOpen(FirstKid.newKid(profiles, familyLimits), true) }
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         // Centred under the avatars above, so the column of icons reads as one.
@@ -131,10 +130,99 @@ fun KidsSection(
         }
         Spacer(Modifier.width(10.dp))
         Text(
-            "Add a kid",
+            if (profiles.isEmpty()) "Add your first kid" else "Add a kid",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.primary
         )
+    }
+}
+
+/**
+ * "Add your first kid" - the Settings root of a family with no kid yet.
+ *
+ * It replaced a kid called "Kid" that the first Settings open invented on a
+ * new install, with a name nobody chose. The parent names the first kid
+ * here, where they land; rules, bedtimes and bonus time are on the kid's own
+ * page once they exist. [onAdd] hands the kid over and the form runs
+ * [FirstKid.adopt], so any rules the family still holds move onto them.
+ */
+@Composable
+internal fun FirstKidCard(onAdd: (Profile) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var age by remember { mutableStateOf<Int?>(null) }
+    var color by remember { mutableStateOf(PROFILE_COLORS.first()) }
+    var editingAge by remember { mutableStateOf(false) }
+    SettingsCard {
+        Text("Add your first kid", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Their name, age and color. Rules, bedtimes and bonus time live on " +
+                "their page once they are added.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            singleLine = true,
+            label = { Text("Name") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        // The kid page's own age row and keypad, so the first kid is asked
+        // the same way every later one is.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .tvFocusHighlight()
+                .clickable { editingAge = true }
+                .padding(vertical = 6.dp)
+        ) {
+            Text("Age", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(
+                age?.toString() ?: "Not set",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (editingAge) {
+            ExactMinutesDialog(
+                title = "Age", initial = age ?: 7, min = 2, max = 16, allowOff = true,
+                onDismiss = { editingAge = false },
+                onPick = { editingAge = false; age = it },
+                unit = "", hint = "2–16 years", offLabel = "Not set"
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)
+        ) {
+            PROFILE_COLORS.forEach { argb ->
+                val picked = argb == color
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(argb))
+                        .border(
+                            if (picked) 2.dp else 1.dp,
+                            if (picked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                            CircleShape
+                        )
+                        .tvFocusHighlight()
+                        .clickable { color = argb }
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            enabled = name.isNotBlank(),
+            onClick = {
+                onAdd(Profile(id = Profile.newId(), name = name.trim(), age = age, colorArgb = color))
+            }
+        ) { Text("Add") }
     }
 }
 

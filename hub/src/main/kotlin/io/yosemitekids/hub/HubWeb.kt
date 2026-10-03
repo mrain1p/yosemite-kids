@@ -9,6 +9,7 @@ import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ControlKind
 import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.FamilyDay
+import io.yosemitekids.app.data.FirstKid
 import io.yosemitekids.app.data.Page
 import io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
 import io.yosemitekids.app.data.Pin
@@ -715,7 +716,13 @@ object HubWeb {
             keys.forEach { if (patch.isNull(it)) doc.remove(it) else doc.put(it, patch.get(it)) }
             mintKidIds(doc)
             refuseDistantPauses(doc, current, now)
-            val next = ConfigJson.fromJson(scrubPatch(doc, current).toString())
+            val patched = ConfigJson.fromJson(scrubPatch(doc, current).toString())
+            // A kid this patch adds starts the way one added on the phone
+            // does (FirstKid, in :core): the console sends a new kid with no
+            // limits, so the first kid of a kid-less family takes the house
+            // rules - which limitsFor would otherwise stop reading the moment
+            // the kid exists - and a later kid takes the first kid's.
+            val next = if ("profiles" in keys) FirstKid.seated(current, patched) else patched
             // Only when the patch actually named `home`. Running it on every
             // patch would re-derive a row nobody touched, and a row four cards
             // long from a build that allows four would be trimmed by an edit

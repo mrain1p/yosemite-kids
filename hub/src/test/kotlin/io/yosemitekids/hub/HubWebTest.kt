@@ -676,6 +676,49 @@ class HubWebTest {
     }
 
     @Test
+    fun theFirstKidAddedInTheBrowserTakesTheHouseRules() {
+        // Once a kid exists limitsFor reads the kid's rules, never the
+        // family's, so a first kid added with no limits used to strand the
+        // house rules and watch unlimited. FirstKid.seated, the phone's rule.
+        store.edit("test", clock) {
+            it.copy(limits = io.yosemitekids.app.data.Limits(weekdayMinutes = 60, pausedUntilMillis = clock + 60_000))
+        }
+        val session = signIn()!!
+        val kid = JSONObject().put("name", "Leo").put("age", 6)
+        assertEquals(200, post("/api/config", JSONObject().put("profiles", org.json.JSONArray().put(kid)).toString(), session).first)
+
+        val after = store.load()
+        assertEquals(io.yosemitekids.app.data.Limits(weekdayMinutes = 60), after.profiles.single().limits)
+        assertEquals("the family keeps only its pause",
+            io.yosemitekids.app.data.Limits(pausedUntilMillis = clock + 60_000), after.limits)
+    }
+
+    @Test
+    fun aLaterKidAddedInTheBrowserStartsWithTheFirstKidsRules() {
+        store.edit("test", clock) {
+            it.copy(profiles = listOf(io.yosemitekids.app.data.Profile(
+                id = "11111111", name = "Leo",
+                limits = io.yosemitekids.app.data.Limits(
+                    weekdayMinutes = 45, breakMinutes = 20,
+                    pausedUntilMillis = clock + 60_000, breakPassUntilMillis = clock + 30_000
+                )
+            )))
+        }
+        val session = signIn()!!
+        // As the page sends it: the kids it was given, and the new one with no id and no limits.
+        val kids = JSONObject(ConfigJson.toJson(store.load())).getJSONArray("profiles")
+            .put(JSONObject().put("name", "Mia").put("age", 4))
+        assertEquals(200, post("/api/config", JSONObject().put("profiles", kids).toString(), session).first)
+
+        val after = store.load()
+        assertEquals("never Leo's pause or break pass",
+            io.yosemitekids.app.data.Limits(weekdayMinutes = 45, breakMinutes = 20),
+            after.profiles.single { it.name == "Mia" }.limits)
+        assertEquals(45, after.profiles.single { it.name == "Leo" }.limits.weekdayMinutes)
+        assertEquals(clock + 60_000, after.profiles.single { it.name == "Leo" }.limits.pausedUntilMillis)
+    }
+
+    @Test
     fun anExistingKidsIdIsNeverRewritten() {
         // Moving one would orphan every stamp, overlay, grant and device
         // assignment filed under it — including the clock-minted ids families

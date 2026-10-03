@@ -610,6 +610,21 @@ family, kid and per-device pauses to the latest (on `:app` always through
 `Budget` (guard 84); `Grants`; `FamilyDay`; `KidWords`, the one vocabulary
 (guard 51).
 
+**Rules live on a kid once one exists.** `limitsFor` reads a kid's own
+limits as soon as the profile resolves, so the family block is dead then
+except for its pause. `FirstKid` in `:core` is what both faces do when a kid
+is added: the first kid takes whatever rules the house still holds (the
+family keeps only "pause everyone"), and a later kid starts with the first
+kid's rules, never their pause or break pass — the phone through its form
+(and a "Same rules as Emma" box, ticked while they match), the hub through
+`FirstKid.seated` on any patch that adds a kid, since the console sends a
+new kid with no limits. A new install has no kid until a parent adds one
+("Add your first kid" on the phone's Settings root, or the console's Kids
+page); nothing invents one. Only a kid-less config that already holds a
+rule, a blocked time or a screening age is turned into one kid called
+"Kid", once, on the admin phone (`FirstKid.migrate`, its id derived from
+the config so two phones mint the same kid).
+
 | Rule | Phone / TV | Browser |
 | --- | --- | --- |
 | Daily budget (cap, or sittings × length) | yes | yes, as one day total |

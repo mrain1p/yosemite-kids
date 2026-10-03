@@ -1724,15 +1724,17 @@
     nameIn.placeholder = "New kid's name";
     nameIn.style.maxWidth = "220px";
     add.appendChild(nameIn);
-    add.appendChild(button("Add a kid", "primary", function () {
+    add.appendChild(button(kids().length ? "Add a kid" : "Add your first kid", "primary", function () {
       var n = nameIn.value.trim();
       if (!n) return Promise.resolve();
       // No id: the hub mints it. A kid id is a merge key, and one taken from
       // the clock in here collides with one the phone minted the same
       // millisecond — which merges two children into one profile.
-      // No limits: a new kid inherits the family rules until a parent sets
-      // their own, which is what the phone does (KidsSettings builds a Profile
-      // with a default Limits, every field null). This used to seed four
+      // No limits either, and the hub decides what the kid starts with, by
+      // the phone's own rule (FirstKid.seated): the first kid takes the
+      // house rules, and the family keeps only its pause, because once a kid
+      // exists limitsFor reads the kid's rules and never the family's; a
+      // later kid starts with the first kid's rules. This used to seed four
       // numbers, one of which - breakMinutes: 5 - was below the floor of 15
       // the same repo declares in SettingsSurface and the hub now enforces, so
       // every kid added here was created with a rule nobody chose.
@@ -1749,8 +1751,8 @@
     if (!kids().length) {
       var family = groupCard(
         "screen-time-rules", rootScope(), "Screen time",
-        "The rules for this house until kids are added. Add a kid and they get " +
-          "their own, which take over from these."
+        "The rules for this house until kids are added. Your first kid takes " +
+          "these as their own, and each kid after that starts with the first kid's."
       );
       family.appendChild(windowsBlock((cfg().limits || {}).windows, function (next) {
         return patch({ limits: withWindows(cfg().limits, next) });
