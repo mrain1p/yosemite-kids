@@ -36,17 +36,23 @@ class HubKidPlaylistTest {
     private lateinit var history: HubKidHistory
     private lateinit var store: HubStore
 
-    private fun home(blocked: Set<String> = emptySet(), picks: List<String> = emptyList()): HubKidHome {
+    private val mia = "bbbb2222"
+
+    /** [pearsForMia]: Pears is Mia's alone, and lists a playlist of its own (PL5). */
+    private fun home(blocked: Set<String> = emptySet(), picks: List<String> = emptyList(), pearsForMia: Boolean = false): HubKidHome {
         val dir = tmp.newFolder()
         store = HubStore(dir)
         val index = ChannelIndex(File(dir, "search-index"))
         store.edit("test", T) {
             Whitelist(
-                sources = listOf(apples.copy(playlistIds = picks), pears),
+                sources = listOf(apples.copy(playlistIds = picks), if (pearsForMia) pears.copy(profileIds = setOf(mia)) else pears),
                 blockedVideoIds = blocked,
                 homeZone = "Pacific/Auckland",
-                profiles = listOf(Profile(id = leo, name = "Leo"))
+                profiles = listOf(Profile(id = leo, name = "Leo")) + if (pearsForMia) listOf(Profile(id = mia, name = "Mia")) else emptyList()
             )
+        }
+        if (pearsForMia) {
+            index.savePlaylists("UC2", ChannelIndex.PlaylistListing(at = T, complete = true, playlists = listOf(pl("PL5", "Pear songs", "pear000001"))))
         }
         index.addVideos("UC1", (1..4).map { ChannelIndex.IndexedVideo("apple0000$it", "Apple $it", "Apples", "", 600, "UC1") }, complete = true)
         index.addVideos("UC2", listOf(ChannelIndex.IndexedVideo("pear000001", "Pear 1", "Pears", "", 600, "UC2")), complete = true)
@@ -132,7 +138,8 @@ class HubKidPlaylistTest {
                 emptyList(), leo,
                 listOf(io.yosemitekids.app.ui.HomeSection(io.yosemitekids.app.ui.HomeRowKind.playlistRow("PL1")),
                     io.yosemitekids.app.ui.HomeSection(io.yosemitekids.app.ui.HomeRowKind.channelRow("UC2"))) +
-                    io.yosemitekids.app.ui.HOME_SHELVES.map { io.yosemitekids.app.ui.HomeSection(it) }
+                    io.yosemitekids.app.ui.HOME_SHELVES.map { io.yosemitekids.app.ui.HomeSection(it) },
+                w.sources
             ))
         }
         val page = h.home(leo, null)
@@ -145,5 +152,26 @@ class HubKidPlaylistTest {
         val sections = page.getJSONArray("sections")
         assertEquals("Songs", sections.getJSONObject(0).getString("title"))
         assertEquals("Pears", sections.getJSONObject(1).getString("title"))
+    }
+
+    @Test
+    fun `a row for a sibling's channel draws nothing and is not named to this kid`() {
+        val h = home(pearsForMia = true)
+        // Written past the editor, as a stale peer or an older build could
+        // leave them: Leo's home naming Mia's channel and its playlist.
+        store.edit("test", T) { w ->
+            w.copy(homeRows = listOf(
+                io.yosemitekids.app.data.HomeRow(leo, "channel:UC2", 100),
+                io.yosemitekids.app.data.HomeRow(leo, "playlist:PL5", 200),
+                io.yosemitekids.app.data.HomeRow(leo, "playlist:PL1", 300)
+            ))
+        }
+        val page = h.home(leo, null)
+        val custom = page.getJSONObject("custom")
+        assertEquals(listOf("playlist:PL1"), custom.keys().asSequence().toList())
+        val ids = (0 until page.getJSONArray("sections").length()).map { page.getJSONArray("sections").getJSONObject(it).getString("id") }
+        assertEquals("a sibling's channel is never named to this kid", false, ids.any { it == "channel:UC2" || it == "playlist:PL5" })
+        assertEquals("the row this kid can see still draws", true, "playlist:PL1" in ids)
+        assertEquals("and the shelves are all still there", true, ids.containsAll(io.yosemitekids.app.ui.HOME_SHELVES))
     }
 }

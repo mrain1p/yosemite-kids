@@ -507,6 +507,13 @@ canary 70 "$HUBWEB" \
   "HomeRows.withOrder" \
   'sed -i "s/homeRows = normalisedRows(current, next)/homeRows = next.homeRows/" "$HUBWEB"'
 
+# 70(d): the phone resolving a parent-added row without the shared join, the
+# shape that drew - and fetched - a playlist no visible channel listed.
+canary 70 "$VM" \
+  "the phone's parent-added row resolved without the fail-closed join" \
+  "customRows no longer resolves" \
+  'sed -i "s/HomeRows[.]rowSource(/HomeRows.rowSourceCanary(/" "$VM"'
+
 # Each guard-69 case is scoped to one control's block, from its id line to the
 # 16-space paren that closes it, so it changes that control and no other.
 canary 69 "$SETTINGS" \

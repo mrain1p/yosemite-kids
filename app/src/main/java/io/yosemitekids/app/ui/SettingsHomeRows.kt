@@ -26,7 +26,52 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.HomeRow
 import io.yosemitekids.app.data.HomeRows
+import io.yosemitekids.app.data.Pins
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.WhitelistEntry
+
+/**
+ * One row a parent may add to a home: its HomeRowKind [id], the [label] the
+ * editor shows (a channel's name, or "Playlist · Channel"), and the entry it
+ * belongs to ([sourceId]) — which is what decides whose home may have it.
+ */
+internal data class RowOption(val id: String, val label: String, val sourceId: String)
+
+/**
+ * The rows the add list offers [kidId]: not already on [sections], and only
+ * those whose channel that kid can see — `Pins.candidates`, the rule the
+ * pins editor offers by. `HomeRows.withOrder` refuses the rest on the way
+ * in, and an offer it then dropped would be a row that saved and never
+ * appeared.
+ */
+internal fun addableRows(
+    options: List<RowOption>,
+    sections: List<HomeSection>,
+    entries: List<WhitelistEntry>,
+    kidId: String?
+): List<RowOption> {
+    val mine = Pins.candidates(entries, kidId).mapTo(HashSet()) { it.id }
+    val have = sections.mapTo(HashSet()) { it.id }
+    return options.filter { it.id !in have && it.sourceId in mine }
+}
+
+/**
+ * Why a saved row will not draw on [kidId]'s home, or null when it may: its
+ * channel has left the list, or that kid can no longer see it. Known only
+ * for a row whose channel the editor can name — a channel row, or a playlist
+ * whose option says whose it is.
+ */
+internal fun rowNotShown(
+    id: String,
+    options: List<RowOption>,
+    entries: List<WhitelistEntry>,
+    kidId: String?
+): String? {
+    val src = HomeRows.namedSource(id) ?: options.firstOrNull { it.id == id }?.sourceId ?: return null
+    // The pins editor's words for the same state, and the console's.
+    val entry = entries.firstOrNull { it.id == src } ?: return "That channel is no longer on the list"
+    return if (entry.visibleTo(kidId)) null else "Not shown — this kid can’t see it any more"
+}
 
 /**
  * The home-screen row editor: which shelves one kid's home shows, and in
@@ -51,10 +96,12 @@ import io.yosemitekids.app.data.Profile
 @Composable
 internal fun HomeRowsEditor(
     profiles: List<Profile>,
+    /** The family's channels and playlists: what a parent-added row may name, and who may see each. */
+    entries: List<WhitelistEntry>,
     homeRows: List<HomeRow>,
     onRows: (List<HomeRow>) -> Unit,
-    /** What a parent may add as a row: (HomeRowKind id, label) - the family's channels and the playlists this phone has listed. */
-    rowOptions: List<Pair<String, String>> = emptyList()
+    /** What a parent may add as a row: the family's channels and the playlists this phone has listed. */
+    rowOptions: List<RowOption> = emptyList()
 ) {
     // Whose home. Resolved rather than trusted, and remembered without a key,
     // for the reason PinnedHeroEditor gives.
@@ -64,11 +111,15 @@ internal fun HomeRowsEditor(
 
     val sections = HomeRows.sections(homeRows, forKid)
     val isDefault = HomeRows.rowsOf(homeRows, forKid).isEmpty()
-    val labels = rowOptions.toMap()
+    // A parent-added row by its name, never its raw id: "playlist:PL..." told
+    // a parent nothing, and these labels were already built for the add list.
+    val labels = rowOptions.associate { it.id to it.label }
     var adding by remember { mutableStateOf(false) }
 
+    // The entries go in so the rows fail closed the way the cards do: a row
+    // for a channel this kid cannot see is not stored (guard 70).
     fun set(order: List<HomeSection>) =
-        onRows(HomeRows.withOrder(homeRows, forKid, order))
+        onRows(HomeRows.withOrder(homeRows, forKid, order, entries))
 
     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text(ctl("listing-rows").label, style = MaterialTheme.typography.bodyMedium)
@@ -101,14 +152,25 @@ internal fun HomeRowsEditor(
                     modifier = Modifier.width(20.dp)
                 )
                 Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                    val notShown = if (HomeRowKind.isCustom(section.id)) rowNotShown(section.id, rowOptions, entries, forKid) else null
                     Text(
-                        homeShelfLabel(section.id),
+                        labels[section.id] ?: homeShelfLabel(section.id),
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                        color = if (section.enabled) MaterialTheme.colorScheme.onSurface else SettingsPlaceholder,
+                        color = if (section.enabled && notShown == null) MaterialTheme.colorScheme.onSurface else SettingsPlaceholder,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!section.enabled) {
+                    // Listed and labelled rather than dropped: the home already
+                    // refuses to draw it (HomeRows.rowSource), and the next edit
+                    // of this home will not store it again.
+                    if (notShown != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            notShown,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                            color = SettingsPlaceholder
+                        )
+                    } else if (!section.enabled) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "Hidden on this home",
@@ -139,7 +201,7 @@ internal fun HomeRowsEditor(
 
         // Add a row: a channel, or a playlist this phone has listed, at the
         // bottom and on; the arrows above move it. Every face draws it.
-        val addable = rowOptions.filter { (id, _) -> sections.none { it.id == id } }
+        val addable = addableRows(rowOptions, sections, entries, forKid)
         if (addable.isNotEmpty()) {
             TextButton(modifier = Modifier.tvFocusHighlight(), onClick = { adding = true }) {
                 Text("Add a row…")
@@ -152,11 +214,11 @@ internal fun HomeRowsEditor(
                 text = {
                     androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         items(addable.size) { i ->
-                            val (id, label) = addable[i]
+                            val option = addable[i]
                             TextButton(
                                 modifier = Modifier.fillMaxWidth().tvFocusHighlight(),
-                                onClick = { set(sections + HomeSection(id)); adding = false }
-                            ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                onClick = { set(sections + HomeSection(option.id)); adding = false }
+                            ) { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                     }
                 },

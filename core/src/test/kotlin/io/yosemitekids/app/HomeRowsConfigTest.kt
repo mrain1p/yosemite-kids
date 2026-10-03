@@ -122,29 +122,29 @@ class HomeRowsConfigTest {
     fun `withOrder mints as few ranks as it can, drops what the catalogue lacks, and the default is no rows`() {
         val order = listOf(HomeShelf.HISTORY, HomeShelf.CHANNELS, HomeShelf.PINNED, HomeShelf.KEEP_WATCHING, HomeShelf.SUGGESTED, HomeShelf.VIDEOS)
             .map { HomeSection(it) }
-        val first = HomeRows.withOrder(emptyList(), "k1", order)
+        val first = HomeRows.withOrder(emptyList(), "k1", order, emptyList())
         assertEquals(order.map { it.id }, HomeRows.rowsOf(first, "k1").map { it.id })
         assertEquals(listOf(100, 200, 300, 400, 500, 600), HomeRows.rowsOf(first, "k1").map { it.rank })
 
         // Swap the last two: only those two are re-minted.
         val swapped = order.toMutableList().also { val t = it[4]; it[4] = it[5]; it[5] = t }
-        val second = HomeRows.withOrder(first, "k1", swapped)
+        val second = HomeRows.withOrder(first, "k1", swapped, emptyList())
         val unchanged = HomeRows.rowsOf(first, "k1").take(4)
         assertEquals(unchanged, HomeRows.rowsOf(second, "k1").take(4))
         assertEquals(swapped.map { it.id }, HomeRows.rowsOf(second, "k1").map { it.id })
 
         // A toggle changes no rank.
-        val toggled = HomeRows.withOrder(second, "k1", swapped.map { if (it.id == HomeShelf.VIDEOS) it.copy(enabled = false) else it })
+        val toggled = HomeRows.withOrder(second, "k1", swapped.map { if (it.id == HomeShelf.VIDEOS) it.copy(enabled = false) else it }, emptyList())
         assertEquals(HomeRows.rowsOf(second, "k1").map { it.rank }, HomeRows.rowsOf(toggled, "k1").map { it.rank })
         assertFalse(HomeRows.rowsOf(toggled, "k1").first { it.id == HomeShelf.VIDEOS }.enabled)
 
         // Mia's rows are untouched by Leo's edits; an unknown id is dropped.
-        val withMia = HomeRows.withOrder(toggled, "k2", listOf(HomeSection("made-up"), HomeSection(HomeShelf.VIDEOS)))
+        val withMia = HomeRows.withOrder(toggled, "k2", listOf(HomeSection("made-up"), HomeSection(HomeShelf.VIDEOS)), emptyList())
         assertEquals(HomeRows.rowsOf(toggled, "k1"), HomeRows.rowsOf(withMia, "k1"))
         assertEquals(listOf(HomeShelf.VIDEOS), HomeRows.rowsOf(withMia, "k2").map { it.id })
 
         // Reset to the default: the rows disappear rather than being stored.
-        val reset = HomeRows.withOrder(withMia, "k1", HOME_SHELVES.map { HomeSection(it) })
+        val reset = HomeRows.withOrder(withMia, "k1", HOME_SHELVES.map { HomeSection(it) }, emptyList())
         assertTrue(HomeRows.rowsOf(reset, "k1").isEmpty())
         assertEquals(HomeRows.rowsOf(withMia, "k2"), HomeRows.rowsOf(reset, "k2"))
     }
@@ -154,8 +154,8 @@ class HomeRowsConfigTest {
     @Test
     fun `two parents arranging different rows both land, and a stale name edit takes nothing away`() {
         val original = stamp(Whitelist(emptyList(), emptySet()), Whitelist(emptyList(), emptySet()), family, T)
-        val mum = stamp(original, original, original.copy(homeRows = HomeRows.withOrder(emptyList(), "k1", listOf(HomeSection(HomeShelf.HISTORY), HomeSection(HomeShelf.VIDEOS)))), T + 10, "mum")
-        val dad = stamp(original, original, original.copy(homeRows = HomeRows.withOrder(emptyList(), "k2", listOf(HomeSection(HomeShelf.VIDEOS)))), T + 20, "dad")
+        val mum = stamp(original, original, original.copy(homeRows = HomeRows.withOrder(emptyList(), "k1", listOf(HomeSection(HomeShelf.HISTORY), HomeSection(HomeShelf.VIDEOS)), emptyList())), T + 10, "mum")
+        val dad = stamp(original, original, original.copy(homeRows = HomeRows.withOrder(emptyList(), "k2", listOf(HomeSection(HomeShelf.VIDEOS)), emptyList())), T + 20, "dad")
         val merged = ConfigJson.fromJson(settle(doc(mum), doc(dad)))
         assertEquals(listOf(HomeShelf.HISTORY, HomeShelf.VIDEOS), HomeRows.rowsOf(merged.homeRows, "k1").map { it.id })
         assertEquals(listOf(HomeShelf.VIDEOS), HomeRows.rowsOf(merged.homeRows, "k2").map { it.id })
@@ -187,7 +187,10 @@ class HomeRowsConfigTest {
             HomeSection("mystery:zzz"),
             HomeSection(HomeShelf.KEEP_WATCHING), HomeSection(HomeShelf.SUGGESTED), HomeSection(HomeShelf.VIDEOS), HomeSection(HomeShelf.HISTORY)
         )
-        val rows = HomeRows.withOrder(emptyList(), "k1", order)
+        val rows = HomeRows.withOrder(
+            emptyList(), "k1", order,
+            listOf(WhitelistEntry("UC1", "https://www.youtube.com/channel/UC1", "One", SourceKind.CHANNEL))
+        )
         assertEquals(
             listOf("pinned", "playlist:PLabc", "channels", "channel:UC1", "keep-watching", "suggested", "videos", "history"),
             HomeRows.rowsOf(rows, "k1").map { it.id }
@@ -203,5 +206,61 @@ class HomeRowsConfigTest {
         // And the hash sees it: a home without the row is a different home to push.
         val without = back.copy(homeRows = back.homeRows.filterNot { it.id == "playlist:PLabc" })
         assertNotEquals(ConfigJson.fingerprint(back), ConfigJson.fingerprint(without))
+    }
+
+    // --- rows fail closed -----------------------------------------------------------
+
+    private fun channel(id: String, vararg kids: String) =
+        WhitelistEntry(id, "https://www.youtube.com/channel/$id", id, SourceKind.CHANNEL, profileIds = kids.toSet())
+    private fun withShelves(vararg custom: String) =
+        custom.map { HomeSection(it) } + HOME_SHELVES.map { HomeSection(it) }
+    private fun idsOf(rows: List<HomeRow>, kid: String) = HomeRows.rowsOf(rows, kid).map { it.id }
+
+    @Test
+    fun `a channel row the kid cannot see is refused, and kept on a home that can`() {
+        val sources = listOf(channel("UC2", "k2"))
+        val order = withShelves("channel:UC2")
+        assertFalse("channel:UC2" in idsOf(HomeRows.withOrder(emptyList(), "k1", order, sources), "k1"))
+        assertTrue("channel:UC2" in idsOf(HomeRows.withOrder(emptyList(), "k2", order, sources), "k2"))
+    }
+
+    @Test
+    fun `a row for a channel not on the list is refused`() {
+        val rows = HomeRows.withOrder(emptyList(), "k1", withShelves("channel:UC9"), listOf(channel("UC1")))
+        assertFalse("channel:UC9" in idsOf(rows, "k1"))
+    }
+
+    @Test
+    fun `a channel's playlist row passes because the document does not say whose it is`() {
+        val sources = listOf(
+            channel("UC1"),
+            WhitelistEntry("PLX", "https://www.youtube.com/playlist?list=PLX", "X", SourceKind.PLAYLIST, profileIds = setOf("k2"))
+        )
+        val rows = HomeRows.withOrder(emptyList(), "k1", withShelves("playlist:PL1", "playlist:PLX"), sources)
+        assertTrue("playlist:PL1" in idsOf(rows, "k1"))
+        assertFalse("a playlist source this kid cannot see is refused", "playlist:PLX" in idsOf(rows, "k1"))
+    }
+
+    @Test
+    fun `removing a channel tombstones the rows that name it, in the same save`() {
+        val listed = family.copy(sources = listOf(channel("UC1"), channel("UC2")))
+        val base = stamp(Whitelist(emptyList(), emptySet()), Whitelist(emptyList(), emptySet()), listed, T)
+        val arranged = stamp(base, base, base.copy(homeRows = listOf(row("channel:UC1", 100), row(HomeShelf.VIDEOS, 200))), T + 10)
+        // The parent removes the channel; the form still holds its row.
+        val removed = stamp(arranged, arranged, arranged.copy(sources = listOf(channel("UC2"))), T + 20)
+        val key = ConfigStamp.row("k1", "channel:UC1")
+        assertEquals(listOf(HomeShelf.VIDEOS), idsOf(removed.homeRows, "k1"))
+        assertTrue(removed.sync.gone.containsKey(key))
+        assertFalse(removed.sync.at.containsKey(key))
+    }
+
+    @Test
+    fun `a channel row whose channel is still listed mints nothing`() {
+        val listed = family.copy(sources = listOf(channel("UC1")))
+        val base = stamp(Whitelist(emptyList(), emptySet()), Whitelist(emptyList(), emptySet()), listed, T)
+        val arranged = stamp(base, base, base.copy(homeRows = listOf(row("channel:UC1", 100))), T + 10)
+        val again = stamp(arranged, arranged, arranged, T + 20)
+        assertEquals(arranged.sync, again.sync)
+        assertEquals(arranged.homeRows, again.homeRows)
     }
 }

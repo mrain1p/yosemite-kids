@@ -2237,6 +2237,18 @@
     return hit ? hit.label : id;
   }
 
+  /**
+   * The channel a saved row belongs to, as far as this page can tell: a
+   * channel row names it, and a playlist row's option carries it (`src`,
+   * from HubWeb.state). Undefined for a shelf, and for a playlist the hub
+   * has not listed under any channel.
+   */
+  function rowSrc(id) {
+    if (id.indexOf("channel:") === 0) return id.slice("channel:".length);
+    var o = (state.rowOptions || []).filter(function (s) { return s.id === id; })[0];
+    return o ? o.src : undefined;
+  }
+
   /** Apply one edit to a freshly read home, for the reason editPins gives. */
   function editRows(kidId, change) {
     return api("/api/state").then(function (s) {
@@ -2309,15 +2321,34 @@
         }));
       }
       li.appendChild(line);
+      // A row whose channel has gone, or has since been restricted to a
+      // sibling, stays listed and says so, as a pinned card does: the kid's
+      // home already refuses to draw it (HomeRows.rowSource), and this is
+      // the only place a parent can find out.
+      var src = rowSrc(row.id);
+      if (src !== undefined) {
+        var owner = entryById(src);
+        if (!owner) {
+          li.appendChild(el("div", "sub", "That channel is no longer on the list."));
+        } else if (!entryVisibleTo(owner, kidId)) {
+          li.appendChild(el("div", "sub", "Not shown — this kid can’t see it any more."));
+        }
+      }
       ul.appendChild(li);
     });
     c.appendChild(ul);
     // Add a row: a channel, or a playlist the crawl has indexed, from the
     // hub's own list (state.rowOptions). It lands at the bottom, on; the
-    // arrows above move it. Every face draws it (HomeRowKind).
+    // arrows above move it. Every face draws it (HomeRowKind). Only rows
+    // whose channel this kid can see are offered, as for the pins: the hub
+    // refuses the rest on the way in, and an offer it then dropped would be
+    // a row that saved and never appeared.
     var have = {};
     rows.forEach(function (r) { have[r.id] = true; });
-    var options = (state.rowOptions || []).filter(function (o) { return !have[o.id]; });
+    var options = (state.rowOptions || []).filter(function (o) {
+      var owner = entryById(o.src);
+      return !have[o.id] && owner && entryVisibleTo(owner, kidId);
+    });
     if (options.length) {
       var add = el("div", "line");
       var sel = el("select");

@@ -400,9 +400,14 @@ object ConfigStamp {
             changes += line("home.row.remove", "reset the ${r.id} shelf${forWhom(r.kidId)}", who, by, mint)
         }
         (prevRow.keys - baseRow.keys - nextRow.keys).forEach { homeRows += prevRow.getValue(it) }
-        // A row outlives its kid no more than a card does.
+        // A row outlives its kid no more than a card does, and a channel row
+        // its channel no more than a card its source - tombstoned in the same
+        // write, for the reason the cards above give. A playlist row's channel
+        // is not in the document, so nothing here can prove it gone; the
+        // renderers fail that one closed instead (HomeRows.rowSource).
         homeRows.removeAll { r ->
-            val orphaned = r.kidId != null && profiles.none { it.id == r.kidId }
+            val orphaned = (r.kidId != null && profiles.none { it.id == r.kidId }) ||
+                HomeRows.namedSource(r.id)?.let { src -> sources.none { it.id == src } } == true
             if (orphaned) remove(row(r))
             orphaned
         }

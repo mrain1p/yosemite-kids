@@ -2720,6 +2720,19 @@ if (-not (Get-Content "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt
 if (-not (Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt" -Raw).Contains("homeShelfTitle")) {
     Fail-Guard "HubKidHome titles a shelf with words of its own. homeShelfTitle in :core is the one spelling; a second is a shelf called two things on two faces."
 }
+#     (d) A parent-added row resolves through one fail-closed join on both
+#         faces: MainViewModel.customRows and HubKidHome.customRowsJson each
+#         call HomeRows.rowSource inside their own bodies.
+$vmRows = [regex]::Match((Get-Content "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt" -Raw), '(?s)private fun customRows\(.*?\r?\n    \}\r?\n').Value
+if (-not $vmRows) { Fail-Guard "MainViewModel.customRows is gone; guard 70(d) is blind." }
+if (-not $vmRows.Contains("HomeRows.rowSource(")) {
+    Fail-Guard "MainViewModel's customRows no longer resolves a parent's row through HomeRows.rowSource, so a row can draw - and fetch - a source this kid cannot see."
+}
+$hubRows = [regex]::Match((Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt" -Raw), '(?s)private fun customRowsJson\(.*?\r?\n    \}\r?\n').Value
+if (-not $hubRows) { Fail-Guard "HubKidHome.customRowsJson is gone; guard 70(d) is blind." }
+if (-not $hubRows.Contains("HomeRows.rowSource(")) {
+    Fail-Guard "HubKidHome's customRowsJson no longer resolves a parent's row through HomeRows.rowSource, so the browser and the television can disagree about what a row may show."
+}
 
 # 71. The channel page's rails hold their slot.
 #     Reported by the family as "something is missing": New for you appeared

@@ -299,16 +299,24 @@ object HubWeb {
             )
             // The rows a parent may ADD to a home beside the catalogue: every channel
             // of the family, and every playlist the crawl has indexed for one
-            // (HomeRowKind). Labels resolved here, once, so the page names none.
+            // (HomeRowKind). Labels resolved here, once, so the page names none;
+            // `src` is the channel each belongs to, so the page offers a kid only
+            // the rows whose channel that kid can see, as it does the pins.
             .put(
                 "rowOptions",
                 JSONArray().also { arr ->
                     config.sources.forEach { e ->
                         val name = e.label ?: e.id
-                        arr.put(JSONObject().put("id", io.yosemitekids.app.ui.HomeRowKind.channelRow(e.id)).put("label", name))
+                        arr.put(
+                            JSONObject().put("id", io.yosemitekids.app.ui.HomeRowKind.channelRow(e.id))
+                                .put("label", name).put("src", e.id)
+                        )
                         index?.loadPlaylists(e.id)?.playlists?.forEach { p ->
                             if (p.videoIds?.isNotEmpty() == true) {
-                                arr.put(JSONObject().put("id", io.yosemitekids.app.ui.HomeRowKind.playlistRow(p.id)).put("label", "${p.name} · $name"))
+                                arr.put(
+                                    JSONObject().put("id", io.yosemitekids.app.ui.HomeRowKind.playlistRow(p.id))
+                                        .put("label", "${p.name} · $name").put("src", e.id)
+                                )
                             }
                         }
                     }
@@ -724,7 +732,11 @@ object HubWeb {
             rows = io.yosemitekids.app.data.HomeRows.withOrder(
                 rows, kid,
                 io.yosemitekids.app.data.HomeRows.rowsOf(next.homeRows, kid)
-                    .map { io.yosemitekids.app.ui.HomeSection(it.id, it.enabled) }
+                    .map { io.yosemitekids.app.ui.HomeSection(it.id, it.enabled) },
+                // The channels as this same patch leaves them, as for the
+                // pins: one request may restrict a channel to one kid and add
+                // its row for another, and the row has to lose.
+                next.sources
             )
         }
         return rows

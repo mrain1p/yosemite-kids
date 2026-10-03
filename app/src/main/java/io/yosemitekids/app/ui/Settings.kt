@@ -41,6 +41,7 @@ import io.yosemitekids.app.data.PairingWindow
 import io.yosemitekids.app.data.SettingsStore
 import io.yosemitekids.app.data.SourceCache
 import io.yosemitekids.app.data.Whitelist
+import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.data.CHANNEL_LAYOUT_POPULAR
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA_DESC
@@ -1295,20 +1296,31 @@ private fun AdminScreen(
                     // card for the reason the hero has one.
                     // What a parent may add as a row: every channel, and the playlists
                     // this phone has listed (a channel page lists them for a day).
+                    // The channel page saves its listing under the tile's
+                    // canonical id, not the entry's, so an @handle entry's
+                    // playlists are found through the tile cache by URL - the
+                    // join the kid's home makes. Disk only here; the names are
+                    // laid on in composition, so a name resolving later re-reads
+                    // nothing.
                     val rowContext = androidx.compose.ui.platform.LocalContext.current
-                    val rowOptions by produceState<List<Pair<String, String>>>(emptyList(), entries) {
+                    val listed by produceState<List<Pair<WhitelistEntry, List<io.yosemitekids.app.data.PlaylistRef>>>>(emptyList(), entries) {
                         value = withContext(kotlinx.coroutines.Dispatchers.IO) {
                             val cache = io.yosemitekids.app.data.ChannelPlaylistsCache(rowContext)
-                            entries.flatMap { e ->
-                                val name = e.label ?: e.id
-                                listOf(HomeRowKind.channelRow(e.id) to name) +
-                                    cache.load(e.id).orEmpty().map { HomeRowKind.playlistRow(it.id) to "${it.name} · $name" }
+                            val tiles = SourceCache(rowContext).load().associateBy { it.url }
+                            entries.map { e ->
+                                e to (tiles[e.url]?.id?.let { cache.load(it) } ?: cache.load(e.id)).orEmpty()
                             }
                         }
+                    }
+                    val rowOptions = listed.flatMap { (e, playlists) ->
+                        val name = e.label ?: resolvedNames[e.url] ?: e.id
+                        listOf(RowOption(HomeRowKind.channelRow(e.id), name, e.id)) +
+                            playlists.map { RowOption(HomeRowKind.playlistRow(it.id), "${it.name} · $name", e.id) }
                     }
                     SettingsCard(padded = false) {
                         HomeRowsEditor(
                             profiles = profiles,
+                            entries = entries,
                             homeRows = homeRows,
                             onRows = { homeRows = it },
                             rowOptions = rowOptions

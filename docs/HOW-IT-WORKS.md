@@ -477,6 +477,25 @@ catalogue, which is the same rule. A playlist the parent added as a source is
 shown whole. The cut comes after the grid is measured, so a page asks YouTube
 for exactly what it asked before.
 
+A row a parent adds to a home fails closed on every face. `HomeRows.rowSource`
+in `:core` decides what a `channel:` or `playlist:` row draws: the phone asks
+it over the entries behind this kid's tiles (`MainViewModel.customRows`), the
+hub over the kid's catalogue (`HubKidHome.customRowsJson`), and a row it
+cannot place is not drawn — on the phone not fetched either, and the hub
+leaves its id out of the sections it sends, so a kid's browser is never told
+a sibling's channel. A channel row is its entry, joined to the tile by URL. A
+playlist row is a playlist source the kid can see, or a playlist one of their
+channels owns: pinned on it by the parent (`playlistIds`), or in that
+channel's playlist listing as the device holds it. The document does not
+record a playlist row's channel, so a device that has never opened that
+channel draws the row only after its first visit there, or at once if the
+parent pinned the playlist; before, the phone fetched it blind for any kid.
+On the way in `HomeRows.withOrder` takes the family's sources and refuses
+what the document can prove — a channel row, or a playlist-source row, this
+kid cannot see — and the stamper tombstones a channel row whose channel left
+the list, as it does a pinned card. Both editors offer only rows the chosen
+kid can see, by name, and say why of a saved row that will not draw.
+
 A fourth content class: downloads and sideloaded files (`LocalLibrary`,
 `yosemitekids://local/<id>`) reach one device only, by design, and never the
 browser — a cached video keeps playing after a block. Downloads are
@@ -604,6 +623,7 @@ this is the table nobody had.
 | A verdict missing on a shelf | **closed** (hidden) | not yet proven safe | `Screening.isVisible` |
 | A deep check that cannot finish at play time | **open** (plays once, caches nothing) unless `reviewIncompleteChecks` | the child is not punished for an outage | `DeepCheck` |
 | Autoplay, "More from" and Similar in the player | **closed**, as on every shelf | the rows run `KidFilter` over this kid's channels only; the deep check still runs at the press, and only that fails open. The browser's autoplay draws from `catalogueFor`, the same filter | `KidFilter`, `PlayerActivity.channelCandidates` / `loadSimilar`, `HubKidHome.nextAfter` |
+| A parent-added home row whose source this kid cannot see, or a playlist none of their channels is known to own | **closed**, on every face: not drawn, not fetched, and its id not sent to the browser | a row is the parent's arrangement, never a way round who a channel is for | `HomeRows.rowSource`, `MainViewModel.customRows`, `HubKidHome.customRowsJson` |
 | An enrolment `kind` an old or new build does not recognise | **DEVICE** (no API key) | failing open hands a credential to a television | `HubTokens` |
 | The hub's clock half with no `homeZone` | **closed** | thirteen hours wrong is worse than a refusal | `HubPolicy` |
 | A pause on a hub with no zone | checked anyway | an instant needs no calendar | `ScreenTime.decide` |

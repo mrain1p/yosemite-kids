@@ -563,6 +563,22 @@ class HubWebTest {
     }
 
     @Test
+    fun aHomePatchCannotAddARowForAChannelTheKidCannotSee() {
+        // The pins' rule, one field along: HomeRows.withOrder refuses a row
+        // for a channel restricted to a sibling, so it cannot save and sync
+        // and then fail to draw on every face.
+        val session = signIn()!!
+        seedFamily()
+        val rows = org.json.JSONArray()
+            .put(JSONObject().put("kid", "11111111").put("id", "channel:UCaaa").put("rank", 0))
+            .put(JSONObject().put("kid", "11111111").put("id", "channel:UCccc").put("rank", 1))
+        assertEquals(200, post("/api/config", JSONObject().put("home", JSONObject().put("rows", rows)).toString(), session).first)
+        val leo = io.yosemitekids.app.data.HomeRows.rowsOf(store.load().homeRows, "11111111").map { it.id }
+        assertTrue("channel:UCaaa" in leo)
+        assertFalse("a sibling's channel is not stored as a row", "channel:UCccc" in leo)
+    }
+
+    @Test
     fun aRowFromTheBrowserStopsAtTheCapAndAnUnrelatedPatchDoesNotTrimALongerOne() {
         val session = signIn()!!
         seedFamily()

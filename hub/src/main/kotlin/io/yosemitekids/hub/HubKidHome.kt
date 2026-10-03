@@ -250,12 +250,21 @@ class HubKidHome(
         out.put("windows", windowsJson(kidId, h24))
         // The rows a parent added by hand (HomeRowKind: a playlist or a channel
         // as a home row), each resolved to a name and its first videos this kid
-        // may see; the section list borrows the name so the page draws it.
+        // may see; the section list borrows the name so the page draws it. A
+        // custom row with no answer leaves the list too: it would draw nothing
+        // anyway, and its id may name a sibling's channel, which a kid route
+        // never tells this kid (the 404 rule every other route keeps).
         val custom = customRowsJson(kidId, catalogue, watched, saved)
-        val sections = sectionsJson(kidId)
-        for (i in 0 until sections.length()) {
-            val s = sections.getJSONObject(i)
-            custom.optJSONObject(s.getString("id"))?.let { s.put("title", it.getString("title")) }
+        val all = sectionsJson(kidId)
+        val sections = JSONArray()
+        for (i in 0 until all.length()) {
+            val s = all.getJSONObject(i)
+            val id = s.getString("id")
+            if (io.yosemitekids.app.ui.HomeRowKind.isCustom(id)) {
+                val row = custom.optJSONObject(id) ?: continue
+                s.put("title", row.getString("title"))
+            }
+            sections.put(s)
         }
         out.put("sections", sections)
         out.put("custom", custom)
@@ -1017,6 +1026,11 @@ class HubKidHome(
      * `channel:<id>` that channel's newest. Finished videos leave the row and
      * the row is capped like a shelf; a row with nothing left is absent, and
      * the page then draws nothing for it - the same rule every shelf keeps.
+     *
+     * Which source a row draws is HomeRows.rowSource over this kid's
+     * catalogue, the join the phone makes over its tiles: a row for a
+     * channel this kid cannot see, or a playlist none of their channels is
+     * known to own, has no answer here on either face.
      */
     private fun customRowsJson(
         kidId: String,
@@ -1026,17 +1040,18 @@ class HubKidHome(
     ): JSONObject {
         val obj = JSONObject()
         val sections = runCatching { store.load().homeRowsFor(kidId) }.getOrDefault(emptyList())
+        val visible = catalogue.map { it.entry }
         for (section in sections) {
             if (!section.enabled || !io.yosemitekids.app.ui.HomeRowKind.isCustom(section.id)) continue
-            val ref = io.yosemitekids.app.ui.HomeRowKind.refOf(section.id) ?: continue
+            val hit = io.yosemitekids.app.data.HomeRows.rowSource(section.id, visible) { e ->
+                policy.index.loadPlaylists(e.id)?.playlists?.map { it.id }.orEmpty()
+            } ?: continue
+            val src = catalogue.first { it.entry.id == hit.entry.id }
+            val playlistId = hit.playlistId
             val found: Pair<String, List<ChannelIndex.IndexedVideo>>? =
-                if (section.id.startsWith(io.yosemitekids.app.ui.HomeRowKind.PLAYLIST)) {
-                    catalogue.firstNotNullOfOrNull { src ->
-                        playlistsFor(catalogue, src.entry.id).firstOrNull { it.playlist.id == ref }?.let { it.playlist.name to it.rows }
-                    }
-                } else {
-                    catalogue.firstOrNull { it.entry.id == ref }?.let { nameOf(it) to it.videos }
-                }
+                if (playlistId == null) nameOf(src) to src.videos
+                else playlistsFor(catalogue, src.entry.id).firstOrNull { it.playlist.id == playlistId }
+                    ?.let { it.playlist.name to it.rows }
             val (title, rows) = found ?: continue
             val items = rows.map { it.toVideo() }
                 .filter { watched[it.url]?.isFinished != true }

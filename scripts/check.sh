@@ -2427,6 +2427,19 @@ grep -qF "homeRowsFor(" app/src/main/java/io/yosemitekids/app/ui/MainViewModel.k
 #         editor both take it from homeShelfTitle in :core.
 grep -qF "homeShelfTitle" hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt ||
   guard_fail "HubKidHome titles a shelf with words of its own. homeShelfTitle in :core is the one spelling; a second is a shelf called two things on two faces."
+#     (d) A parent-added row resolves through one fail-closed join on both
+#         faces: MainViewModel.customRows and HubKidHome.customRowsJson each
+#         call HomeRows.rowSource inside their own bodies. The phone used to
+#         fall back to a title of "Playlist" and fetch from YouTube for a ref
+#         no visible channel listed, while the hub skipped it.
+vm_rows=$(awk '/private fun customRows[(]/,/^    }/' app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt)
+[ -n "$vm_rows" ] || guard_fail "MainViewModel.customRows is gone; guard 70(d) is blind."
+grep -qF "HomeRows.rowSource(" <<<"$vm_rows" ||
+  guard_fail "MainViewModel's customRows no longer resolves a parent's row through HomeRows.rowSource, so a row can draw - and fetch - a source this kid cannot see."
+hub_rows=$(awk '/private fun customRowsJson[(]/,/^    }/' hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt)
+[ -n "$hub_rows" ] || guard_fail "HubKidHome.customRowsJson is gone; guard 70(d) is blind."
+grep -qF "HomeRows.rowSource(" <<<"$hub_rows" ||
+  guard_fail "HubKidHome's customRowsJson no longer resolves a parent's row through HomeRows.rowSource, so the browser and the television can disagree about what a row may show."
 
 
 # 71. The channel page's rails hold their slot.

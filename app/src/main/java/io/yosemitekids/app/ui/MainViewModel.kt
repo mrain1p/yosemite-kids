@@ -830,34 +830,52 @@ class MainViewModel(
      * playlist row the playlist's cached first page - the same cache a
      * playlist page fills - fetched once in the background when it is empty,
      * after which the next publish draws it. Trimmed like every shelf: the
-     * kid's rules, finished videos out, a shelf's worth at most. The hub
-     * answers the browser the same way from its index.
+     * kid's rules, finished videos out, a shelf's worth at most.
+     *
+     * Fails closed, like the hub's answer to the browser: a row resolves
+     * through HomeRows.rowSource over the entries behind this kid's tiles,
+     * and one it cannot place is neither drawn nor fetched. A playlist is
+     * fetched only once one of this kid's channels is known to own it - by
+     * the parent's pick on that channel, or by the channel's listing on this
+     * device, which its page saves on a visit.
      */
     private fun customRows(channels: List<Source>): Pair<Map<String, List<VideoItem>>, Map<String, String>> {
         val rows = LinkedHashMap<String, List<VideoItem>>()
         val titles = LinkedHashMap<String, String>()
         val f = kidFilter()
-        // Built only if a playlist row is on this home.
+        // Entry to tile by URL, never id: resolution canonicalizes an @handle
+        // entry's id to its UC... form, which is how a channel row named by its
+        // entry id never drew here. Only entries this kid may see, and only
+        // those with a tile: what the row may draw on is what the home draws.
+        val byUrl = channels.associateBy { it.url }
+        val visible = tileList?.sources.orEmpty().filter { it.visibleTo(activeProfileId) && it.url in byUrl }
+        // A channel's playlist listing, read at most once per publish: the
+        // join asks for it, and the title is in it.
+        val listings = HashMap<String, List<PlaylistRef>>()
+        fun listing(tile: Source) = listings.getOrPut(tile.id) { playlistsCache?.load(tile.id).orEmpty() }
+        // Built only if a channel's playlist row is on this home.
         val reach by lazy { playlistReach() }
         for (section in _state.value.homeSections) {
             if (!section.enabled || !HomeRowKind.isCustom(section.id)) continue
-            val ref = HomeRowKind.refOf(section.id) ?: continue
+            val hit = HomeRows.rowSource(section.id, visible) { e ->
+                listing(byUrl.getValue(e.url)).map { it.id }
+            } ?: continue
+            val owner = byUrl[hit.entry.url] ?: continue
+            val playlistId = hit.playlistId
             val title: String
             val videos: List<Video>
-            if (section.id.startsWith(HomeRowKind.CHANNEL)) {
-                val channel = channels.firstOrNull { it.id == ref } ?: continue
-                title = channel.name
-                videos = videoCache.load(channel.id)
+            if (playlistId == null) {
+                // The channel, or a playlist the parent added as a source -
+                // one of theirs, so every row of it is already on their
+                // sources and stays.
+                title = owner.name
+                videos = videoCache.load(owner.id)
             } else {
-                title = channels.firstNotNullOfOrNull { ch ->
-                    playlistsCache?.load(ch.id)?.firstOrNull { it.id == ref }?.name
-                } ?: "Playlist"
-                val cached = videoCache.load(ref)
-                if (cached.isEmpty() && requestedPlaylistRows.add(ref)) fetchPlaylistRow(ref, title)
+                title = listing(owner).firstOrNull { it.id == playlistId }?.name ?: owner.name
+                val cached = videoCache.load(playlistId)
+                if (cached.isEmpty() && requestedPlaylistRows.add(playlistId)) fetchPlaylistRow(playlistId, title, owner)
                 // A channel's playlist made a home row is cut to this kid's
-                // reach, as its page is (KidReach.keeps). A playlist the parent
-                // added as a source is one of theirs, so every row of it is
-                // already on their sources and stays.
+                // reach, as its page is (KidReach.keeps).
                 videos = cached.filter(reach::keeps)
             }
             val items = videos.asSequence()
@@ -873,10 +891,18 @@ class MainViewModel(
         return rows to titles
     }
 
-    /** One page of a playlist a parent made a home row of, into the cache a playlist page would fill; then a republish draws it. */
-    private fun fetchPlaylistRow(playlistId: String, name: String) {
+    /**
+     * One page of a playlist a parent made a home row of, into the cache a
+     * playlist page would fill; then a republish draws it. Only ever for a
+     * playlist [owner] - one of this kid's channels - owns (customRows), and
+     * built as playlistSource builds that channel's playlist for its page.
+     */
+    private fun fetchPlaylistRow(playlistId: String, name: String, owner: Source) {
         viewModelScope.launch {
-            val source = Source(playlistId, "https://www.youtube.com/playlist?list=$playlistId", name, null, SourceKind.PLAYLIST)
+            val source = Source(
+                playlistId, "https://www.youtube.com/playlist?list=$playlistId", name, null, SourceKind.PLAYLIST,
+                timeMultiplierPercent = owner.timeMultiplierPercent
+            )
             val page = runCatching { yt.uploadsPage(source, background = true) }
                 .onFailure { Diag.w("home row for playlist $playlistId failed", it) }
                 .getOrNull()
