@@ -786,7 +786,7 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   one stamp, so the restriction can lose to a note; a kid, a card or a row a
   parent did not touch is still written back from the form's copy; channel
   notes and two phone lookups still join by tile name, which a label
-  renames. → §10.4
+  renames. → §10.4, which is done and names these as what it left
 - The hub-mastered index freezes at `complete`; the browser sees only what a
   phone screened. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber

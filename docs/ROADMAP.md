@@ -1297,164 +1297,55 @@ signatures but no behaviour. Forward-only: an old build never sees `/leave`.
 
 ### 10.4 What one child sees has one owner
 
-**Why.** The first Settings open invents a kid named "Kid" and moves the
-family's rules onto it; a second kid starts with `Limits()` — "No limits set".
+**Done** (6d4fd06..d204efd). Each decision about what one child sees now
+has one owner in `:core` or `:crawl` that every face calls. `KidFilter` is
+the one row rule (guard 46; 6d4fd06), and the one-predicate leaks went
+with it: hearts, the browser's home rail and search, affinity, the offline
+shelf and a channel's own playlist (9313d3f). `KidRefs` resolves a deleted
+kid to Reserved, never everyone, in every stamped write and every merge
+(guard 85; 74215a3). The stamper keeps a channel the editor left alone,
+and its kid list when only the rest changed (647ebe5). `HomeRows.rowSource`
+is the fail-closed join for a parent-added row (guard 70(d); 2baa0b3).
+`SourceDoor` is the one door a channel comes in by, and it asks who the
+channel is for first (guard 86; 91047e0). `honouredBy` is required on every
+control, and the browser obeys "More like what you watch", the phone
+quality ceiling and autoplay (4ff979f..a7db27b). `VideoRulings` decides a
+ruling on one video on both faces, behind the phone's dialog (which now
+opens on what is in force) and the hub's `POST /api/rule` (guard 87;
+a3f204a). `FirstKid` decides a first run and a new kid's rules on both
+faces (d204efd). A new install gets "Add your first kid" instead of an
+invented "Kid", which is kept only for a kid-less config that holds
+rules. The first kid takes the house rules, and a later kid starts with
+the first kid's ("Same rules as", ticked), including a kid added from the
+console.
 
-**Design.**
+Deliberately left, each with its reason in the commit that left it:
+- **The `src.kids|<id>` split.** An older merge drops a namespace it has
+  no loop for, and a stale witness could revert a later restriction.
+  Closing it needs a witness namespace and a `syncHash` exception. Kids,
+  cards and rows keep the stale-copy shape the stamper fixed for channels.
+- **A playlist row's channel is not recorded.** A new field is one an
+  older peer drops, so the renderers decide it, and a device that has
+  never opened that channel draws the row after its first visit.
+- **A kid added after a split ruling is not blocked.** The format cannot
+  say "everyone but", and both faces say so. The ruling keys stay
+  patchable for a cached console shell.
+- **The rest:**
+  - The cast handler stays blocks-only.
+  - Surprise stays a per-face mix.
+  - The last "Who is this for?" answer is not written to disk.
+  - An admin phone older than 74215a3 still widens a reserved channel.
+  - The console still lets a parent untick the last kid.
+  - The browser's Up next plays after any video.
+  - Skip sponsors waits on guard 7.
 
-- **Done: one filter** (6d4fd06). `KidFilter` in `:crawl` — the parent's
-  blocks (`Whitelist.blockedIdsFor`), the minimum length and
-  `Screening.isVisible` — is the one row rule: every phone and TV shelf,
-  both player rows, the parent's home rows, search, and the hub's
-  `catalogueFor`/`mayPlay`, which keep their three reason codes. The
-  player's rows stopped failing open (a title-blocked or unscreened video is
-  no longer queued) and stopped reaching a sibling's channels
-  (`KidReach.tilesFor`). Guard 46(b)–(e), two canaries. The hub now reads
-  blocks, overrides, screening and the minimum length only through
-  `KidFilter.of`, so the `honouredBy` declarations below name that. Left on
-  purpose: the cast handler stays blocks-only (a parent's send lifts
-  screening, and the deep check still runs at the press).
-- **Done: the one-predicate leaks** (9313d3f). Hearts float on the phone
-  (`orderChannels`' favourites is required); the browser's home rail is
-  `orderChannels` through the Channels tab's own helper
-  (`HubKidHome.ordered`, a per-kid seed under Random) and says `fav`; the
-  hub's search is `ChannelIndex.search` over the kid's rows; search affinity
-  is `KidHome.channelAffinity` over watch history on both faces, and
-  suggestions weigh by it too; the offline shelf masks a sibling's downloads
-  by video id, not channel name (`KidReach.siblingsOnly`); a channel's own
-  playlist shows only what the kid can reach (`KidReach.keeps`), measured
-  before the cut so no page is fetched that was not fetched before. Left on
-  purpose: a playlist the parent added is shown whole (it is one of the
-  kid's sources); a download no source holds stays (the parent approved it
-  for the device); Surprise stays a per-face mix — the faces share the rule,
-  and the docs now say so instead of promising one mix.
-- **Found doing it, not done.** `DeepCheck.notesByChannelName`,
-  `openChannelByName` and `castTo`'s rate join by tile name, which a label
-  renames: a labelled channel's note never reaches the phone's screener
-  while the hub requires it. Fixing it re-mints verdicts (AI cost, no
-  YouTube cost), so it is its own change. And a playlist opened from a
-  channel's all-playlists page gets no parent (`openPlaylist` reads only
-  `Screen.ChannelVideos`), so it drains at the default rate and Back goes
-  home.
-- **Done: one scrub** (74215a3). A deleted kid was resolved three ways and
-  the fail-open one won: the merge wrote `PROFILE_NONE`, the console kept
-  the stale id, and the phone's autosave intersected the list to empty —
-  everyone — 1.5 s after any later edit. `KidRefs` in `:core` is the one
-  rule (a list that loses its last kid becomes the sentinel, never
-  everyone), and its two callers are `ConfigStamp.stamped`, through
-  `Whitelist.withKidRefsTo`, on every write on every face, and
-  `ConfigMerge.scrubReferences` after every merge (`DeletedKidTest`, guard
-  85). The phone's Reserved tab is stable and offered only while it holds
-  something; a one-kid family gets chips for a reserved channel; the chips
-  count only kids who exist; the console marks reserved rows from
-  `/api/state`; both removal confirmations say what happens to the
-  channels, in `SettingsSurface`'s words. Left on purpose: no
-  `Whitelist.withoutKid(id)`, because neither face removes a kid by id (both
-  replace the kid list), so the owner is the stamper every write already
-  passes through. An admin phone older than this build still widens a
-  reserved channel on its next save, and nothing newer can tell that from a
-  deliberate "everyone": the fix holds once every admin phone has updated,
-  which the release notes owe the family. The console still lets a parent
-  untick the last kid (everyone) where the phone refuses.
-- **Done, in part: one stamp per decision** (647ebe5). `src|<id>` is one
-  stamp for a channel's restriction *and* its multiplier, note, label and
-  playlists. The stamper now keeps the disk's copy of a channel the editor
-  left alone, and the disk's kid list when the editor changed only the rest
-  (`section3`'s rule one level down), so a co-parent's restriction that
-  lands under an open form survives an unrelated tap instead of being
-  written back over under their own stamp and settled by string order
-  (`ConfigStampTest`, `SettingsFormSaveTest`). Left on purpose: the
-  `src.kids|<id>` split. Two devices that edit one channel before they sync
-  still resolve the whole channel by its stamp, so one edit loses. The split
-  is not one more namespace an older peer carries — an older merge drops
-  every `at` stamp in a namespace it has no loop for — and an older peer
-  that adopts or restores a newer document carries a stale `src.kids` stamp
-  that would let a newer, earlier restriction revert its later one (fail
-  open). Closing that needs a second witness namespace and the first
-  `syncHash` exception: too much risk in the merge for a rare two-device
-  race this change already narrows. A family report of a lost restriction
-  would justify revisiting it with the witness design. Kids, pinned cards
-  and home rows keep the stale-copy shape this fixed for channels: a
-  co-parent's bedtime change can be written back over by an unrelated edit
-  on another phone whose form held the kid.
-- **Done: rows fail closed everywhere** (2baa0b3). `HomeRows.rowSource` in
-  `:core` is the one join for what a parent-added row draws, called by
-  `MainViewModel.customRows` and `HubKidHome.customRowsJson` (guard 70(d)):
-  a row it cannot place is neither drawn nor fetched, and the hub no longer
-  names it to the browser. The phone stopped fetching a playlist row for any
-  kid and matches a channel row by URL, so an @handle row draws.
-  `HomeRows.withOrder(…, sources)` refuses what the document can prove (a
-  channel row, or a playlist-source row, the kid cannot see); the stamper
-  tombstones a channel row with its channel; both editors offer only what
-  the kid can see and say why of a row that will not draw. Left on purpose:
-  a playlist row's channel is not recorded (a new field is one an older
-  peer drops), so `withOrder` passes a channel's playlist and the renderers
-  decide it, and a device that has never opened that channel draws the row
-  after its first visit there, or at once if the parent pinned the playlist.
-- **Done: one door, and the question first** (91047e0). Four of the five
-  add paths asked nobody and landed a channel on every kid. `SourceDoor` in
-  `:core` is now the door — `withAdded` the only append, `audience` what
-  "Who is this for?" becomes (every kid is everyone, a gone kid dropped, an
-  answer naming only gone kids refused, never widened) — and its two
-  callers are `rememberSourceAdder` (search, paste, Suggested, Discover with
-  AI, Import) and `HubWeb.addChannels` (`POST /api/channels {add, kids}`),
-  guard 86. With two or more kids the add sheet asks first, the search and
-  Suggested pages show the same chips, and Discover and Import ask in a
-  dialog, all starting from the visit's last answer; the console's paste
-  card has the chips too. The list is lazy with no cap, shows channel art
-  from the tile cache and the lookup that already ran, and has a labelled
-  Add. Left on purpose: the last answer is not written to disk (a
-  convenience is not worth a store and a backup-rules decision); a console
-  shell cached before this posts no `kids`, which is everyone, as it always
-  was; the console spells the chip taps in its own script while the hub
-  decides what the answer becomes.
-- **Done: rulings that show what is in force.** The phone's per-kid
-  dialog opened with every kid ticked and wrote `allowedFor + (id to
-  kids)`, so an allow for one kid sat dead behind a family block and a
-  second ruling replaced the first; the console's chips had the same dead
-  allow and were drawn from the raw maps. `VideoRulings` in `:core` is the
-  one rule (exact sets, a kid never both, a family Allow lifts every
-  block, a family block split per kid when only some are allowed), called
-  by the review queue and by `HubWeb.rule` behind `POST /api/rule`, guard
-  87. The dialog opens on what is in force and says the ticks replace it;
-  the console's chips draw `allowFor`/`blockFor` from `/api/state`. Left on
-  purpose: a kid added after a split is not blocked (the format cannot say
-  "everyone but"; both faces say so, `SettingsSurface.RULING_SPLIT_NOTE`);
-  the three keys stay patchable for a cached console shell.
-- **A first run that says what it does.** The invented "Kid" becomes an
-  explicit "Add your first kid" card (name, age, colour) on the Settings
-  root; a second kid starts with "Same rules as Emma" pre-ticked. The
-  migration of a kid-less config stays for the fleet that already has one.
-- **Done: every control says who obeys it, and the browser's two switches**
-  (4ff979f..a7db27b). `honouredBy` is required on all 39 controls -
-  `KID_FACES`, a `listOf` the faces, or `PARENT_ONLY` for the AI connection's
-  three, which `SettingsSurfaceTest` pins - and `honouredVia` names the
-  shared rule the browser obeys through (`ScreenTime.decide`, `KidFilter.of`,
-  `KidPassword.verify`). Guard 69 reads every control over the whole kid
-  path (the two routes, `HubPolicy`, `HubDash`, `HubWatchMeter`), holds an
-  object's rule to a qualified `Object.fn(` call, and prints the five gaps
-  left with their reasons: a device's dedication and its pause, Skip
-  sponsors, the television's ceiling, the listening rate. "More like what
-  you watch" off is an empty row in `HubKidHome.home`; `qualityPhone` caps
-  `HubDash.mpd`; a finished video asks `/kid/list` with `ended`, and
-  `HubKidHome.nextAfter` answers - the clock first, then Up next's head or,
-  with autoplay on, the channel's next unwatched video by
-  `KidHome.channelAfter`, the phone player's rule moved to `:crawl` - behind
-  the shared six-second card in `KidWords`' words. Guard 62(b)/(d) read
-  code, not comments. Left on purpose: the browser's Up next still plays
-  after whatever video ends (its own reading of a lineup, not the phone's);
-  Skip sponsors waits on a decision to widen guard 7, not on a switch; and
-  `autoplayNext` defaults to on, so a family using the browser will see it
-  continue through a channel as its televisions do - the release notes owe
-  them that sentence.
-
-**Proof.** The done halves name theirs. What remains — a first run — is
-proved where it lands, on both faces.
-
-**Cost.** What remains is UI and stamper work with no format change. A
-`src.kids` split, if a report ever asks for it, costs a witness namespace,
-a `syncHash` exception and a mixed-fleet convergence suite, not one line in
-`safeState`.
+**Found doing it, not done.** `DeepCheck.notesByChannelName`,
+`openChannelByName` and `castTo`'s rate join by tile name, which a label
+renames, so a labelled channel's note never reaches the phone's screener.
+Fixing that re-mints verdicts: AI cost, no YouTube cost. A playlist opened
+from a channel's all-playlists page gets no parent (`openPlaylist` reads
+only `Screen.ChannelVideos`), so it drains at the default rate and Back
+goes home.
 
 ### 10.5 Every face stays fresh, and the app gets quieter at YouTube
 
