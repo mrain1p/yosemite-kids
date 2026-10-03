@@ -68,14 +68,16 @@ class HubPolicy(
     /** Public for the kid routes that read the index beside the catalogue (a channel's playlists); the rules stay here. */
     val index: ChannelIndex,
     /**
-     * A browser's sitting, from the meter that watches its beats —
-     * `HubWatchMeter.sitting`, given today's grant ids. Before [now] so every
+     * A kid's browser sitting, from the meter that watches their beats —
+     * `HubWatchMeter.sitting`, given today's grant ids. One per kid across
+     * every browser they are signed in on, not per session, or signing in
+     * again would be a fresh sitting. Before [now] so every
      * caller that passes the clock as a trailing lambda still does; defaults
      * to a fresh sitting for a caller that holds no meter, which measures no
      * break.
      */
-    private val sittingOf: (viewer: String, kidId: String?, grantIds: Set<String>) -> ScreenTime.SittingState =
-        { _, _, _ -> ScreenTime.SittingState() },
+    private val sittingOf: (kidId: String?, grantIds: Set<String>) -> ScreenTime.SittingState =
+        { _, _ -> ScreenTime.SittingState() },
     private val now: () -> Long = { System.currentTimeMillis() }
 ) {
 
@@ -158,7 +160,7 @@ class HubPolicy(
         const val NEEDS_HOME_ZONE = "needs-home-zone"
         const val PAUSED = "paused"
         const val WINDOW = "window"
-        /** This browser's sitting reached its cap and its break is running. */
+        /** The kid's sitting in the browser reached its cap and its break is running. */
         const val BREAK = "break"
         const val OUT_OF_TIME = "out-of-time"
     }
@@ -252,14 +254,17 @@ class HubPolicy(
         // box the same way it reaches a sleeping television — and by the same
         // date-as-text rule, so two faces in two zones agree which taps are
         // today's without agreeing when today started. They add to the day and
-        // waive every window for their minutes, from the tap (Grants.passUntil).
+        // waive every window for their minutes, from the tap (Grants.passUntil)
+        // - a tap this box's clock has not reached yet waives nothing, because
+        // its instant is the granting phone's own wall clock.
         val grants = day?.let { config.grantsFor(kidId, it) }.orEmpty()
         val bonus = Budget.bonusMs(0L, grants)
-        val pass = Grants.passUntil(grants)
-        // This browser's sitting, as the meter has watched it beat. No viewer
-        // named is no sitting to hold against the rules — the minutes still
-        // fall back to the family's whole total below.
-        val sitting = viewer?.let { sittingOf(it, kidId, grants.mapTo(HashSet()) { g -> g.id }) }
+        val pass = Grants.passUntil(grants, at)
+        // The kid's browser sitting, as the meter has watched their beats in
+        // any browser. No viewer named is not a browser asking, so no sitting
+        // to hold against the rules — the minutes still fall back to the
+        // family's whole total below.
+        val sitting = viewer?.let { sittingOf(kidId, grants.mapTo(HashSet()) { g -> g.id }) }
             ?: ScreenTime.SittingState()
         val spent = day?.let { spentMinutes(kidId, it, limits, viewer) }
         val spentMs = (spent ?: 0) * 60_000L
@@ -296,7 +301,7 @@ class HubPolicy(
                 day = day, windowLabel = d.window?.label, reopensAtMinute = reopensAtMinute
             )
             ScreenTime.Kind.BREAK -> no(
-                BREAK, "this browser's sitting reached its limit and its break is running",
+                BREAK, "this kid's sitting in the browser reached its limit and its break is running",
                 day = day, reopensAtMinute = reopensAtMinute
             )
             ScreenTime.Kind.OUT_OF_TIME -> no(

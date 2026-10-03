@@ -226,11 +226,14 @@ There is no Save button. A change in the form → 1.5 s debounce →
    (never clearing a tombstone), remove what they removed (polarity rule,
    §8), carry what arrived underneath untouched — including a co-parent's
    edit to a channel this parent did not touch, and the disk's kid list for
-   a channel where this parent changed only the rest — resolve every
-   reference to a kid the result no longer lists (`KidRefs`: a channel only
-   they could see becomes Reserved), tombstone grants whose day has passed
-   and cards/rows whose kid or source went, append one change-log line
-   coalesced per device over five minutes. Kids, pinned cards and home rows
+   a channel where this parent changed only the rest, both judged against
+   the form as the parent left it, so deleting a kid is not an edit of every
+   channel that named them — resolve every reference to a kid the result no
+   longer lists (`KidRefs`: a channel only they could see becomes Reserved,
+   a co-parent's narrower list carried from disk included), tombstone
+   grants whose day has passed and cards/rows whose kid or source went,
+   append one change-log line coalesced per device over five minutes.
+   Kids, pinned cards and home rows
    do not yet get the per-channel half: the form's copy of a kid this parent
    did not touch is still written over a co-parent's edit to them, under
    the co-parent's stamp (`ROADMAP.md` §10.4).
@@ -407,9 +410,12 @@ cannot say "everyone but Leo" — so a kid added later is not blocked and
 screening judges it for them; both faces say so in `SettingsSurface`'s
 words. The phone's long-press dialog opens on what is in force and says
 that the ticks replace it; the console's chips are drawn from `allowFor` /
-`blockFor` on each review item, worked out through a family block. The
-three keys stay in `HubWeb.PATCHABLE` only for a console shell cached
-before the route.
+`blockFor` on each review item, worked out through a family block, and
+each press sends the state the chip will show (`on`) rather than a flip,
+so a page twenty seconds behind cannot lift a block a co-parent made for
+the same kid, and a double tap is harmless. The three keys stay in
+`HubWeb.PATCHABLE` only for a console shell cached before the route, and
+a chip from such a shell, which sends no `on`, still flips.
 
 **The filters are one function; the corpus is a parameter.** Which sources:
 `visibleTo(kid)`, joined to tiles by URL (`KidReach.tilesFor`). Which rows:
@@ -543,7 +549,7 @@ download no source holds stays, as a sideloaded file does.
 | Playlists | listed live per visit, 24 h cache | from the daily hub pass; empty with no hub |
 | "More like what you watch" switch | honoured: off is an empty row | honoured: off is an empty `suggested` row (`HubKidHome.home`) |
 | Quality ceiling | `qualityTv` / `qualityPhone` over the connection's pick (`QualityTargets`) | `qualityPhone` caps the HD manifest (`HubDash.mpd`), under dash.js's own pick; `qualityTv` is a television's alone |
-| "Autoplay the next video" switch | after the lineup, the channel's next unwatched video behind the six-second card | the same rule (`KidHome.channelAfter`), answered by the hub when a video ends (`HubKidHome.nextAfter`), behind the same card in `KidWords`' words; the clock is asked first, so a bedtime is its sentence, not a countdown |
+| "Autoplay the next video" switch | after the lineup, the channel's next unwatched video behind the six-second card; never into a parent's playlist, which holds anyone's videos and is not "More from" | the same rule (`KidHome.channelAfter`) over the first of the kid's channel sources that holds the video, never a playlist source, answered by the hub when a video ends (`HubKidHome.nextAfter`), behind the same card in `KidWords`' words; the clock is asked first, so a bedtime is its sentence, not a countdown |
 | Up next | a list a lineup is played from | plays after whatever video ends, then drains — the browser's own reading, kept |
 | Skip sponsors | yes | no, and declared: SponsorBlock is a host neither the hub nor the page may reach (guard 7) |
 | Suggestions pool | the video caches | whole index (the only place a back catalogue is reachable) |
@@ -593,8 +599,11 @@ state it decides over.
   banner is drawn from. A screen that only looks must call `blockReason` —
   drawing a home screen with `checkStart` would spend the parent's break pass.
 - **Browser: `HubPolicy.mayPlay`** returns a verdict and nothing else, over
-  a sitting `HubWatchMeter` keeps for each browser in memory and moves on
-  every beat (a restart is a fresh sitting); the stopping is
+  a sitting `HubWatchMeter` keeps in memory for each kid across every
+  browser they are signed in on, moved on every beat from any of them by
+  the wall clock (a restart is a fresh sitting; signing in again is not,
+  so a new session meets the break and the spent pass another one left —
+  a child who knows their password can mint one at will); the stopping is
   `HubStream.pump`'s per-chunk gate, which re-asks before every 2 MB. The
   beat reply carries the refusal as `block` and the next stop as `stop`: the
   page pauses on `block` and shows its sentence, warns once from `stop`, and
@@ -615,7 +624,8 @@ limits as soon as the profile resolves, so the family block is dead then
 except for its pause. `FirstKid` in `:core` is what both faces do when a kid
 is added: the first kid takes whatever rules the house still holds (the
 family keeps only "pause everyone"), and a later kid starts with the first
-kid's rules, never their pause or break pass — the phone through its form
+kid's rules, never their pause, break pass or a skipped window ("skip
+tonight's bedtime" is tonight's, not a rule) — the phone through its form
 (and a "Same rules as Emma" box, ticked while they match), the hub through
 `FirstKid.seated` on any patch that adds a kid, since the console sends a
 new kid with no limits. A new install has no kid until a parent adds one
@@ -628,9 +638,9 @@ the config so two phones mint the same kid).
 | Rule | Phone / TV | Browser |
 | --- | --- | --- |
 | Daily budget (cap, or sittings × length) | yes | yes, as one day total |
-| Sitting cap → forced break; break between sittings; "skip the next break" | yes | yes, one sitting per browser, kept in memory by `HubWatchMeter`: a restart is a fresh sitting and a skipped-break pass usable once more |
+| Sitting cap → forced break; break between sittings; "skip the next break" | yes | yes, one sitting per kid across all their browsers, kept in memory by `HubWatchMeter`: signing in again carries it on, a restart is a fresh sitting and a skipped-break pass usable once more |
 | Blocked windows | yes; honours `passUntilMillis` ("skip tonight's bedtime") and `allowListening` (sound-only) | yes; the skip honoured, and an `allowListening` window blocks outright — a browser has no sound-only mode, the television's rule |
-| A grant waives a window | yes (`windowPassUntil`), from when the device hears it | yes, from the tap (`Grants.passUntil`) |
+| A grant waives a window | yes (`windowPassUntil`), from when the device hears it | yes, from the tap (`Grants.passUntil`); a tap the hub's clock has not reached yet (a fast phone clock) waives nothing until it does, then at most its minutes |
 | Pause: everyone / this kid / this device | yes / yes / yes | yes / yes / not applicable — a browser has no pairing token (declared, with reason) |
 | Minimum video length | a listing filter only; a saved list, queue or download can still play a short one | a **play refusal** — the browser is stricter here |
 | Which day it is | `homeZone` when a parent has named one, else the device's own zone — its day, its grants, its windows and its weekend (`SessionGuard.zone`, from `l_zone` beside the mirror), so a device away from home keeps the home clock | `homeZone`, required for any window or budget; stamped only by a **phone** settings save, never settable, never from the console — so a console-only family that sets a bedtime turns every browser into "Something is not set up" with no switch to fix it |
@@ -674,6 +684,7 @@ this is the table nobody had.
 | A pause on a hub with no zone | checked anyway | an instant needs no calendar | `ScreenTime.decide` |
 | A browser's sitting on a hub with no zone | measured anyway | a break needs no calendar | `ScreenTime.decide`, `HubWatchMeter` |
 | A hub restart mid-sitting | **more time** (a fresh sitting; a skipped-break pass usable again) | in memory, like the minutes meter | `HubWatchMeter` |
+| Signing in again mid-sitting (a new session, a private tab) | **the same sitting**: the break still running, the pass still spent | a child who knows their own password mints a session at will; one sitting per kid, as the minutes are one group | `HubWatchMeter` |
 | Budget edges; peers out of touch; a browser that stops beating | **more time** | a wrongly taken minute cannot be debugged | `UsageSync`, `HubWatchMeter` |
 | An orphaned `profileIds` | **closed** (Reserved), everywhere: every stamped write and every merge, by one rule | empty means everyone, so widening a list a removed kid owned shows a sibling what was not meant for them | `KidRefs`, `ConfigStamp.stamped`, `ConfigMerge.scrubReferences` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
@@ -729,7 +740,7 @@ file that would not parse: its bytes, served by nothing).
 Lose the volume and `config.json` refills from the first device that syncs;
 `devices.json` does not — everyone re-enrols, the password is gone, a new self
 token re-elects the master; the browser's state has no second copy anywhere.
-`GET /api/backup` carries the config only. A browser's sitting and its
+`GET /api/backup` carries the config only. A kid's browser sitting and the
 unsettled seconds live in memory only (`HubWatchMeter`), so a restart is a
 fresh sitting.
 

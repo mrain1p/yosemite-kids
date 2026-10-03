@@ -280,9 +280,12 @@ object KidSurface {
             why = "HD is two tracks merged at playback. The app merges them in ExoPlayer; the browser " +
                 "plays the manifest /kid/dash writes (HubDash) through dash.js, every segment through " +
                 "/kid/media and its per-chunk gate, and falls back to the muxed 360p stream on any error. " +
-                "One video, three faces, one gate. When it ends, what plays next is one answer on every " +
-                "face: Up next's head, else, with the parent's autoplay on, the channel's next unwatched " +
-                "video (KidHome.channelAfter), behind the same countdown card in KidWords' words.",
+                "One video, three faces, one gate. When it ends, the autoplay rule is one rule on every " +
+                "face: with the parent's autoplay on, the channel's next unwatched video " +
+                "(KidHome.channelAfter), never from a parent's playlist, behind the same countdown card " +
+                "in KidWords' words. Up next is a recorded difference: the browser plays its head after " +
+                "any video (HubKidHome.nextAfter), the phone and the television only within a lineup " +
+                "started from Up next.",
             tvWhy = "The stage only: no portrait scaffold, no picture-in-picture, no gestures, and " +
                 "the transport is the remote's keys (PlayerActivity.onKeyDown) with a state glyph " +
                 "in place of the phone's overlay. The end card, the countdown and every refusal " +

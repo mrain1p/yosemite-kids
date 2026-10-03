@@ -33,7 +33,12 @@ data class Grant(
      */
     val date: String,
     val minutes: Int,
-    /** Wall clock at the tap, for display only; the merge orders by its stamp. */
+    /**
+     * The granting face's wall clock at the tap. Shown to a parent, and where
+     * the hub starts the grant's window pass ([Grants.passUntil]), which is
+     * why a tap the hub's clock has not reached yet waives nothing there. The
+     * merge orders by its stamp, never by this.
+     */
     val at: Long
 )
 
@@ -94,11 +99,21 @@ object Grants {
      * reaches the config at all — so a device keeps its own copy. The hub
      * never sleeps, so the tap is when it heard; and folding from the tap
      * means a hub that restarts mid-evening does not re-open tonight's bedtime
-     * for every grant made today. No clock here (guard 43): the instants are
-     * the grants' own.
+     * for every grant made today. No clock read here (guard 43): the instants
+     * are the grants' own, and [now] is the caller's.
+     *
+     * A tap dated after [now] is skipped until [now] reaches it. Its instant
+     * is the granting phone's own wall clock, and nothing bounds it: a phone
+     * an hour fast would otherwise waive bedtime from the real tap until an
+     * hour and fifteen minutes later. Clamping its start to [now] would not
+     * help, since this runs on every request and the pass would move with
+     * the clock. So a fast-clocked tap waives nothing until this box's clock
+     * reaches it, and then at most the minutes granted; its minutes still
+     * count toward the day through `Budget.bonusMs`.
      */
-    fun passUntil(grantsToday: List<Grant>): Long =
-        grantsToday.sortedBy { it.at }.fold(0L) { until, g -> extendPass(until, g.at, g.minutes) }
+    fun passUntil(grantsToday: List<Grant>, now: Long): Long =
+        grantsToday.filter { it.at <= now }.sortedBy { it.at }
+            .fold(0L) { until, g -> extendPass(until, g.at, g.minutes) }
 
     /** Who a grant is for, in the family's words — for the change log and the diff. */
     fun whose(grant: Grant, profiles: List<Profile>): String =

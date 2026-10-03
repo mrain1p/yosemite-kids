@@ -329,13 +329,13 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubKidHistory.kt    Where a browser got to in each video
 ├── HubMedia.kt         Ranges, content types, the stream and segment slots
 ├── HubPolicy.kt        The one answer to "may this child play this video"; its
-│                       clock half is ScreenTime.decide over this browser's sitting
+│                       clock half is ScreenTime.decide over the kid's web sitting
 ├── HubQr.kt            The claim QR the console draws
 ├── HubSavedLists.kt    The kid's four lists, over :crawl's store
 ├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump
-├── HubWatchMeter.kt    Minutes for a browser, its sitting (one per browser, in
-│                       memory, moved by ScreenTime.afterTick), and whether
-│                       anyone is watching
+├── HubWatchMeter.kt    Minutes for a browser, the kid's sitting (one per kid
+│                       across their browsers, in memory, moved by
+│                       ScreenTime.afterTick), and whether anyone is watching
 ├── HubKidServer.kt     The kid app: the page at /kid and every route under
 │                       /kid/, a JSON 404 for everything else there, and no
 │                       CORS header anywhere. The wall between it and the
@@ -706,8 +706,10 @@ The shape:
   form), because a co-parent's push can land while a parent has Settings open
   and that must not read as a deletion.
 - **`ui/SettingsForm`** is the settings form's Compose-free half: the twenty
-  fields as one value, `toConfig` (the rules-version bump and the removed-kid
-  scrub), and `saveForm`, which every save on the screen runs. What comes
+  fields as one value, `toConfig` (the rules-version bump; a removed kid's
+  references are not resolved here but by `ConfigStamp.stamped`, through
+  `Whitelist.withKidRefsTo` and `KidRefs`, guard 85), and `saveForm`, which
+  every save on the screen runs. What comes
   back is the *stamped* document, and the screen's `adopt` takes it as both
   the baseline and the form's own state — a form that kept its own lists
   showed the stamper a carried unit as a deletion on the very next tap.

@@ -123,6 +123,27 @@ class VideoRulingsTest {
     }
 
     @Test
+    fun aChipThatSaysWhereItLandsIsAnAnswerNotAFlip() {
+        // The console's chip sends the state it will show. A co-parent's
+        // block for "a" landed after the page drew the chip off; pressing
+        // "Block for a" must keep it, not lift it.
+        val two = linkedSetOf("a", "b")
+        val blockedA = none.copy(blockedFor = mapOf(v to setOf("a")))
+        assertSame("already what the parent asked for", blockedA,
+            VideoRulings.toggle(blockedA, v, "a", allow = false, kids = two, on = true))
+        val once = VideoRulings.toggle(none, v, "a", allow = false, kids = two, on = true)
+        assertEquals(setOf("a"), once.blockedFor[v])
+        assertSame("a double tap changes nothing the second time", once,
+            VideoRulings.toggle(once, v, "a", allow = false, kids = two, on = true))
+        assertEquals("and off is off", none, VideoRulings.toggle(once, v, "a", allow = false, kids = two, on = false))
+        assertSame("off over nothing changes nothing", none,
+            VideoRulings.toggle(none, v, "a", allow = true, kids = two, on = false))
+        val familyBlocked = none.copy(blocked = setOf(v))
+        assertSame("a family block already holds a", familyBlocked,
+            VideoRulings.toggle(familyBlocked, v, "a", allow = false, kids = two, on = true))
+    }
+
+    @Test
     fun noMapEverHoldsAnEmptySetAndANonAnswerChangesNothing() {
         var r = none
         val two = linkedSetOf("a", "b")

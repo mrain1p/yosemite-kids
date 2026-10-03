@@ -145,8 +145,10 @@ class HubKidHome(
      * What plays when [finishedId] ends - the hub's answer, because "which
      * video is next" is a decision and the page makes none (guard 61).
      *
-     * Up next's head first, whatever the switch says: a lineup the child
-     * built always advances, here and on the phone. Then, only with the
+     * Up next's head first, whatever the switch says and whatever video
+     * ended: the browser's own reading, kept. The phone and the television
+     * advance Up next only inside a lineup started from it (`KidSurface`'s
+     * player records the difference). Then, only with the
      * parent's "Autoplay the next video" on (`autoplayNext`), the channel's
      * next unwatched video by [KidHome.channelAfter] - the rule the phone's
      * player follows - over the rows this kid may see. Never a suggestion:
@@ -159,16 +161,21 @@ class HubKidHome(
      * (`HubKidServer.list`), so a bedtime or a break answers with its own
      * sentence and no countdown.
      *
-     * The channel is the first of this kid's sources the finished video is
-     * indexed under, which for a video on both a playlist source and its
-     * channel is whichever the catalogue lists first. The phone resolves the
-     * channel by name; the difference is that edge and nothing else.
+     * The channel is the first of this kid's CHANNEL sources the finished
+     * video is indexed under - never a playlist a parent added, which holds
+     * anyone's videos and is not "More from", as on the phone (PlayerActivity
+     * falls back to a CHANNEL tile only). A video from a playlist whose
+     * uploader is not on the list autoplays nothing. The phone first tries a
+     * tile named as the uploader, which differs from this only for a playlist
+     * tile named exactly as its uploader.
      */
     fun nextAfter(kidId: String, finishedId: String): JSONObject? {
         nextInQueue(kidId)?.let { return it }
         val config = runCatching { store.load() }.getOrNull() ?: return null
         if (!config.autoplayNext) return null
-        val source = policy.catalogueFor(kidId).firstOrNull { s -> s.videos.any { it.videoId == finishedId } }
+        val source = policy.catalogueFor(kidId)
+            .filter { it.entry.kind == SourceKind.CHANNEL }
+            .firstOrNull { s -> s.videos.any { it.videoId == finishedId } }
             ?: return null
         val rows = source.videos.map { it.toVideo() }
         val finishedUrl = rows.firstOrNull { it.videoId == finishedId }?.url ?: return null

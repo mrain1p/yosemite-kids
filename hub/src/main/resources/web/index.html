@@ -2595,13 +2595,15 @@
   }
 
   /**
-   * One child's chip: "Fine for the older one, not the younger." A toggle,
-   * because that is how it is drawn, against what is in force: the hub
-   * clears the other kind for that kid, splits a family block when only
-   * some kids are allowed, and treats every kid on as the family answer.
+   * One child's chip: "Fine for the older one, not the younger." It sends
+   * `on`, the state the chip will show, and never a bare flip: this page is
+   * up to twenty seconds behind, and a flip of what is in force undid a
+   * co-parent's block for the same kid when the parent pressed to add it.
+   * The hub clears the other kind for that kid, splits a family block when
+   * only some kids are allowed, and treats every kid on as the family answer.
    */
-  function ruleForKid(id, kidId, allow) {
-    return rule({ id: id, allow: allow, kid: kidId });
+  function ruleForKid(id, kidId, allow, on) {
+    return rule({ id: id, allow: allow, kid: kidId, on: on });
   }
 
   /**
@@ -2730,8 +2732,14 @@
     var held = (allow ? e.allowFor : e.blockFor) || [];
     kids().forEach(function (k) {
       var b = el("button", "chip", k.name);
-      b.setAttribute("aria-pressed", String(held.indexOf(k.id) >= 0));
-      b.onclick = function () { return ruleForKid(e.id, k.id, allow); };
+      var pressed = held.indexOf(k.id) >= 0;
+      b.setAttribute("aria-pressed", String(pressed));
+      // Held off while the answer is out, as button() holds a button; `on`
+      // already makes a second press harmless, this only makes it visible.
+      b.onclick = function () {
+        b.disabled = true;
+        saving(ruleForKid(e.id, k.id, allow, !pressed)).then(function () { b.disabled = false; });
+      };
       row.appendChild(b);
     });
     return row;

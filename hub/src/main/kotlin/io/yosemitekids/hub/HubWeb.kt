@@ -959,7 +959,10 @@ object HubWeb {
 
     /**
      * The console's ruling on one video: the family buttons ([everyone]) or
-     * one kid's chip ([kid], a toggle, because that is how the chip is drawn).
+     * one kid's chip ([kid]), with [on] the state the chip will show - so a
+     * page a moment behind, or a double tap, asks for what the parent meant
+     * instead of flipping what a co-parent has since put in force. Null flips,
+     * for a console shell a browser cached before the chip sent it.
      *
      * Decided here, by `VideoRulings`, against the rulings as the lock holds
      * them - the phone's review queue calls the same functions (guard 87). It
@@ -979,7 +982,8 @@ object HubWeb {
         videoId: String,
         allow: Boolean,
         everyone: Boolean,
-        kid: String?
+        kid: String?,
+        on: Boolean? = null
     ): Ruled {
         if (!VIDEO_ID.matches(videoId)) return Ruled.BAD_ID
         if (!everyone && kid.isNullOrEmpty()) return Ruled.BAD_KID
@@ -994,7 +998,7 @@ object HubWeb {
                     outcome = Ruled.BAD_KID
                     r
                 }
-                else -> VideoRulings.toggle(r, videoId, kid, allow, kids)
+                else -> VideoRulings.toggle(r, videoId, kid, allow, kids, on)
             }
             next.applyTo(current)
         }

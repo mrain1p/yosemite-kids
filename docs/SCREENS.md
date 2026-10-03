@@ -39,7 +39,7 @@ channels, 15-minute session) or `seed --real` (the family's whitelist).
 | History | `lastWatchedAt` descending | — |
 | Keep watching | `lastWatchedAt` descending, half-done only | — |
 | Surprise | shuffled | — |
-| Autoplay next | Up next's head first; then the channel's own order after this one, wrapping, unwatched and unqueued (`KidHome.channelAfter`) — the phone's player and the hub's `/kid/list` ended answer alike | *Autoplay the next video* |
+| Autoplay next | Up next's head first (the browser after any video; the phone and TV only in a lineup started from Up next); then the channel's own order after this one, wrapping, unwatched and unqueued (`KidHome.channelAfter`), never a parent's playlist — the one rule the phone's player and the hub's `/kid/list` ended share | *Autoplay the next video* |
 
 ## TV specifics
 

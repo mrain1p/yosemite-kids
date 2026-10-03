@@ -21,13 +21,27 @@ package io.yosemitekids.app.data
  */
 object FirstKid {
 
-    /** [l]'s rules without its running state: a pause and a break pass are today's, not rules. */
-    fun rulesOf(l: Limits): Limits = l.copy(pausedUntilMillis = null, breakPassUntilMillis = null)
+    /**
+     * [l]'s rules without its running state: a pause, a break pass and a
+     * skipped window ("skip tonight's bedtime") are today's, not rules - so a
+     * kid added while a sibling's bedtime is skipped does not have tonight's
+     * skipped too. The kid notices set the same three aside (`KidNotices`).
+     */
+    fun rulesOf(l: Limits): Limits = l.copy(
+        pausedUntilMillis = null,
+        breakPassUntilMillis = null,
+        windows = l.windows.map { it.copy(passUntilMillis = null) }
+    )
 
     /** Whether [l] sets any rule or blocked time at all. */
     fun holdsRules(l: Limits): Boolean = rulesOf(l) != Limits()
 
-    /** [from]'s rules on a kid who keeps their own pause and break pass ([own]). */
+    /**
+     * [from]'s rules on a kid who keeps their own pause and break pass ([own]).
+     * Not their own window skips: the windows are [from]'s now, and window
+     * ids repeat across kids ("w1" on each), so matching a skip by id could
+     * move a skipped school morning onto a copied bedtime.
+     */
     fun withRulesOf(own: Limits, from: Limits): Limits =
         rulesOf(from).copy(pausedUntilMillis = own.pausedUntilMillis, breakPassUntilMillis = own.breakPassUntilMillis)
 

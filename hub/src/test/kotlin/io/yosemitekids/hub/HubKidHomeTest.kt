@@ -309,6 +309,24 @@ class HubKidHomeTest {
     }
 
     @Test
+    fun `a parent's playlist is not More from, so a video from it autoplays nothing`() {
+        // As on the phone: a playlist holds anyone's videos, and its uploader
+        // here is on no list, so there is no channel to go on with.
+        val bedtime = WhitelistEntry("PL1", "https://youtube.com/playlist?list=PL1", "Bedtime songs", SourceKind.PLAYLIST)
+        val home = setUp(config = { it.copy(autoplayNext = true, sources = it.sources + bedtime) })
+        index.addVideos(
+            "PL1",
+            listOf("lullaby0001", "lullaby0002").map {
+                ChannelIndex.IndexedVideo(it, "Song $it", "Lullaby Land", "https://i.ytimg.com/vi/$it/hq.jpg", 600, "PL1")
+            },
+            complete = true
+        )
+        assertEquals("the playlist's rows are Leo's to see",
+            2, policy.catalogueFor(leo).single { it.entry.id == "PL1" }.videos.size)
+        assertEquals(null, home.nextAfter(leo, "lullaby0001"))
+    }
+
+    @Test
     fun `the card's words are KidWords' and count every second`() {
         val say = setUp().upNextWords()
         val lines = say.getJSONArray("playingIn")

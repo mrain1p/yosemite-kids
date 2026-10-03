@@ -121,7 +121,7 @@ class HubServer(
      */
     private val policy: HubPolicy = HubPolicy(
         store, ledger, screening, index,
-        sittingOf = { viewer, kid, grantIds -> meter.sitting(viewer, kid, grantIds) },
+        sittingOf = { kid, grantIds -> meter.sitting(kid, grantIds) },
         now = now
     )
     private val meter: HubWatchMeter = HubWatchMeter(ledger, rulesFor = { kid -> policy.sittingRules(kid) }, now = now)
@@ -859,7 +859,10 @@ class HubServer(
                     body.optString("id"),
                     body.optBoolean("allow", false),
                     body.optBoolean("everyone", false),
-                    body.optString("kid").ifEmpty { null }
+                    body.optString("kid").ifEmpty { null },
+                    // The chip's intended state; absent from a cached page,
+                    // which then flips as it always did.
+                    if (body.has("on")) body.optBoolean("on") else null
                 )
                 JSONObject()
                     .put("ruled", outcome == HubWeb.Ruled.OK)

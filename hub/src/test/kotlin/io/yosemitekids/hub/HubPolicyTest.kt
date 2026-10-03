@@ -372,7 +372,8 @@ class HubPolicyTest {
     // The browser used to stop at the day: no sitting, no break, no "skip the
     // next break", no skipped bedtime, and a grant that never waived a
     // window. These are the same rules a television runs, from the same
-    // engine, over a sitting the watch meter keeps per browser.
+    // engine, over a sitting the watch meter keeps per kid across every
+    // browser they are signed in on.
 
     private lateinit var meter: HubWatchMeter
     private val browser = "browser-session-a"
@@ -392,18 +393,18 @@ class HubPolicyTest {
         val u = usage()
         lateinit var p: HubPolicy
         meter = HubWatchMeter(u, rulesFor = { kid -> p.sittingRules(kid) }) { at }
-        p = HubPolicy(store, u, screening, index, sittingOf = { v, k, g -> meter.sitting(v, k, g) }) { at }
+        p = HubPolicy(store, u, screening, index, sittingOf = { k, g -> meter.sitting(k, g) }) { at }
         return p
     }
 
     private fun viewer() = meter.ledgerId(browser)
 
     /** A browser playing for [minutes], beating every twenty seconds as kid.html does. */
-    private fun watch(minutes: Int) {
-        meter.beat(browser, leoId)
+    private fun watch(minutes: Int, session: String = browser) {
+        meter.beat(session, leoId)
         repeat(minutes * 3) {
             at += 20_000
-            meter.beat(browser, leoId)
+            meter.beat(session, leoId)
         }
     }
 
@@ -433,12 +434,37 @@ class HubPolicyTest {
     }
 
     @Test
-    fun `a break pass skips one break per browser, once`() {
+    fun `a break pass skips one break on the web, once`() {
         val p = withMeter(sittings.copy(breakPassUntilMillis = clock + 6 * 60 * 60_000L))
         watch(31)
         assertTrue("the pass waived the first break", p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).allowed)
         watch(30)
         assertEquals(HubPolicy.BREAK, p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).reason)
+    }
+
+    // A child who knows their own web password can claim a new session at
+    // will - a private tab is enough - and every claim is a new token. The
+    // sitting is the kid's, as the day's minutes are, so none of them is a
+    // way out of a break or a second skipped one.
+
+    @Test
+    fun `signing in again does not end a break`() {
+        val p = withMeter(sittings)
+        watch(31)
+        val second = meter.ledgerId("browser-session-b")
+        assertEquals("before the new session has beaten once",
+            HubPolicy.BREAK, p.mayPlay(leoId, "vvvvvvvvvv1", second).reason)
+        meter.beat("browser-session-b", leoId)
+        assertEquals("nor after", HubPolicy.BREAK, p.mayPlay(leoId, "vvvvvvvvvv1", second).reason)
+    }
+
+    @Test
+    fun `signing in again does not buy a second skipped break`() {
+        val p = withMeter(sittings.copy(breakPassUntilMillis = clock + 6 * 60 * 60_000L))
+        watch(31)
+        assertTrue("the pass waived the first break", p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).allowed)
+        watch(30, session = "browser-session-b")
+        assertEquals(HubPolicy.BREAK, p.mayPlay(leoId, "vvvvvvvvvv1", meter.ledgerId("browser-session-b")).reason)
     }
 
     @Test
@@ -452,7 +478,7 @@ class HubPolicyTest {
         assertTrue("lifted before the browser beats again", p.mayPlay(leoId, "vvvvvvvvvv1", viewer()).allowed)
         at += 20_000
         meter.beat(browser, leoId)
-        assertEquals("and the meter keeps the lift", 0L, meter.sitting(viewer(), leoId, setOf("c0ffee01")).lockUntil)
+        assertEquals("and the meter keeps the lift", 0L, meter.sitting(leoId, setOf("c0ffee01")).lockUntil)
     }
 
     private val bedtime = TimeWindow(id = "b", label = "Bedtime", startMin = 21 * 60, endMin = 7 * 60)
@@ -465,6 +491,17 @@ class HubPolicyTest {
         )
         assertTrue("fifteen minutes from a tap five minutes ago", p.mayPlay(leoId, "vvvvvvvvvv1").allowed)
         at = clock + 11 * 60_000
+        assertEquals(HubPolicy.WINDOW, p.mayPlay(leoId, "vvvvvvvvvv1").reason)
+    }
+
+    @Test
+    fun `a grant from a phone whose clock runs fast opens no bedtime before its time`() {
+        // The tap says an hour from now. Folded from it unchecked, bedtime
+        // would be waived from the real tap until seventy-five minutes later.
+        val p = setUp(
+            limits = Limits(windows = listOf(bedtime)),
+            grants = listOf(Grant(id = "c0ffee03", kidId = leoId, date = "2026-09-07", minutes = 15, at = clock + 60 * 60_000))
+        )
         assertEquals(HubPolicy.WINDOW, p.mayPlay(leoId, "vvvvvvvvvv1").reason)
     }
 

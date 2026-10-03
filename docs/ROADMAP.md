@@ -1197,16 +1197,20 @@ clock-injected, over a `SittingState` the caller holds: the pause, the
 no-calendar gate, blocked windows with their skips and Allow listening, the
 sitting and its break with the one-time skip, and the day. `SessionGuard` is
 a device's state holder over prefs; `HubPolicy` and `HubWatchMeter` are a
-browser's, one sitting per browser, in memory. So a tablet now takes
-sittings and breaks, honours "skip the next break" (once per browser) and a
-skipped bedtime, and lets a grant waive every window for its minutes, from
-the tap (`Grants.passUntil`); a window marked Allow listening blocks a
-browser outright, as it blocks a television. A child reads one sentence on
-every face, `KidWords.refusal(reason, windowLabel, reopensAt)`, with times in
-one spelling (`KidWords.clock`; the hub reads 12 or 24 hours from
-`Accept-Language`). `/kid/home` and the beat carry `windows`, `block` and
-`stop`, and the page draws the banner and the blocked times, pauses on
-`block` and warns once from `stop` (`KidSurface` "time-block"). A device
+browser's, one sitting per kid across all their browsers, in memory (it was
+one per session until the Round B review: a child who knew their password
+could sign in again out of a break). So a tablet now takes sittings and
+breaks, honours "skip the next break" (once on the web) and a skipped
+bedtime, and lets a grant waive every window for its minutes, from the tap
+(`Grants.passUntil`, which skips a tap dated ahead of the hub's clock); a
+window marked Allow listening blocks a browser outright, as it blocks a
+television. A child reads one sentence on every face,
+`KidWords.refusal(reason, windowLabel, reopensAt)`, with times in one
+spelling (`KidWords.clock`; the hub reads 12 or 24 hours from
+`Accept-Language`). `/kid/home` carries `windows`, `block` and `stop`, and
+every beat `block` and `stop`; the page draws the banner and the blocked
+times, pauses on `block` and warns once from `stop` (`KidSurface`
+"time-block"). A device
 reads its day, its grants, its windows and its weekend in `homeZone`
 (`l_zone`, written beside the rules mirror), a phone dates a grant by that
 day, and the stamper expires grants by it. Guard 84 holds the engine and its
@@ -1317,7 +1321,12 @@ faces (d204efd). A new install gets "Add your first kid" instead of an
 invented "Kid", which is kept only for a kid-less config that holds
 rules. The first kid takes the house rules, and a later kid starts with
 the first kid's ("Same rules as", ticked), including a kid added from the
-console.
+console. The Round B review closed four gaps in these: the stamper judges
+"left alone" against the form before the deleted-kid scrub, so deleting a
+kid no longer sends the form's stale kid list over a co-parent's narrower
+one; the console's ruling chip sends the state it will show, not a flip;
+the browser's autoplay never draws from a parent's playlist, as the
+phone's does not; and a new kid takes no skipped window.
 
 Deliberately left, each with its reason in the commit that left it:
 - **The `src.kids|<id>` split.** An older merge drops a namespace it has
@@ -1528,7 +1537,7 @@ along its five responsibilities with `LanServer.handle` as a route table;
 `CHANNEL_LAYOUT_PLAYLISTS` retired; a guard for a KDoc detached from its
 declaration (10.15 moved the displaced ones; the fifteen comment-on-KDoc
 pairs left are file-level notes or same-declaration splits, and the guard
-would have to allow them). Guard 62(b)/(d) match non-comment text only.
+would have to allow them).
 
 ### 10.9 Every silent state gets a sentence
 
@@ -1666,8 +1675,9 @@ them is churn in sync-skill files.
 
 ### 10.16 The gate's reach
 
-Forty-seven guards have no canary case: raise guard 65's floor from 56 to 1
-over a few sessions (five minutes a case on Windows, seconds on CI).
+Some guards still have no canary case (the Canary column of `GUARDS.md`,
+generated, so the count cannot go stale here): raise guard 65's floor from
+56 to 1 over a few sessions (five minutes a case on Windows, seconds on CI).
 The two declaration holes the map found are closed (4ff979f): `honouredBy`
 is required, and guard 62(b)/(d) read only code.
 

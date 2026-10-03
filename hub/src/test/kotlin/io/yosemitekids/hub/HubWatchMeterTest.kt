@@ -271,23 +271,21 @@ class HubWatchMeterTest {
     fun `a sitting is measured from the hub's own beats`() {
         val m = sittingMeter()
         play(m, 90)
-        val id = m.ledgerId("session-a")
         // Ninety beats of twenty seconds is the thirty-minute cap, reached
         // now; the break is the configured fifteen from here.
-        assertEquals(at + 15 * 60_000, m.sitting(id, kid, emptySet()).lockUntil)
+        assertEquals(at + 15 * 60_000, m.sitting(kid, emptySet()).lockUntil)
     }
 
     @Test
     fun `beats during a break are not a sitting`() {
         val m = sittingMeter()
         play(m, 90)
-        val id = m.ledgerId("session-a")
-        val armed = m.sitting(id, kid, emptySet())
+        val armed = m.sitting(kid, emptySet())
         repeat(10) {
             at += 20_000
             m.beat("session-a", kid)
         }
-        val later = m.sitting(id, kid, emptySet())
+        val later = m.sitting(kid, emptySet())
         assertEquals(armed.sittingMs, later.sittingMs)
         assertEquals(armed.lastWatchAt, later.lastWatchAt)
     }
@@ -297,34 +295,33 @@ class HubWatchMeterTest {
         val m = sittingMeter()
         play(m, 90)
         val fresh = HubWatchMeter(usage, rulesFor = { HubWatchMeter.SittingRules(sittingRules, emptySet()) }) { at }
-        assertEquals(ScreenTime.SittingState(), fresh.sitting(fresh.ledgerId("session-a"), kid, emptySet()))
+        assertEquals(ScreenTime.SittingState(), fresh.sitting(kid, emptySet()))
     }
 
     @Test
     fun `with no rules to read, nothing is measured`() {
         val m = meter()
         play(m, 100)
-        assertEquals(ScreenTime.SittingState(), m.sitting(m.ledgerId("session-a"), kid, emptySet()))
+        assertEquals(ScreenTime.SittingState(), m.sitting(kid, emptySet()))
     }
 
     @Test
     fun `a grant the meter has not taken lifts its lock, once`() {
         val m = sittingMeter()
         play(m, 90)
-        val id = m.ledgerId("session-a")
-        assertEquals("read with the grant, the lock is lifted", 0L, m.sitting(id, kid, setOf("c0ffee01")).lockUntil)
-        assertNotEquals("but a read changes nothing", 0L, m.sitting(id, kid, emptySet()).lockUntil)
+        assertEquals("read with the grant, the lock is lifted", 0L, m.sitting(kid, setOf("c0ffee01")).lockUntil)
+        assertNotEquals("but a read changes nothing", 0L, m.sitting(kid, emptySet()).lockUntil)
 
         grantIds = setOf("c0ffee01")
         at += 20_000
         m.beat("session-a", kid)
-        assertEquals("a beat that sees the grant keeps the lift", 0L, m.sitting(id, kid, emptySet()).lockUntil)
+        assertEquals("a beat that sees the grant keeps the lift", 0L, m.sitting(kid, emptySet()).lockUntil)
 
         repeat(90) {
             at += 20_000
             m.beat("session-a", kid)
         }
-        assertNotEquals("a grant lifts one lock, not every lock after it", 0L, m.sitting(id, kid, setOf("c0ffee01")).lockUntil)
+        assertNotEquals("a grant lifts one lock, not every lock after it", 0L, m.sitting(kid, setOf("c0ffee01")).lockUntil)
     }
 
     @Test
@@ -337,6 +334,45 @@ class HubWatchMeterTest {
         }
         assertEquals("no day, so no minutes anywhere", null, UsageLedger.parse(usage.exportJson())?.cells?.get(kid))
         assertEquals(1, m.liveCount())
-        assertEquals(3 * 60_000L, m.sitting(m.ledgerId("session-a"), kid, emptySet()).sittingMs)
+        assertEquals(3 * 60_000L, m.sitting(kid, emptySet()).sittingMs)
+    }
+
+    // --- one sitting per kid, however many sessions they claim -------------
+    //
+    // A child who knows their own password can claim a new session whenever
+    // they like - a private tab is enough. A sitting held per session started
+    // each of those fresh: the break unarmed, the pass unspent.
+
+    @Test
+    fun `a second session picks up the sitting, and the break, where the first left it`() {
+        val m = sittingMeter()
+        play(m, 90)
+        val armed = m.sitting(kid, emptySet())
+        assertNotEquals("the first session armed the break", 0L, armed.lockUntil)
+        at += 20_000
+        assertEquals(0, m.beat("session-b", kid))
+        assertEquals("the new session's first beat plants its minutes, not a sitting",
+            armed.lockUntil, m.sitting(kid, emptySet()).lockUntil)
+    }
+
+    @Test
+    fun `two tabs beating together move the sitting once, by the wall clock`() {
+        val m = sittingMeter()
+        m.beat("session-a", kid)
+        m.beat("session-b", kid)
+        repeat(45) {
+            at += 20_000
+            m.beat("session-a", kid)
+            m.beat("session-b", kid)
+        }
+        assertEquals("fifteen minutes on the clock is fifteen minutes sat, not thirty",
+            15 * 60_000L, m.sitting(kid, emptySet()).sittingMs)
+    }
+
+    @Test
+    fun `a sibling's sitting is their own`() {
+        val m = sittingMeter()
+        play(m, 90)
+        assertEquals(ScreenTime.SittingState(), m.sitting("bbbb2222", emptySet()))
     }
 }

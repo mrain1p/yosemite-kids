@@ -188,6 +188,7 @@ object ConfigStamp {
         val prevSrc = previous.sources.associateBy { it.id }
         val baseSrc = base.sources.associateBy { it.id }
         val nextSrc = edited.sources.associateBy { it.id }
+        val formSrc = next.sources.associateBy { it.id }
         val sources = ArrayList<WhitelistEntry>()
         nextSrc.forEach { (id, e) ->
             // section3's rule one level down. What this parent changed comes
@@ -202,12 +203,20 @@ object ConfigStamp {
             // removal landed underneath) the form's is all there is, and
             // nothing it holds may be lost. The stamp still follows b against
             // e alone: carrying a co-parent's value is not this parent's edit.
+            //
+            // "Left alone" is read off the form as the parent left it (n),
+            // before the scrub above. Read off e, deleting a kid made every
+            // channel naming them look edited, and the form's stale list minus
+            // that kid went out under a fresh stamp over a co-parent's
+            // narrower one: the kid the co-parent took off the channel got it
+            // back. The carried value is scrubbed at the end like any other.
             val b = baseSrc[id]
             val p = prevSrc[id]
+            val n = formSrc[id] ?: e
             sources += when {
                 b == null || p == null -> e
-                b == e -> p
-                b.profileIds == e.profileIds -> e.copy(profileIds = p.profileIds)
+                b == n -> p
+                b.profileIds == n.profileIds -> e.copy(profileIds = p.profileIds)
                 else -> e
             }
             when {

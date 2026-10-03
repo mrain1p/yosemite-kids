@@ -121,14 +121,23 @@ object VideoRulings {
     /**
      * One chip pressed: [kid] goes on or off the kids [v] is allowed (or
      * blocked) for, as that is in force now. The last kid off clears that
-     * kind of ruling; every kid on is the family answer. Pressing twice puts
-     * back what the chip drew, except over a family block, which the first
-     * press has already split per kid.
+     * kind of ruling; every kid on is the family answer.
+     *
+     * [on] is the state the chip will show - what the parent pressed for -
+     * and a chip already in that state changes nothing. A page a moment
+     * behind draws a chip off that a co-parent has since turned on, and a
+     * flip of what is in force would then undo the very ruling both parents
+     * wanted; a double tap would undo itself. Null flips, for a console page
+     * cached before [on] was sent: pressing twice then puts back what the
+     * chip drew, except over a family block, which the first press has
+     * already split per kid.
      */
-    fun toggle(r: Rulings, v: String, kid: String, allow: Boolean, kids: Set<String>): Rulings {
+    fun toggle(r: Rulings, v: String, kid: String, allow: Boolean, kids: Set<String>, on: Boolean? = null): Rulings {
         if (kid !in kids) return r
         val now = if (allow) allowedKids(r, v, kids) else blockedKids(r, v, kids)
-        val next = if (kid in now) now - kid else now + kid
+        val want = on ?: (kid !in now)
+        if (want == (kid in now)) return r
+        val next = if (want) now + kid else now - kid
         return when {
             next.isEmpty() -> if (allow) clearAllows(r, v) else clearBlocks(r, v)
             next.size == kids.size -> if (allow) allow(r, v, null, kids) else block(r, v, null, kids)

@@ -6,6 +6,7 @@ import io.yosemitekids.app.data.FirstKid
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
+import io.yosemitekids.app.data.TimeWindow
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import org.junit.Assert.assertEquals
@@ -73,6 +74,21 @@ class FirstKidTest {
         assertEquals("with no kid yet, the family's rules", Limits(sessionMinutes = 30),
             FirstKid.newKid(emptyList(), Limits(sessionMinutes = 30, pausedUntilMillis = pause)).limits)
         assertEquals(Limits(), FirstKid.newKid(emptyList(), Limits()).limits)
+    }
+
+    @Test
+    fun aSiblingsSkippedBedtimeIsNotCopiedOntoANewKid() {
+        // Emma's bedtime is skipped tonight; Leo, added at half past seven,
+        // takes her bedtime and not the skip, on both faces that add a kid.
+        val bedtime = TimeWindow(id = "w1", label = "Bedtime", startMin = 20 * 60, endMin = 7 * 60, passUntilMillis = pause)
+        val emma = Profile("emma", "Emma", limits = Limits(windows = listOf(bedtime)))
+        val phone = FirstKid.newKid(listOf(emma), Limits())
+        assertEquals(listOf(bedtime.copy(passUntilMillis = null)), phone.limits.windows)
+
+        val withEmma = family(kids = listOf(emma))
+        val hub = FirstKid.seated(withEmma, withEmma.copy(profiles = listOf(emma, Profile("leo", "Leo"))))
+        assertEquals(listOf(bedtime.copy(passUntilMillis = null)), hub.profiles[1].limits.windows)
+        assertEquals("Emma keeps her own skip", emma, hub.profiles[0])
     }
 
     @Test

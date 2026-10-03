@@ -146,6 +146,46 @@ class DeletedKidTest {
     }
 
     @Test
+    fun aCoParentsNarrowerListUnderTheFormSurvivesTheKidsDeletion() {
+        // Mum's form opened with UCx for Leo and Mia. Dad took Mia off it on
+        // his phone and the merge put that on Mum's disk; Mum then deleted
+        // Leo. Read off the scrubbed form, the delete made UCx look edited,
+        // and the form's stale list minus Leo - Mia - went out over Dad's.
+        val opened = Whitelist(
+            sources = listOf(entry("UCx", setOf("k1", "k2"))),
+            blockedVideoIds = emptySet(),
+            profiles = listOf(leo, mia)
+        )
+        val onDisk = opened.copy(sources = listOf(entry("UCx", setOf("k1"))))
+        val out = stamp(onDisk, opened, opened.copy(profiles = listOf(mia)))
+
+        assertEquals(
+            "Dad's list resolved by the delete - Reserved, never Mum's stale list minus Leo",
+            setOf(KidRefs.PROFILE_NONE), source(out, "UCx").profileIds
+        )
+    }
+
+    @Test
+    fun aKidListTheEditorChangedStillWinsWhenTheyAlsoDeleteAKid() {
+        // The other side of the same line: a list this parent did change is
+        // their edit, with or without a delete in the same save, and it is
+        // the later word over the co-parent's.
+        val opened = Whitelist(
+            sources = listOf(entry("UCx", setOf("k1", "k2"))),
+            blockedVideoIds = emptySet(),
+            profiles = listOf(leo, mia)
+        )
+        val onDisk = opened.copy(sources = listOf(entry("UCx", setOf("k1"))))
+        val out = stamp(onDisk, opened, opened.copy(
+            profiles = listOf(mia),
+            sources = listOf(entry("UCx", setOf("k2")))
+        ))
+
+        assertEquals(setOf("k2"), source(out, "UCx").profileIds)
+        assertEquals("stamped, so it travels", T0, out.sync.at[ConfigStamp.src("UCx")])
+    }
+
+    @Test
     fun aKidWhoArrivedUnderTheOpenFormKeepsTheirChannels() {
         // The other half of "the kids this write ends with": a kid a co-parent
         // added while the form sat open is carried by the stamper, so the

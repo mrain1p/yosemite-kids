@@ -67,7 +67,7 @@ class HubRuleTest {
     }
 
     @Test
-    fun aChipPressedTwiceLeavesTheRulingsAsTheyWere() {
+    fun aChipFromACachedPageThatSendsNoOnStillFlips() {
         val session = signIn()!!
         val before = Rulings.of(store.load())
         val body = JSONObject().put("id", v).put("allow", false).put("kid", "22222222")
@@ -75,6 +75,22 @@ class HubRuleTest {
         assertEquals(setOf("22222222"), store.load().blockedFor[v])
         rule(session, body)
         assertEquals(before, Rulings.of(store.load()))
+    }
+
+    @Test
+    fun aChipThatSaysOnKeepsACoParentsBlockAndATapRepeatedChangesNothing() {
+        // Dad blocked the video for Mia on his phone after Mum's page drew
+        // her chip unpressed. Mum presses it to block: the hub must keep the
+        // block, not flip it off. The same body again changes nothing.
+        store.edit("test", clock) { it.copy(blockedFor = mapOf(v to setOf("22222222"))) }
+        val session = signIn()!!
+        val press = JSONObject().put("id", v).put("allow", false).put("kid", "22222222").put("on", true)
+        assertEquals("OK", rule(session, press).getString("why"))
+        assertEquals(setOf("22222222"), store.load().blockedFor[v])
+        rule(session, press)
+        assertEquals(setOf("22222222"), store.load().blockedFor[v])
+        rule(session, JSONObject(press.toString()).put("on", false))
+        assertFalse("and off takes it off", v in store.load().blockedFor)
     }
 
     @Test

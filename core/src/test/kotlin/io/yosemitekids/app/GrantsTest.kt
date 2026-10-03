@@ -116,10 +116,23 @@ class GrantsTest {
         fun tap(id: String, at: Long) = Grant(id = id, kidId = "k1", date = "2026-09-05", minutes = 15, at = at)
         // Given out of order, as a merge may hand them over: the fold sorts by
         // the tap, so the second grant stacks onto the first.
-        assertEquals(T + 30 * min, Grants.passUntil(listOf(tap("aaaa0002", T + 5 * min), tap("aaaa0001", T))))
+        val now = T + 5 * min
+        assertEquals(T + 30 * min, Grants.passUntil(listOf(tap("aaaa0002", T + 5 * min), tap("aaaa0001", T)), now))
         // A pass long lapsed before the next tap buys nothing for the gap.
-        assertEquals(T + 15 * min, Grants.passUntil(listOf(tap("aaaa0001", T - 60 * min), tap("aaaa0002", T))))
-        assertEquals(0L, Grants.passUntil(emptyList()))
+        assertEquals(T + 15 * min, Grants.passUntil(listOf(tap("aaaa0001", T - 60 * min), tap("aaaa0002", T)), now))
+        assertEquals(0L, Grants.passUntil(emptyList(), now))
+    }
+
+    @Test
+    fun `a tap dated after the hub's now buys no pass until the hub's clock reaches it`() {
+        // Dad's phone runs an hour fast: a tap at a real 19:50 says 20:50.
+        val min = 60_000L
+        val fast = Grant(id = "aaaa0003", kidId = "k1", date = "2026-09-05", minutes = 15, at = T + 60 * min)
+        assertEquals("nothing waived from the real tap", 0L, Grants.passUntil(listOf(fast), T))
+        assertEquals("and no more than the minutes granted once it is reached",
+            T + 75 * min, Grants.passUntil(listOf(fast), T + 60 * min))
+        val honest = Grant(id = "aaaa0004", kidId = "k1", date = "2026-09-05", minutes = 15, at = T)
+        assertEquals("an honest tap beside it still counts", T + 15 * min, Grants.passUntil(listOf(honest, fast), T))
     }
 
     // --- the wire ---------------------------------------------------------
