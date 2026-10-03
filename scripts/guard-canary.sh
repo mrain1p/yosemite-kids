@@ -484,7 +484,7 @@ canary 62 "$KIDSURF" \
 canary 62 "$KIDSURF" \
   "a drawn surface decided by a rule the hub cannot reach" \
   "no fun/val called forKidsCanary exists in :core or :crawl" \
-  'sed -i "s/listOf(\"SafeText.forKids\")/listOf(\"SafeText.forKidsCanary\")/" "$KIDSURF"'
+  'sed -i "s/listOf(\"SafeText.forKids\",/listOf(\"SafeText.forKidsCanary\",/" "$KIDSURF"'
 
 # 62(b) reads code, not comments: the day bar's only code mention of its
 # surface id goes, and the page's comments still name it.
