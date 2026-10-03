@@ -1215,30 +1215,15 @@ two callers; guard 51 sees `else "` and `) "` and reads `ScreenTime` too.
 Deliberately left: the device's `windowPassUntil` key, because a grant's
 pass runs from when that screen heard it and an older phone's id-less grant
 never reaches the config, so the config alone cannot rebuild it. Making
-`honouredBy` required moved to 10.4: it touches every control and needs the
-`suggestSimilar`/`autoplayNext`/`sponsorSkip` decisions 10.4 owns, so the
-screen-time controls are not declared yet and guard 69 is unchanged (the two
-texts they take are below). The browser's countdown stays the day; naming
-the pill's clock is 10.6. `SessionGuard` still has no JVM harness: guard 84
-holds its shape and `ScreenTimeTest` the sequences that needed an emulator.
-The console still dates a grant by the parent's browser, so a parent in a
-zone other than home's can grant a day no screen counts; the hub could date
-one by `homeZone`.
-
-#### For B2: the screen-time `honourWhy` texts
-
-The declarations 10.4 makes for the screen-time controls (via
-`ScreenTime.decide`) take these two reasons, decided here:
-
-- `rules-break-pass`: "Honoured on every face, once per screen: each device,
-  and each browser the hub counts, may waive one break with it. A hub
-  restart forgets which breaks a browser skipped - the lenient direction,
-  bounded by the pass's own midnight."
-- `blocked-times-windows`: "Honoured on every face. A skipped occurrence and
-  a grant's minutes waive a window on all three; a window marked Allow
-  listening lets sound-only playback through on a phone and blocks a
-  television and a browser outright, because neither can play with the
-  picture off (ScreenTime.decide with listening false, guard 84)."
+`honouredBy` required moved to 10.4 and landed there (4ff979f): the
+screen-time controls are declared via `ScreenTime.decide`, and "skip the next
+break" and the blocked windows carry the two reasons this note decided. The
+browser's countdown stays the day; naming the pill's clock is 10.6.
+`SessionGuard` still has no JVM harness: guard 84 holds its shape and
+`ScreenTimeTest` the sequences that needed an emulator. The console still
+dates a grant by the parent's browser, so a parent in a zone other than
+home's can grant a day no screen counts; the hub could date one by
+`homeZone`.
 
 ### 10.3 Credentials get an unmaking half, and "revoked" gets a word
 
@@ -1387,14 +1372,28 @@ unlabelled "+"; the add sheet never mentions which child.
   explicit "Add your first kid" card (name, age, colour) on the Settings
   root; a second kid starts with "Same rules as Emma" pre-ticked. The
   migration of a kid-less config stays for the fleet that already has one.
-- **`honouredBy` stops being opt-in** (moved here from 10.2, which landed
-  the engine without it). Every control whose `writes` lands in a field a kid
-  route reads declares `honouredBy`, or `parentOnly = true`, and guard 69
-  then prints the real list. The screen-time and blocked-time controls take
-  the two reasons 10.2's note records.
-- **The two switches the browser ignores.** With `honouredBy` required
-  (above), `HubKidHome.home` reads `suggestSimilar` and `kid.html` reads
-  `autoplayNext` from `/kid/home`.
+- **Done: every control says who obeys it, and the browser's two switches**
+  (4ff979f..a7db27b). `honouredBy` is required on all 39 controls -
+  `KID_FACES`, a `listOf` the faces, or `PARENT_ONLY` for the AI connection's
+  three, which `SettingsSurfaceTest` pins - and `honouredVia` names the
+  shared rule the browser obeys through (`ScreenTime.decide`, `KidFilter.of`,
+  `KidPassword.verify`). Guard 69 reads every control over the whole kid
+  path (the two routes, `HubPolicy`, `HubDash`, `HubWatchMeter`), holds an
+  object's rule to a qualified `Object.fn(` call, and prints the five gaps
+  left with their reasons: a device's dedication and its pause, Skip
+  sponsors, the television's ceiling, the listening rate. "More like what
+  you watch" off is an empty row in `HubKidHome.home`; `qualityPhone` caps
+  `HubDash.mpd`; a finished video asks `/kid/list` with `ended`, and
+  `HubKidHome.nextAfter` answers - the clock first, then Up next's head or,
+  with autoplay on, the channel's next unwatched video by
+  `KidHome.channelAfter`, the phone player's rule moved to `:crawl` - behind
+  the shared six-second card in `KidWords`' words. Guard 62(b)/(d) read
+  code, not comments. Left on purpose: the browser's Up next still plays
+  after whatever video ends (its own reading of a lineup, not the phone's);
+  Skip sponsors waits on a decision to widen guard 7, not on a switch; and
+  `autoplayNext` defaults to on, so a family using the browser will see it
+  continue through a channel as its televisions do - the release notes owe
+  them that sentence.
 
 **Proof.** `ConfigMergeTest` and `MergeConvergenceTest` gain the `src.kids`
 namespace; `WithoutKidTest` drives the three former writers through one
@@ -1623,9 +1622,9 @@ the TV tints gently (use `kidTinted`'s blend); a 96 px picker tile; a tablet
 grid that leaves two thirds of the width empty; the You-tab chip strip the
 phone removed as noise; search as a full-width field on the home where the
 phone has a page; a channel tile with no art drawn as an empty rectangle; a
-radial gradient that renders as a dark blob at 1024 px. Plus the two ignored
-switches (10.4) and the favourites that never travel (move `/watchstate` off
-`DEVICE_ONLY`, as `KidSurface` already prescribes).
+radial gradient that renders as a dark blob at 1024 px. Plus the favourites
+that never travel (move `/watchstate` off `DEVICE_ONLY`, as `KidSurface`
+already prescribes).
 
 ### 10.12 The television
 
@@ -1724,8 +1723,8 @@ them is churn in sync-skill files.
 
 Forty-seven guards have no canary case: raise guard 65's floor from 56 to 1
 over a few sessions (five minutes a case on Windows, seconds on CI).
-`honouredBy` required (10.4) and guard 62(b)/(d) on non-comment text close
-the two declaration holes the map found.
+The two declaration holes the map found are closed (4ff979f): `honouredBy`
+is required, and guard 62(b)/(d) read only code.
 
 ### 10.17 Apple
 
