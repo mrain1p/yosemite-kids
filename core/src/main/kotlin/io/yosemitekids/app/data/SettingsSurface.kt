@@ -120,19 +120,46 @@ data class SettingsControl(
      */
     val why: String = "",
     /**
-     * Which of the KID faces obey this setting — `phone`, `tv`, `web` — for a
-     * control that changes what a child sees rather than what a parent does.
-     * Empty for a parent-side control. [where] says who can *set* it; this
-     * says who *honours* it, which is the half that used to go unwatched:
-     * "Videos before Show more" was set on the phone, obeyed by the phone and
-     * the television, and ignored by the browser, and nothing said so. Guard
-     * 69 reads it: a control honoured by `web` must be read by the hub's kid
-     * routes, and one honoured by the app but not the browser must say why
-     * in [honourWhy]. The gate prints what the browser does not honour yet.
+     * Which KID faces obey this control — any of [SettingsSurface.FACE_PHONE],
+     * [SettingsSurface.FACE_TV] and [SettingsSurface.FACE_WEB], usually all
+     * three as [SettingsSurface.KID_FACES] — or [SettingsSurface.PARENT_ONLY]
+     * for the few no child's screen reads. [where] says who can *set* it; this
+     * says who *honours* it.
+     *
+     * **Required, with no default.** It used to default to "parent-side", and
+     * guard 69 read only the controls that said otherwise, so the browser
+     * could ignore a switch with nothing noticing: "More like what you watch"
+     * and "Autoplay the next video" were obeyed by the phone and the
+     * television and ignored by the browser, and Skip sponsors, both quality
+     * ceilings, the listening rate and every screen-time rule were never
+     * classified at all. A control that does not say now does not compile.
+     *
+     * Guard 69 reads it: a control the browser honours is read on the hub's
+     * kid path, directly or through [honouredVia]; one some kid face ignores,
+     * and every PARENT_ONLY one, says why in [honourWhy]; and a PARENT_ONLY
+     * control the hub's kid path reads fails, because a child's browser obeys
+     * it. The gate prints what the browser does not honour, with the reasons.
      */
-    val honouredBy: List<String> = emptyList(),
-    /** Why a kid-facing control is not honoured by every kid face. Required when [honouredBy] names some but not all of them. */
-    val honourWhy: String = ""
+    val honouredBy: List<String>,
+    /**
+     * Why. Required when [honouredBy] names some kid faces but not all, and
+     * for every PARENT_ONLY control (what it changes instead of a child's
+     * screen). Lead with a clause that stands on its own and end the first
+     * string literal there: the gate prints that literal beside the control's
+     * id. Carry on with `+` for the rest.
+     */
+    val honourWhy: String = "",
+    /**
+     * The shared rules the browser obeys this control through, as
+     * "Object.function" — "ScreenTime.decide", "KidFilter.of" — when the
+     * hub's kid path does not read the field itself but calls a :core or
+     * :crawl function that does, the same one the phone calls. Guard 69 holds
+     * each to being declared in :core or :crawl and called on the hub's kid
+     * path, spelled with its object when it is an object's or a companion's
+     * (a bare `of(` is half the codebase). Empty when the hub reads the field
+     * directly; meaningless without FACE_WEB in [honouredBy].
+     */
+    val honouredVia: List<String> = emptyList()
 )
 
 data class SettingsSection(
@@ -174,6 +201,17 @@ object SettingsSurface {
     const val FACE_WEB = "web"
     val KID_FACES: List<String> = listOf(FACE_PHONE, FACE_TV, FACE_WEB)
 
+    /**
+     * The honouredBy of a control no child's screen reads: it changes what a
+     * parent sees or how a device reaches a service. Spelled out rather than
+     * written emptyList(), because the spelling is the decision (guard 69
+     * refuses the bare empty list), and kept short on purpose:
+     * SettingsSurfaceTest pins exactly which controls carry it. Declared above
+     * [sections] because an object's properties initialise in order, and the
+     * list below reads it.
+     */
+    val PARENT_ONLY: List<String> = emptyList()
+
     val sections: List<SettingsSection> = listOf(
 
         // --- Kids ---------------------------------------------------------
@@ -184,7 +222,11 @@ object SettingsSurface {
                 SettingsControl(
                     "kids-list", "Kids",
                     sub = "Name, age, avatar and the profile lock.",
-                    kind = ControlKind.CUSTOM, writes = "profiles"
+                    kind = ControlKind.CUSTOM, writes = "profiles",
+                    // The profile lock included: the browser's door asks for a
+                    // parent's code or the kid's own password, which is at
+                    // least what a PIN on the picker asks.
+                    honouredBy = KID_FACES
                 ),
                 // One field of the profile, so it rides the `profiles` leaf the
                 // control above claims; declared on its own because both faces
@@ -196,7 +238,12 @@ object SettingsSurface {
                     sub = "Lets this kid sign in to the browser app from \"Who's watching?\" " +
                         "without a grown-up's QR. At least four characters; it is theirs, " +
                         "not yours, and opens nothing but their own shelves.",
-                    kind = ControlKind.CUSTOM
+                    kind = ControlKind.CUSTOM,
+                    // The picker on a phone or a television takes it in place
+                    // of a PIN (ProfilePicker); the browser's /kid/claim takes
+                    // it at the door.
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidPassword.verify")
                 )
             )),
         SettingsSection("screen-time-rules", "Screen time", Page.KIDS, "RulesSection",
@@ -215,40 +262,62 @@ object SettingsSurface {
                 // Budget.dayMs takes the tighter — declared here so the hub's
                 // number fields carry the same name and the same bounds, which
                 // is the whole reason this manifest exists.
+                //
+                // Every clock rule here is obeyed on all three faces through
+                // one engine (ScreenTime, ROADMAP 10.2): SessionGuard and
+                // HubPolicy both call ScreenTime.decide over a sitting each
+                // holds for itself. The minimum length is a row rule instead.
                 SettingsControl(
                     "rules-weekday-minutes", "Daily limit on weekdays",
                     kind = ControlKind.NUMBER, writes = "limits.weekdayMinutes",
-                    json = "limits.weekdayMinutes", min = 5, max = 720, unit = "min"
+                    json = "limits.weekdayMinutes", min = 5, max = 720, unit = "min",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("ScreenTime.decide")
                 ),
                 SettingsControl(
                     "rules-weekend-minutes", "Daily limit at weekends",
                     kind = ControlKind.NUMBER, writes = "limits.weekendMinutes",
-                    json = "limits.weekendMinutes", min = 5, max = 720, unit = "min"
+                    json = "limits.weekendMinutes", min = 5, max = 720, unit = "min",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("ScreenTime.decide")
                 ),
                 SettingsControl(
                     "rules-session", "Time per session",
                     kind = ControlKind.NUMBER, writes = "limits.sessionMinutes",
-                    json = "limits.session", min = 5, max = 240, unit = "min"
+                    json = "limits.session", min = 5, max = 240, unit = "min",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("ScreenTime.decide")
                 ),
                 SettingsControl(
                     "rules-weekday-sessions", "Number of sessions on weekdays",
                     kind = ControlKind.NUMBER, writes = "limits.weekdaySessions",
-                    min = 1, max = 12
+                    min = 1, max = 12,
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("ScreenTime.decide")
                 ),
                 SettingsControl(
                     "rules-weekend-sessions", "Number of sessions on weekends",
                     kind = ControlKind.NUMBER, writes = "limits.weekendSessions",
-                    min = 1, max = 12
+                    min = 1, max = 12,
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("ScreenTime.decide")
                 ),
                 SettingsControl(
                     "rules-break", "Break between sessions",
                     kind = ControlKind.NUMBER, writes = "limits.breakMinutes",
-                    min = 15, max = 240, unit = "min"
+                    min = 15, max = 240, unit = "min",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("ScreenTime.decide")
                 ),
                 SettingsControl(
                     "rules-min-video", "Hide videos shorter than",
                     kind = ControlKind.NUMBER, writes = "limits.minVideoMinutes",
-                    min = 1, max = 60, unit = "min"
+                    min = 1, max = 60, unit = "min",
+                    // A row rule, not a clock rule: every face hides a short
+                    // video through the one row filter, the hub's shelves and
+                    // its play answer included.
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 ),
                 SettingsControl(
                     "rules-break-pass", "Skip the next break",
@@ -259,13 +328,21 @@ object SettingsSurface {
                         "the room in the minute it matters. The hub could write the same " +
                         "field, but it cannot call a device — it edits and nudges — so a " +
                         "pass set on the NAS would reach a sleeping television after the " +
-                        "break it was meant to skip."
+                        "break it was meant to skip.",
+                    honouredBy = KID_FACES,
+                    honourWhy = "Honoured on every face, once per screen. " +
+                        "Each device, and each browser the hub counts, may waive one break " +
+                        "with it. A hub restart forgets which breaks a browser skipped — the " +
+                        "lenient direction, bounded by the pass's own midnight.",
+                    honouredVia = listOf("ScreenTime.decide")
                 ),
                 SettingsControl(
                     "rules-pause", "Turn off all watching",
                     sub = "Until midnight.",
                     kind = ControlKind.CUSTOM, writes = "limits.pausedUntilMillis",
-                    json = "limits.pausedUntil"
+                    json = "limits.pausedUntil",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("ScreenTime.decide")
                 )
             )),
         SettingsSection("blocked-times", "Blocked times", Page.KIDS, "BlockedTimesSection",
@@ -275,7 +352,15 @@ object SettingsSurface {
                 SettingsControl(
                     "blocked-times-windows", "Blocked times",
                     sub = "Bedtime, school hours — a stretch of the clock when watching is off.",
-                    kind = ControlKind.CUSTOM, writes = "limits.windows"
+                    kind = ControlKind.CUSTOM, writes = "limits.windows",
+                    honouredBy = KID_FACES,
+                    honourWhy = "Honoured on every face. " +
+                        "A skipped occurrence and a grant's minutes waive a window on all " +
+                        "three; a window marked Allow listening lets sound-only playback " +
+                        "through on a phone and blocks a television and a browser outright, " +
+                        "because neither can play with the picture off (ScreenTime.decide " +
+                        "with listening false, guard 84).",
+                    honouredVia = listOf("ScreenTime.decide")
                 )
             )),
         SettingsSection("grant-time", "Grant extra time", Page.KIDS, "GrantTimeSection",
@@ -291,7 +376,10 @@ object SettingsSurface {
                     // Not "for one kid": a household with no profiles grants
                     // to everyone, which is the same control on both faces.
                     sub = "Extra minutes for today, on top of the usual limit.",
-                    kind = ControlKind.CUSTOM, writes = "grants"
+                    kind = ControlKind.CUSTOM, writes = "grants",
+                    // The hub reads today's grants itself (grantsFor) and hands
+                    // them to the engine as its bonus and its window pass.
+                    honouredBy = KID_FACES
                 )
             )),
 
@@ -307,12 +395,18 @@ object SettingsSurface {
                     "channels-list", "Channels & playlists",
                     sub = "What the kids can watch, how fast it spends screen time, " +
                         "and which kids see it.",
-                    kind = ControlKind.CUSTOM, writes = "sources", json = "entries"
+                    kind = ControlKind.CUSTOM, writes = "sources", json = "entries",
+                    honouredBy = KID_FACES
                 ),
                 SettingsControl(
                     "channels-blocked", "Blocked videos",
                     sub = "Individual videos hidden even inside an allowed channel.",
-                    kind = ControlKind.CUSTOM, writes = "blockedVideoIds", json = "blocked"
+                    kind = ControlKind.CUSTOM, writes = "blockedVideoIds", json = "blocked",
+                    // Blocks, overrides and screening reach every row a child
+                    // is shown through one filter (KidFilter), which the hub
+                    // builds for its shelves and its play answer alike.
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 )
             )),
         SettingsSection("kid-shelves", "How videos are listed", Page.LISTING, "",
@@ -418,11 +512,21 @@ object SettingsSurface {
                 SettingsControl(
                     "ai-base-url", "API base URL",
                     sub = "Any OpenAI-compatible endpoint.",
-                    kind = ControlKind.TEXT, writes = "ai.baseUrl"
+                    kind = ControlKind.TEXT, writes = "ai.baseUrl",
+                    honouredBy = PARENT_ONLY,
+                    honourWhy = "Where the screener sends titles. " +
+                        "A child meets screening only through the verdicts it mints, which " +
+                        "ai-enabled declares; a change here re-screens through ai.rulesVersion, " +
+                        "not through a kid face reading this field."
                 ),
                 SettingsControl(
                     "ai-model", "Model",
-                    kind = ControlKind.TEXT, writes = "ai.model"
+                    kind = ControlKind.TEXT, writes = "ai.model",
+                    honouredBy = PARENT_ONLY,
+                    honourWhy = "Which model the screener asks. " +
+                        "A child meets screening only through the verdicts it mints, which " +
+                        "ai-enabled declares; a change here re-screens through ai.rulesVersion, " +
+                        "not through a kid face reading this field."
                 ),
                 // The only field in this manifest that is a credential, and the
                 // only one neither face may render back: both store it outside
@@ -433,28 +537,43 @@ object SettingsSurface {
                 SettingsControl(
                     "ai-api-key", "API key",
                     sub = "Leave empty for a local server.",
-                    kind = ControlKind.CUSTOM, writes = "ai.apiKey"
+                    kind = ControlKind.CUSTOM, writes = "ai.apiKey",
+                    honouredBy = PARENT_ONLY,
+                    honourWhy = "The screener's credential. " +
+                        "Kept outside config.json on both faces, and no kid face ever reads it."
                 )
             )),
         SettingsSection("ai-screening", "AI screening", Page.SCREENING, "AiScreeningSection",
             listOf("ai", "profiles"), Where.BOTH, true,
             "The rules text and the switch. Policy, carried by the merge.",
             controls = listOf(
+                // Applied where a verdict is minted, on a device (DeepCheck,
+                // AiScreener); every face obeys the verdicts through
+                // Screening.isVisible inside the one row filter, and a change
+                // bumps ai.rulesVersion, which hides what the old rules cleared
+                // until a device re-screens. Late and closed in the browser,
+                // never early and open.
                 SettingsControl(
                     "ai-enabled", "Screen new videos with AI",
                     sub = "Titles and channel names only — never watch history",
-                    kind = ControlKind.TOGGLE, writes = "ai.enabled"
+                    kind = ControlKind.TOGGLE, writes = "ai.enabled",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 ),
                 SettingsControl(
                     "ai-rules", "What to allow, in your words",
                     sub = "Rough notes are fine — the AI understands shorthand. " +
                         "One rule per line.",
-                    kind = ControlKind.TEXTAREA, writes = "ai.rules"
+                    kind = ControlKind.TEXTAREA, writes = "ai.rules",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 ),
                 SettingsControl(
                     "ai-child-age", "Child age",
                     sub = "What the AI screens against when there are no kid profiles.",
-                    kind = ControlKind.NUMBER, writes = "ai.childAge", min = 2, max = 16
+                    kind = ControlKind.NUMBER, writes = "ai.childAge", min = 2, max = 16,
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 ),
                 // A toggle rather than the pair of radio buttons upstream drew:
                 // it is one question with two answers, the hub's generic
@@ -464,7 +583,9 @@ object SettingsSurface {
                     "ai-review-incomplete", "Hold videos the check couldn't finish",
                     sub = "When the description or English subtitles are missing, or the " +
                         "check fails or times out: wait for your OK instead of playing.",
-                    kind = ControlKind.TOGGLE, writes = "ai.reviewIncompleteChecks"
+                    kind = ControlKind.TOGGLE, writes = "ai.reviewIncompleteChecks",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 )
             )),
         SettingsSection("ai-review", "Waiting for your OK", Page.SCREENING, "AiReviewSection",
@@ -485,17 +606,23 @@ object SettingsSurface {
                 SettingsControl(
                     "review-allowed", "Allowed anyway",
                     sub = "Videos the AI blocked and a parent let through.",
-                    kind = ControlKind.CUSTOM, writes = "aiAllowedVideoIds", json = "aiAllowed"
+                    kind = ControlKind.CUSTOM, writes = "aiAllowedVideoIds", json = "aiAllowed",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 ),
                 SettingsControl(
                     "review-blocked-for", "Blocked for one kid",
                     sub = "A ruling that applies to one child, not the family.",
-                    kind = ControlKind.CUSTOM, writes = "blockedFor"
+                    kind = ControlKind.CUSTOM, writes = "blockedFor",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 ),
                 SettingsControl(
                     "review-allowed-for", "Allowed for one kid",
                     sub = "Fine for the older one, not the younger.",
-                    kind = ControlKind.CUSTOM, writes = "allowedFor"
+                    kind = ControlKind.CUSTOM, writes = "allowedFor",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
                 )
             )),
         SettingsSection("ai-discovery", "Discover with AI", Page.SCREENING, "AiDiscoverySection",
@@ -523,7 +650,12 @@ object SettingsSurface {
                 SettingsControl(
                     "devices-kid", "This device is for",
                     sub = "One kid, or anyone — which decides whether the picker shows.",
-                    kind = ControlKind.CUSTOM, writes = "deviceProfiles"
+                    kind = ControlKind.CUSTOM, writes = "deviceProfiles",
+                    honouredBy = listOf(FACE_PHONE, FACE_TV),
+                    honourWhy = "A browser is one kid's from the door. " +
+                        "The QR a parent mints, or the kid's own password, binds it to that " +
+                        "child (HubBrowsers); it holds no pairing token to dedicate and draws " +
+                        "no picker to hide."
                 ),
                 SettingsControl(
                     "devices-pause", "Turn off watching here",
@@ -532,12 +664,12 @@ object SettingsSurface {
                     // A pause on a kid follows the child; this one stays with the
                     // screen, whoever sits at it, and changes nobody's rules.
                     honouredBy = listOf(FACE_PHONE, FACE_TV),
-                    honourWhy = "Keyed by a device's pairing token, and a browser has " +
-                        "none — it is a page on the hub, not a paired device. The hub " +
-                        "therefore resolves rules with no device named (guard 80 holds " +
-                        ":app to the other side of that), and the console says so rather " +
-                        "than offering a switch that would do nothing. To stop a " +
-                        "browser, pause the kid or pause everyone."
+                    honourWhy = "Keyed by a pairing token, and a browser has none. " +
+                        "It is a page on the hub, not a paired device, so the hub resolves " +
+                        "rules with no device named (guard 80 holds :app to the other side " +
+                        "of that), and the console says so rather than offering a switch " +
+                        "that would do nothing. To stop a browser, pause the kid or pause " +
+                        "everyone."
                 )
             )),
         SettingsSection("stats", "Stats", Page.DEVICES, "StatsSection",
@@ -586,17 +718,30 @@ object SettingsSurface {
                 SettingsControl(
                     "playback-sponsor-skip", "Skip sponsors & intros",
                     sub = "Using SponsorBlock community markers",
-                    kind = ControlKind.TOGGLE, writes = "sponsorSkip"
+                    kind = ControlKind.TOGGLE, writes = "sponsorSkip",
+                    honouredBy = listOf(FACE_PHONE, FACE_TV),
+                    honourWhy = "The markers come from SponsorBlock, a host the hub may not reach. " +
+                        "Guard 7 holds the hub to YouTube's hosts and the devices' /sync-now, and " +
+                        "the kid page loads nothing from the internet (connect-src 'self'), so " +
+                        "neither half of the browser can ask. Widening either is a decision of " +
+                        "its own, not a switch."
                 ),
                 SettingsControl(
                     "playback-autoplay", "Autoplay the next video",
                     sub = "Behind a short countdown",
-                    kind = ControlKind.TOGGLE, writes = "autoplayNext", json = "autoplay"
+                    kind = ControlKind.TOGGLE, writes = "autoplayNext", json = "autoplay",
+                    honouredBy = listOf(FACE_PHONE, FACE_TV),
+                    honourWhy = "The browser follows Up next and never continues on the channel. " +
+                        "That is the phone's reading of off; on, the phone adds the channel's " +
+                        "next unwatched video behind a countdown (ROADMAP 10.4)."
                 ),
                 SettingsControl(
                     "playback-suggest", "More like what you watch",
                     sub = "A home row of older videos",
-                    kind = ControlKind.TOGGLE, writes = "suggestSimilar", json = "suggest"
+                    kind = ControlKind.TOGGLE, writes = "suggestSimilar", json = "suggest",
+                    honouredBy = listOf(FACE_PHONE, FACE_TV),
+                    honourWhy = "HubKidHome builds the suggested row whatever the switch says. " +
+                        "The phone and the television leave it empty when it is off (ROADMAP 10.4)."
                 )
             )),
         SettingsSection("quality", "Video quality", Page.PLAYBACK, "",
@@ -607,12 +752,20 @@ object SettingsSurface {
                 SettingsControl(
                     "quality-tv", "On TVs",
                     kind = ControlKind.CHIPS, writes = "qualityTv",
-                    options = PLAYBACK_QUALITIES.map { ControlOption(it, qualityLabel(it)) }
+                    options = PLAYBACK_QUALITIES.map { ControlOption(it, qualityLabel(it)) },
+                    honouredBy = listOf(FACE_TV),
+                    honourWhy = "A television's ceiling. " +
+                        "Phones and tablets take quality-phone; the browser takes neither yet, " +
+                        "because HubDash offers every mp4 rendition up to its own 1080p."
                 ),
                 SettingsControl(
                     "quality-phone", "On phones & tablets",
                     kind = ControlKind.CHIPS, writes = "qualityPhone",
-                    options = PLAYBACK_QUALITIES.map { ControlOption(it, qualityLabel(it)) }
+                    options = PLAYBACK_QUALITIES.map { ControlOption(it, qualityLabel(it)) },
+                    honouredBy = listOf(FACE_PHONE),
+                    honourWhy = "A phone's or tablet's ceiling, not yet the browser's. " +
+                        "Televisions take quality-tv, and HubDash offers every mp4 rendition up " +
+                        "to its own 1080p."
                 )
             )),
         SettingsSection("listening", "Listening", Page.PLAYBACK, "",
@@ -634,7 +787,12 @@ object SettingsSurface {
                         ControlOption(50, "0.5x"),
                         ControlOption(25, "0.25x"),
                         ControlOption(0, "FREE")
-                    )
+                    ),
+                    honouredBy = listOf(FACE_PHONE),
+                    honourWhy = "Sound with the screen off is a phone's to do. " +
+                        "A television cannot play with its panel off, and a browser has no " +
+                        "sound-only mode and no way to tell the hub its screen is locked, so the " +
+                        "rate has nothing to price there."
                 )
             )),
 

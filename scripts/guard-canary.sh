@@ -268,6 +268,7 @@ CANARY=scripts/guard-canary.sh
 APP=app/src/main/java/io/yosemitekids/app/YosemiteKidsApp.kt
 SETTINGS=core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt
 KIDSURF=core/src/main/kotlin/io/yosemitekids/app/ui/KidSurface.kt
+SAFETEXT=core/src/main/kotlin/io/yosemitekids/app/data/SafeText.kt
 HUBWEB=hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
 HUBPOLICY=hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt
 RAILS=app/src/main/java/io/yosemitekids/app/ui/PlaylistShelves.kt
@@ -485,15 +486,49 @@ canary 62 "$KIDSURF" \
   "no fun/val called forKidsCanary exists in :core or :crawl" \
   'sed -i "s/listOf(\"SafeText.forKids\")/listOf(\"SafeText.forKidsCanary\")/" "$KIDSURF"'
 
+# 62(b) reads code, not comments: the day bar's only code mention of its
+# surface id goes, and the page's comments still name it.
+canary 62 "$KIDPAGE" \
+  "a surface the page names only in a comment" \
+  "KidSurface says \"time-today\" is drawn in a browser" \
+  'sed -i "s/ data-surface=\"time-today\"//" "$KIDPAGE"'
+
+# 62(d) finds declarations, not comments: the rule's only declaration becomes
+# a comment that still spells it.
+canary 62 "$SAFETEXT" \
+  "a rule whose only declaration is commented out" \
+  "no fun/val called forKids exists in :core or :crawl" \
+  'sed -i "s/^    fun forKids(/    \/\/ fun forKids(/" "$SAFETEXT"'
+
 canary 70 "$HUBWEB" \
   "a browser's row ranks taken as sent" \
   "HomeRows.withOrder" \
   'sed -i "s/homeRows = normalisedRows(current, next)/homeRows = next.homeRows/" "$HUBWEB"'
 
+# Each guard-69 case is scoped to one control's block, from its id line to the
+# 16-space paren that closes it, so it changes that control and no other.
 canary 69 "$SETTINGS" \
   "a setting the browser claims to honour and the hub never reads" \
-  "nothing in HubKidHome or HubKidServer reads" \
-  'sed -i "s/writes = \"sponsorSkip\"/writes = \"sponsorSkip\", honouredBy = KID_FACES/" "$SETTINGS"'
+  "reads .sponsorSkip" \
+  'sed -i "/\"playback-sponsor-skip\"/,/^                )/s/honouredBy = listOf(FACE_PHONE, FACE_TV)/honouredBy = KID_FACES/" "$SETTINGS"'
+
+canary 69 "$SETTINGS" \
+  "a setting that says nothing about which kid faces obey it" \
+  "declares no honouredBy" \
+  'sed -i "/\"listening-rate\"/,/^                )/{/honouredBy = /d}" "$SETTINGS"'
+
+canary 69 "$SETTINGS" \
+  "a kid-facing setting filed as parent-only" \
+  "is declared PARENT_ONLY, and the hub's kid path reads .pageSize" \
+  'sed -i "/\"listing-page-size\"/,/^                )/s/honouredBy = KID_FACES/honouredBy = PARENT_ONLY, honourWhy = \"canary\"/" "$SETTINGS"'
+
+# The row filter named through a class the hub never calls it on. KidReach.of
+# is declared, and a bare of( is all over the kid path (FamilyDay.of too), so
+# only the qualified Object.fn( check can tell.
+canary 69 "$SETTINGS" \
+  "a shared rule named through an object the hub never calls it on" \
+  "nothing on the hub's kid path calls KidReach.of(" \
+  'sed -i "s/listOf(\"KidFilter.of\")/listOf(\"KidReach.of\")/" "$SETTINGS"'
 
 canary 71 "$RAILS" \
   "the playlist strip's placeholder in keys of its own" \

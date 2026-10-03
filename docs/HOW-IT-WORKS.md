@@ -477,7 +477,7 @@ download no source holds stays, as a sideloaded file does.
 | Favourites float to the front | yes (`orderChannels`, a required argument) | yes |
 | NEW badge, new count | yes | no, and says why |
 | Playlists | listed live per visit, 24 h cache | from the daily hub pass; empty with no hub |
-| "More like what you watch" switch | honoured | ignored (`honouredBy` undeclared, so guard 69 never looked) |
+| "More like what you watch" switch | honoured | ignored, and declared: the gate prints it with its reason (guard 69) |
 | Suggestions pool | the video caches | whole index (the only place a back catalogue is reachable) |
 | History cap | 60 on the tab, 120 on See all | 60 unfolded in place |
 | Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
@@ -689,8 +689,10 @@ hub's own staleness, the one that destroys data, is invisible.
 
 Each is designed in `ROADMAP.md` §10; this is the index.
 
-- `honouredBy` is opt-in, so no screen-time or blocked-time control says which
-  faces obey it and guard 69 never looks at them. → §10.4
+- The browser ignores two of the parent's switches ("More like what you
+  watch", "Autoplay the next video") and the quality ceilings; every control
+  now says which faces obey it, and the gate prints these with their reasons.
+  → §10.4
 - Credentials have a minting half and no unmaking half; revoked reads as
   asleep; three 32-hex identities typed as `String`. → §10.3
 - Three answers to a deleted kid and the fail-open one wins; one stamp for a

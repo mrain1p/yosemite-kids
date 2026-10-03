@@ -88,6 +88,65 @@ class SettingsSurfaceTest {
     }
 
     @Test
+    fun everyControlSaysWhichKidFacesObeyIt() {
+        // honouredBy is required by the compiler; what it cannot hold is the
+        // vocabulary, and that a gap carries its reason. A face spelled
+        // "browser" would be a face no guard reads.
+        controls.forEach { c ->
+            assertTrue(
+                "${c.id} names a face that is not a kid face: ${c.honouredBy}",
+                SettingsSurface.KID_FACES.containsAll(c.honouredBy)
+            )
+            assertEquals("${c.id} names a face twice", c.honouredBy.distinct(), c.honouredBy)
+            if (c.honouredBy.size < SettingsSurface.KID_FACES.size) {
+                assertTrue(
+                    "${c.id} is obeyed by ${c.honouredBy.ifEmpty { listOf("no kid face") }} and says nothing about why",
+                    c.honourWhy.isNotBlank()
+                )
+            }
+        }
+    }
+
+    @Test
+    fun parentOnlyIsTheScreenersConnectionAndNothingElse() {
+        // The cheap way out of "say which kid faces obey it" is to say none.
+        // Pinned, so a kid-facing control filed as parent-only fails here as
+        // well as at the gate.
+        assertEquals(
+            setOf("ai-base-url", "ai-model", "ai-api-key"),
+            controls.filter { it.honouredBy.isEmpty() }.map { it.id }.toSet()
+        )
+    }
+
+    @Test
+    fun aSharedRuleIsNamedForTheBrowser() {
+        // honouredVia is how guard 69 finds the browser obeying a control
+        // through the phone's own function, so it is a name the guard can
+        // look for: one object, one function, and only on a control the
+        // browser is said to obey.
+        val shape = Regex("[A-Z][A-Za-z0-9]*[.][a-z][A-Za-z0-9]*")
+        controls.filter { it.honouredVia.isNotEmpty() }.forEach { c ->
+            c.honouredVia.forEach { via ->
+                assertTrue("${c.id}: \"$via\" is not Object.function", shape.matches(via))
+            }
+            assertTrue(
+                "${c.id} names a shared rule for the browser and does not say the browser obeys it",
+                SettingsSurface.FACE_WEB in c.honouredBy
+            )
+        }
+    }
+
+    @Test
+    fun aControlTheBrowserObeysWithoutAFieldNamesItsRule() {
+        // With no field to find on the hub's kid path, the rule is the only
+        // thing that can show the browser obeying it (kid-web-password: the
+        // door's KidPassword.verify).
+        controls.filter { SettingsSurface.FACE_WEB in it.honouredBy && it.writes.isEmpty() }.forEach {
+            assertTrue("${it.id} writes no field and names no shared rule", it.honouredVia.isNotEmpty())
+        }
+    }
+
+    @Test
     fun aGenericControlsJsonPathLandsInThePropertyItClaims() {
         // The contract the hub's renderControl() rests on. It patches the
         // control's `json` path and nothing else; if that key does not parse

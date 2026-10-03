@@ -1947,8 +1947,17 @@ for s in $screens; do
 done
 #     (b) A SURFACE THAT SAYS IT IS DRAWN IS DRAWN. The page is JavaScript and
 #         has no constant to import, so it is held to the literal id - the same
-#         asymmetry guard 61(c) already uses for the home shelves.
+#         asymmetry guard 61(c) already uses for the home shelves - and only
+#         OUTSIDE a comment. A comment that names an id is a note about a view,
+#         not a view: "time-today" and "channel-hold-menu" passed this clause
+#         for a season on comments alone (the page drew both under other names;
+#         each now carries data-surface). sed -z reads the page as one string,
+#         so a block or HTML comment that spans lines goes in one bite, and a
+#         line that starts with // goes after it.
 kidpage=hub/src/main/resources/web/kid.html
+kidpage_code=$(sed -zE 's#/\*([^*]|\*+[^*/])*\*+/##g; s#<!--([^-]|-[^-]|--[^>])*-->##g' "$kidpage" | grep -vE '^[[:space:]]*//' || true)
+[ -n "$kidpage_code" ] ||
+  guard_fail "guard 62 read nothing out of $kidpage once its comments were taken out; it is blind."
 for id in $(grep -oE "id = ${q}[a-z-]+${q}," "$kidmanifest" | sed -E "s/id = ${q}//; s/${q},//" || true); do
   ready=$(awk -v want="id = ${q}$id${q}," '
     index($0, want) { found = 1 }
@@ -1956,8 +1965,8 @@ for id in $(grep -oE "id = ${q}[a-z-]+${q}," "$kidmanifest" | sed -E "s/id = ${q
   ' "$kidmanifest")
   case "$ready" in
     *"webReady = true"*)
-      grep -qF "${q}$id${q}" "$kidpage" ||
-        guard_fail "KidSurface says \"$id\" is drawn in a browser and $kidpage never mentions it. Either the page lost a view or the manifest is claiming one it does not have - the second is worse, because the gate then reports no work left."
+      grep -qF "${q}$id${q}" <<<"$kidpage_code" ||
+        guard_fail "KidSurface says \"$id\" is drawn in a browser and $kidpage never mentions it outside a comment. Either the page lost a view or the manifest is claiming one it does not have - the second is worse, because the gate then reports no work left."
       ;;
   esac
 done
@@ -2014,8 +2023,11 @@ for id in $(grep -oE "id = ${q}[a-z-]+${q}," "$kidmanifest" | sed -E "s/id = ${q
     # PinnableSource> resolvePins(` puts a type parameter between the keyword
     # and the name - and so does `object`: a rule may name a whole module of
     # them (RecentSearches, SearchRank), and the old clause skipped every
-    # capitalised name rather than look for one.
-    grep -rqE "(fun|val|const val|object|class|interface) (<[^>]+> )?$leaf\b" core/src/main crawl/src/main 2>/dev/null ||
+    # capitalised name rather than look for one. And it is found by its
+    # DECLARATION line - modifiers, then the keyword, an optional type
+    # parameter and receiver, then the name - so a KDoc or a commented-out
+    # line that spells "fun forKids" declares nothing.
+    grep -rqE "^[[:space:]]*([A-Za-z@]+[[:space:]]+)*(fun|val|var|object|class|interface)[[:space:]]+(<[^>]+>[[:space:]]+)?([A-Za-z0-9_]+\.)?$leaf\b" core/src/main crawl/src/main 2>/dev/null ||
       guard_fail "KidSurface says \"$id\" is drawn in a browser and decided by $fn, and no fun/val called $leaf exists in :core or :crawl. The hub cannot call anything in :app, so either that rule has not moved yet - in which case the surface is not webReady - or the name is wrong and the manifest is describing a rule nobody runs."
   done
 done
@@ -2251,55 +2263,136 @@ grep -q "println(${q}report " hub/src/main/kotlin/io/yosemitekids/hub/HubReports
 grep -rq "Diag.entries()" app/src/main/java/io/yosemitekids/app/ui --include=*.kt ||
   guard_fail "nothing in app/.../ui reads Diag.entries(). The ring drains to a hub, and a family without one - which is the default - then has no way to see what went wrong short of adb logcat. The Devices page shows the last few."
 
-# 69. A setting a child's screen obeys is obeyed on every face that draws it, or says why not.
+# 69. Every setting says which kid faces obey it, and the browser obeys what it says.
 #     SettingsSurface.where says who can SET a control; honouredBy says which
-#     kid faces OBEY it, and that half went unwatched: "Videos before Show
-#     more", "Channel page layout" and "Channel row order" were set on the
-#     phone, obeyed by the phone and the television, and ignored by the
-#     browser, with nothing anywhere saying so. A kid-facing control now
-#     names its faces; one the browser honours must be read by the hub's kid
-#     routes, and one it does not must carry the reason - and the gate prints
-#     what the browser does not honour yet, the way it prints the surfaces.
+#     kid faces OBEY it, and that half went unwatched twice. First "Videos
+#     before Show more", "Channel page layout" and "Channel row order" were
+#     set on the phone, obeyed by the phone and the television and ignored by
+#     the browser, with nothing saying so. Then the fix was opt-in: this guard
+#     read only the controls that declared honouredBy, so "More like what you
+#     watch" and "Autoplay the next video" were ignored by the browser, and Skip
+#     sponsors, both quality ceilings, the listening rate and every screen-time
+#     rule were never classified at all. honouredBy now has no default (a
+#     control without it does not compile), and this reads every control:
+#     (a) it declares KID_FACES, a listOf the FACE_ constants, or PARENT_ONLY -
+#         the spelling is the decision, so emptyList() is refused;
+#     (b) a PARENT_ONLY control says why, and the hub's kid path does not read
+#         its field - if a child's browser reads it, it is not parent-only;
+#     (c) one some kid face ignores says why;
+#     (d) one the browser obeys is read on the hub's kid path, directly or
+#         through each shared rule its honouredVia names - called there, and
+#         declared in :core or :crawl, where the phone runs the same one. An
+#         object's or a companion's rule must be called as Object.fn( - a bare
+#         of( or decide( is half the codebase, and KidWords.refusal( would
+#         pass for a rule nobody calls. Only an instance method, which has no
+#         qualified call to find, is found by its name after a dot;
+#     and the gate prints every kid-facing setting the browser does not obey,
+#     each beside the first string of its reason.
+#     Comment lines go first, on both sides: a comment that says "honouredBy ="
+#     is not a declaration, and a hub comment naming a field is not a read.
+#     Names are gathered once into space-padded sets and tested with case,
+#     because a grep per control is half a minute on a Windows bash.
 settings_manifest=core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt
-kid_routes_src="hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt hub/src/main/kotlin/io/yosemitekids/hub/HubKidServer.kt"
-grep -q "honouredBy" "$settings_manifest" ||
-  guard_fail "$settings_manifest no longer declares honouredBy; guard 69 is blind."
-honour_blocks=$(awk '
-  /SettingsControl\(/ { inside = 1; body = "" }
-  inside { body = body $0 " " }
-  inside && /^                \),?$/ {
-    inside = 0
-    if (body ~ /honouredBy = /) {
-      match(body, /"[a-z-]+"/); id = substr(body, RSTART + 1, RLENGTH - 2)
-      match(body, /writes = "[A-Za-z.]+"/); w = substr(body, RSTART + 10, RLENGTH - 11)
-      web = (body ~ /honouredBy = KID_FACES/ || body ~ /FACE_WEB/) ? "web" : "-"
-      why = (body ~ /honourWhy = /) ? "why" : "-"
-      print id " " w " " web " " why
-    }
+kid_path_src="hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt hub/src/main/kotlin/io/yosemitekids/hub/HubKidServer.kt hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt hub/src/main/kotlin/io/yosemitekids/hub/HubDash.kt hub/src/main/kotlin/io/yosemitekids/hub/HubWatchMeter.kt"
+for f in $settings_manifest $kid_path_src; do
+  [ -f "$f" ] || guard_fail "guard 69 reads $f and it is gone; it is blind to what the browser obeys."
+done
+kid_path_code=$(cat $kid_path_src | grep -vE '^[[:space:]]*(//|\*|/\*)' || true)
+kid_reads=" $(printf '%s\n' "$kid_path_code" | grep -oE '\.[A-Za-z_][A-Za-z0-9_]*' | sort -u | tr '\n' ' ' || true) "
+kid_calls=" $(printf '%s\n' "$kid_path_code" | grep -oE '[A-Za-z_][A-Za-z0-9_]*\(' | sort -u | tr '\n' ' ' || true) "
+kid_qcalls=" $(printf '%s\n' "$kid_path_code" | grep -oE '[A-Za-z0-9_]+\.[A-Za-z_][A-Za-z0-9_]*\(' | sort -u | tr '\n' ' ' || true) "
+shared_src=$(find core/src/main crawl/src/main -name '*.kt' | sort)
+shared_decls=" $(grep -hoE '^[[:space:]]*([A-Za-z@]+[[:space:]]+)*(fun|val|var|object|class|interface)[[:space:]]+(<[^>]+>[[:space:]]+)?([A-Za-z0-9_]+\.)?[A-Za-z0-9_]+' $shared_src | grep -oE '[A-Za-z0-9_]+$' | sort -u | tr '\n' ' ' || true) "
+#     Which names are called through their object: every object, and every
+#     class that owns a companion object - the class declared one level out
+#     from the companion, by indentation, because a nested enum declared
+#     above the companion would otherwise take its place.
+static_owners=" $(awk '
+  FNR == 1 { split("", owner) }
+  { match($0, /^[ \t]*/); ind = RLENGTH }
+  /^[ \t]*([A-Za-z@]+[ \t]+)*object[ \t]+[A-Z]/ {
+    n = $0; sub(/^[ \t]*([A-Za-z@]+[ \t]+)*object[ \t]+/, "", n); sub(/[^A-Za-z0-9_].*$/, "", n); print n
   }
-' "$settings_manifest")
-[ -n "$honour_blocks" ] ||
-  guard_fail "guard 69 found no control with honouredBy in $settings_manifest; it is blind."
+  /^[ \t]*([A-Za-z@]+[ \t]+)*(class|interface)[ \t]+[A-Z]/ {
+    n = $0; sub(/^[ \t]*([A-Za-z@]+[ \t]+)*(class|interface)[ \t]+/, "", n); sub(/[^A-Za-z0-9_].*$/, "", n); owner[ind] = n
+  }
+  /^[ \t]*companion[ \t]+object/ { if ((ind - 4) in owner) print owner[ind - 4] }
+' $shared_src | sort -u | tr '\n' ' ' || true) "
+[ "${#kid_calls}" -gt 100 ] && [ "${#kid_qcalls}" -gt 100 ] && [ "${#shared_decls}" -gt 100 ] && [ "${#static_owners}" -gt 20 ] ||
+  guard_fail "guard 69 gathered nothing from the hub's kid path or from :core and :crawl; it is blind."
+honour_records=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$settings_manifest" | sed -n "/val sections: List<SettingsSection> = listOf(/,/val NOT_A_CONTROL/p" | tr "\n" " " | sed -E "s/SettingsSection[(]/\n@S /g; s/SettingsControl[(]/\n@C /g" | grep "^@C " || true)
+[ -n "$honour_records" ] || guard_fail "guard 69 read no controls out of $settings_manifest; it is blind."
+re_by='honouredBy = ([A-Za-z_]+(\([^)]*\))?)'
+re_why='honourWhy = "([^"]*)"'
+re_writes='writes = "([A-Za-z.]+)"'
+re_via='honouredVia = listOf\(([^)]*)\)'
 not_on_web=""
-while read -r id w web why; do
-  [ -n "$id" ] || continue
-  if [ "$web" = "web" ]; then
-    #     Honoured by the browser means the hub's kid routes read it. The
-    #     property's leaf name must appear beside a config read in one of
-    #     them - a control that only the phone reads is a promise the
-    #     browser is silently breaking.
-    leaf=${w##*.}
-    grep -qE "\.$leaf\b|\b${leaf}For\(" $kid_routes_src ||
-      guard_fail "$id says the browser honours \"$w\" and nothing in HubKidHome or HubKidServer reads .$leaf. Either read it there (the phone's own function from :crawl, never a second rule) or take web out of honouredBy and say why in honourWhy."
-  else
-    [ "$why" = "why" ] ||
-      guard_fail "$id is honoured by some kid faces and not the browser, and says nothing about why. A gap with no reason beside it cannot be told from an oversight; put the reason in honourWhy."
-    not_on_web="$not_on_web $id"
+while IFS= read -r rec; do
+  [ -n "$rec" ] || continue
+  rest=${rec#*$q}; id=${rest%%$q*}
+  [[ $rec =~ $re_by ]] ||
+    guard_fail "the control $q$id$q declares no honouredBy. Every control says which kid faces obey it - KID_FACES, a listOf the FACE_ constants - or that none does (PARENT_ONLY). An opt-in declaration is how two switches the browser ignored went unseen."
+  spelled=${BASH_REMATCH[1]}
+  web=0; gap=1; parent=0
+  case "$spelled" in
+    KID_FACES) web=1; gap=0 ;;
+    PARENT_ONLY) parent=1 ;;
+    listOf\(*FACE_*\))
+      case "$spelled" in *FACE_WEB*) web=1 ;; esac
+      case "$spelled" in *FACE_PHONE*) case "$spelled" in *FACE_TV*) [ "$web" = 0 ] || gap=0 ;; esac ;; esac ;;
+    *) guard_fail "the control $q$id$q spells honouredBy as $spelled. Write KID_FACES, a listOf the FACE_ constants, or PARENT_ONLY: an empty list reads as an oversight, and the spelling is the decision." ;;
+  esac
+  why=""; [[ $rec =~ $re_why ]] && why=${BASH_REMATCH[1]%"${BASH_REMATCH[1]##*[! ]}"}
+  writes=""; [[ $rec =~ $re_writes ]] && writes=${BASH_REMATCH[1]}
+  leaf=${writes##*.}
+  hub_reads=0
+  if [ -n "$leaf" ]; then
+    case "$kid_reads" in *" .$leaf "*) hub_reads=1 ;; esac
+    case "$kid_calls" in *" ${leaf}For( "*) hub_reads=1 ;; esac
   fi
-done <<EOF
-$honour_blocks
-EOF
-[ -z "$not_on_web" ] || echo "   kid-facing settings the browser does not honour:$not_on_web"
+  if [ "$parent" = 1 ]; then
+    [ -n "$why" ] ||
+      guard_fail "the control $q$id$q is PARENT_ONLY with no honourWhy. Say what it changes instead of a child's screen; a parent-only control with no reason cannot be told from a kid-facing one nobody classified."
+    [ "$hub_reads" = 0 ] ||
+      guard_fail "the control $q$id$q is declared PARENT_ONLY, and the hub's kid path reads .$leaf - a child's browser obeys it. Declare the kid faces that obey it."
+    continue
+  fi
+  [ "$gap" = 0 ] || [ -n "$why" ] ||
+    guard_fail "the control $q$id$q is obeyed by some kid faces and not others ($spelled), and says nothing about why. A gap with no reason beside it cannot be told from an oversight; put the reason in honourWhy."
+  if [ "$web" = 1 ]; then
+    if [[ $rec =~ $re_via ]]; then
+      vias=${BASH_REMATCH[1]//[$q,]/ }
+      [ -n "${vias// /}" ] || guard_fail "the control $q$id$q names an empty honouredVia."
+      for fn in $vias; do
+        vobj=${fn%%.*}; vleaf=${fn##*.}
+        case "$static_owners" in
+          *" $vobj "*) call="$vobj.$vleaf("; called=" $call " ;;
+          *) call=".$vleaf("; called="$call " ;;
+        esac
+        case "$kid_qcalls" in *"$called"*) ;; *)
+          guard_fail "the control $q$id$q says the browser obeys it through $fn, and nothing on the hub's kid path calls $call. Call the shared rule there, or take web out of honouredBy and say why." ;;
+        esac
+        case "$shared_decls" in *" $vobj "*) ;; *)
+          guard_fail "the control $q$id$q says the browser obeys it through $fn, and no class or object called $vobj is declared in :core or :crawl. The rule the browser obeys is the one the phone runs, in a module both can reach." ;;
+        esac
+        case "$shared_decls" in *" $vleaf "*) ;; *)
+          guard_fail "the control $q$id$q says the browser obeys it through $fn, and no fun/val called $vleaf is declared in :core or :crawl. The rule the browser obeys is the one the phone runs, in a module both can reach." ;;
+        esac
+      done
+    else
+      [ -n "$leaf" ] ||
+        guard_fail "the control $q$id$q says the browser obeys it, writes no config field and names no honouredVia, so nothing can show the browser obeying it. Name the shared rule the hub calls for it in honouredVia."
+      [ "$hub_reads" = 1 ] ||
+        guard_fail "the control $q$id$q says the browser obeys $q$writes$q, and nothing on the hub's kid path (HubKidHome, HubKidServer, HubPolicy, HubDash, HubWatchMeter) reads .$leaf. Read it there - through the phone's own function, named in honouredVia, never a second rule - or take web out of honouredBy and say why in honourWhy."
+    fi
+  else
+    not_on_web="$not_on_web
+     $id: $why"
+  fi
+done <<RECORDS
+$honour_records
+RECORDS
+[ -z "$not_on_web" ] || echo "   kid-facing settings the browser does not honour, and why:$not_on_web"
 
 # 70. One place arranges a home screen's rows, and every face draws the one list.
 #     The pinned hero's rule (guard 42), one field along. Two faces edit the

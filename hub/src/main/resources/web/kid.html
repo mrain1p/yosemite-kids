@@ -573,7 +573,7 @@
     button, has no tabindex, and carries its meaning for a screen reader in
     the sentence the hub already wrote rather than in a number of its own.
   -->
-  <div class="daybar" id="daybar" hidden>
+  <div class="daybar" id="daybar" data-surface="time-today" hidden>
     <div class="daybar-track">
       <div class="daybar-spent" id="daybarSpent"></div>
       <div class="daybar-mark" id="daybarMark" hidden></div>
@@ -718,6 +718,8 @@
    */
   function openHold(video) {
     var dlg = document.getElementById("hold-menu");
+    // One dialog draws two surfaces; it says which it is drawing now.
+    dlg.setAttribute("data-surface", "hold-menu");
     document.getElementById("holdTitle").textContent = video.title || "";
     var rows = document.getElementById("holdRows");
     clear(rows);
@@ -758,6 +760,7 @@
    */
   function openChannelHold(channel) {
     var dlg = document.getElementById("hold-menu");
+    dlg.setAttribute("data-surface", "channel-hold-menu");
     document.getElementById("holdTitle").textContent = channel.name || "";
     var rows = document.getElementById("holdRows");
     clear(rows);

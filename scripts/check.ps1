@@ -2243,11 +2243,14 @@ foreach ($s in $screenNames) {
         Fail-Guard "Screen.$s is claimed by $claimed surfaces and exempted $exempt times in $kidManifest; it must be exactly one. Declare it as a KidSurfaceDef, or put it in NOT_A_SURFACE with the reason there is no browser equivalent."
     }
 }
-#     (b) A SURFACE THAT SAYS IT IS DRAWN IS DRAWN. The page is JavaScript and
-#         has no constant to import, so it is held to the literal id - the same
-#         asymmetry guard 61(c) already uses for the home shelves.
+#     (b) A SURFACE THAT SAYS IT IS DRAWN IS DRAWN - outside a comment. See
+#         check.sh: a comment naming an id is a note, not a view, so block and
+#         HTML comments and whole-line // comments are taken out first.
 $kidPagePath = "hub/src/main/resources/web/kid.html"
 $kidPageBody = Get-Content $kidPagePath -Raw
+$kidPageCode = [regex]::Replace($kidPageBody, '(?s)/\*.*?\*/|<!--.*?-->', '')
+$kidPageCode = [regex]::Replace($kidPageCode, '(?m)^[ \t]*//.*$', '')
+if (-not $kidPageCode.Trim()) { Fail-Guard "guard 62 read nothing out of $kidPagePath once its comments were taken out; it is blind." }
 $surfaceBlocks = @([regex]::Matches($kidManifestText, '(?s)KidSurfaceDef\((.*?)\n        \)'))
 foreach ($blk in $surfaceBlocks) {
     $body = $blk.Groups[1].Value
@@ -2255,8 +2258,8 @@ foreach ($blk in $surfaceBlocks) {
     if (-not $idMatch.Success) { continue }
     $id = $idMatch.Groups[1].Value
     if ($body -match 'webReady = true') {
-        if ($kidPageBody -notmatch [regex]::Escape("`"$id`"")) {
-            Fail-Guard "KidSurface says `"$id`" is drawn in a browser and $kidPagePath never mentions it. Either the page lost a view or the manifest is claiming one it does not have - the second is worse, because the gate then reports no work left."
+        if ($kidPageCode -notmatch [regex]::Escape("`"$id`"")) {
+            Fail-Guard "KidSurface says `"$id`" is drawn in a browser and $kidPagePath never mentions it outside a comment. Either the page lost a view or the manifest is claiming one it does not have - the second is worse, because the gate then reports no work left."
         }
     }
 }
@@ -2297,7 +2300,10 @@ foreach ($blk in $surfaceBlocks) {
         # The generic arm matters - `fun <S : PinnableSource> resolvePins(` puts
         # a type parameter between the keyword and the name - and so does
         # `object`: a rule may name a whole module of them (RecentSearches).
-        if ($sharedRuleText -notmatch "(fun|val|const val|object|class|interface) (<[^>]+> )?$([regex]::Escape($leaf))\b") {
+        # Found by its declaration line, so a KDoc or a commented-out line
+        # that spells "fun forKids" declares nothing; [ \t] rather than \s so
+        # a match cannot run across a line break.
+        if ($sharedRuleText -notmatch "(?m)^[ \t]*([A-Za-z@]+[ \t]+)*(fun|val|var|object|class|interface)[ \t]+(<[^>\r\n]+>[ \t]+)?([A-Za-z0-9_]+\.)?$([regex]::Escape($leaf))\b") {
             Fail-Guard "KidSurface says `"$id`" is drawn in a browser and decided by $fn, and no fun/val called $leaf exists in :core or :crawl. The hub cannot call anything in :app, so either that rule has not moved yet - in which case the surface is not webReady - or the name is wrong and the manifest is describing a rule nobody runs."
         }
     }
@@ -2561,43 +2567,125 @@ if ($ringRead.Count -eq 0) {
     Fail-Guard "nothing in app/.../ui reads Diag.entries(). The ring drains to a hub, and a family without one - which is the default - then has no way to see what went wrong short of adb logcat. The Devices page shows the last few."
 }
 
-# 69. A setting a child's screen obeys is obeyed on every face that draws it, or says why not.
-#     SettingsSurface.where says who can SET a control; honouredBy says which
-#     kid faces OBEY it. One the browser honours must be read by the hub's
-#     kid routes; one it does not must carry the reason.
+# 69. Every setting says which kid faces obey it, and the browser obeys what it says.
+#     The mirror of check.sh's guard 69, clause for clause: every control
+#     declares honouredBy (KID_FACES, a listOf the FACE_ constants, or
+#     PARENT_ONLY); a PARENT_ONLY one says why and is not read on the hub's
+#     kid path; a gap says why; one the browser obeys is read on the kid path
+#     directly or through each honouredVia rule, called there and declared in
+#     :core or :crawl - as Object.fn( when the rule is an object's or a
+#     companion's, by its name after a dot only for an instance method.
+#     Comment lines are dropped first on both sides, and the gate prints the
+#     browser's gaps beside the first string of each reason.
 $settingsManifest = "core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt"
-$kidRoutesText = (Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt" -Raw) + (Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubKidServer.kt" -Raw)
-$manifestText = Get-Content $settingsManifest -Raw
-if (-not $manifestText.Contains("honouredBy")) {
-    Fail-Guard "$settingsManifest no longer declares honouredBy; guard 69 is blind."
+$kidPathFiles = @(
+    "hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt",
+    "hub/src/main/kotlin/io/yosemitekids/hub/HubKidServer.kt",
+    "hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt",
+    "hub/src/main/kotlin/io/yosemitekids/hub/HubDash.kt",
+    "hub/src/main/kotlin/io/yosemitekids/hub/HubWatchMeter.kt"
+)
+foreach ($f in @($settingsManifest) + $kidPathFiles) {
+    if (-not (Test-Path $f)) { Fail-Guard "guard 69 reads $f and it is gone; it is blind to what the browser obeys." }
 }
-# Anchored on the newline rather than (?m)$: the file may carry CRLF on a
-# Windows checkout, and .NET's $ does not stop before a \r.
-$controlBlocks = [regex]::Matches($manifestText, '(?s)SettingsControl\((.*?)\n                \),?\r?\n')
-$honoured = @($controlBlocks | Where-Object { $_.Groups[1].Value -match 'honouredBy = ' })
-if ($honoured.Count -eq 0) {
-    Fail-Guard "guard 69 found no control with honouredBy in $settingsManifest; it is blind."
+$commentLine = '^\s*(//|\*|/\*)'
+$kidPathCode = (@($kidPathFiles | ForEach-Object { Get-Content $_ }) | Where-Object { $_ -notmatch $commentLine }) -join "`n"
+# Ordinal sets, as bash's case patterns are: a PowerShell @{} ignores case,
+# and a declared count would answer its .Count.
+function New-NameSet { , (New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)) }
+$kidReads = New-NameSet; foreach ($m in [regex]::Matches($kidPathCode, '\.[A-Za-z_][A-Za-z0-9_]*')) { [void]$kidReads.Add($m.Value) }
+$kidCalls = New-NameSet; foreach ($m in [regex]::Matches($kidPathCode, '[A-Za-z_][A-Za-z0-9_]*\(')) { [void]$kidCalls.Add($m.Value) }
+# Every receiver.fn( on the kid path, whole ("KidFilter.of("), and its tail
+# alone (".of(") for an instance method's call.
+$kidQCalls = New-NameSet; $kidMCalls = New-NameSet
+foreach ($m in [regex]::Matches($kidPathCode, '[A-Za-z0-9_]+\.[A-Za-z_][A-Za-z0-9_]*\(')) {
+    [void]$kidQCalls.Add($m.Value)
+    [void]$kidMCalls.Add($m.Value.Substring($m.Value.IndexOf('.')))
 }
+$sharedFiles = @(Get-ChildItem -Recurse -File -Filter *.kt core/src/main, crawl/src/main)
+$sharedText = ($sharedFiles | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+$sharedDecls = New-NameSet
+foreach ($m in [regex]::Matches($sharedText, '(?m)^[ \t]*([A-Za-z@]+[ \t]+)*(fun|val|var|object|class|interface)[ \t]+(<[^>\r\n]+>[ \t]+)?([A-Za-z0-9_]+\.)?([A-Za-z0-9_]+)')) { [void]$sharedDecls.Add($m.Groups[5].Value) }
+# Which names are called through their object: every object, and every class
+# that owns a companion object - the class declared one level out from the
+# companion, by indentation, as check.sh's awk reads it.
+$staticOwners = New-NameSet
+foreach ($file in $sharedFiles) {
+    $owner = @{}
+    foreach ($line in [System.IO.File]::ReadAllLines($file.FullName)) {
+        $ind = [regex]::Match($line, '^[ \t]*').Length
+        $o = [regex]::Match($line, '^[ \t]*([A-Za-z@]+[ \t]+)*object[ \t]+([A-Z][A-Za-z0-9_]*)')
+        if ($o.Success) { [void]$staticOwners.Add($o.Groups[2].Value) }
+        $c = [regex]::Match($line, '^[ \t]*([A-Za-z@]+[ \t]+)*(class|interface)[ \t]+([A-Z][A-Za-z0-9_]*)')
+        if ($c.Success) { $owner[$ind] = $c.Groups[3].Value }
+        if (($line -match '^[ \t]*companion[ \t]+object') -and $owner.ContainsKey($ind - 4)) { [void]$staticOwners.Add($owner[$ind - 4]) }
+    }
+}
+if ($kidCalls.Count -lt 10 -or $kidQCalls.Count -lt 10 -or $sharedDecls.Count -lt 10 -or $staticOwners.Count -lt 3) {
+    Fail-Guard "guard 69 gathered nothing from the hub's kid path or from :core and :crawl; it is blind."
+}
+$manifestCode = (@(Get-Content $settingsManifest) | Where-Object { $_ -notmatch $commentLine }) -join " "
+$from = $manifestCode.IndexOf("val sections: List<SettingsSection> = listOf(")
+$to = $manifestCode.IndexOf("val NOT_A_CONTROL")
+if ($from -lt 0 -or $to -lt $from) { Fail-Guard "guard 69 cannot find the sections list in $settingsManifest; it is blind." }
+$records = @(($manifestCode.Substring($from, $to - $from) -split 'SettingsControl\(') | Select-Object -Skip 1 | ForEach-Object { ($_ -split 'SettingsSection\(')[0] })
+if ($records.Count -eq 0) { Fail-Guard "guard 69 read no controls out of $settingsManifest; it is blind." }
 $notOnWeb = @()
-foreach ($blk in $honoured) {
-    $body = $blk.Groups[1].Value
-    $id = [regex]::Match($body, '"([a-z-]+)"').Groups[1].Value
-    $writes = [regex]::Match($body, 'writes = "([A-Za-z.]+)"').Groups[1].Value
-    $web = ($body -match 'honouredBy = KID_FACES') -or ($body -match 'FACE_WEB')
+foreach ($rec in $records) {
+    $id = [regex]::Match($rec, '"([^"]*)"').Groups[1].Value
+    $by = [regex]::Match($rec, 'honouredBy = ([A-Za-z_]+(\([^)]*\))?)')
+    if (-not $by.Success) {
+        Fail-Guard "the control `"$id`" declares no honouredBy. Every control says which kid faces obey it - KID_FACES, a listOf the FACE_ constants - or that none does (PARENT_ONLY). An opt-in declaration is how two switches the browser ignored went unseen."
+    }
+    $spelled = $by.Groups[1].Value
+    $web = $false; $gap = $true; $parent = $false
+    if ($spelled -eq 'KID_FACES') { $web = $true; $gap = $false }
+    elseif ($spelled -eq 'PARENT_ONLY') { $parent = $true }
+    elseif ($spelled -match '^listOf\(.*FACE_.*\)$') {
+        $web = $spelled.Contains('FACE_WEB')
+        if ($web -and $spelled.Contains('FACE_PHONE') -and $spelled.Contains('FACE_TV')) { $gap = $false }
+    }
+    else {
+        Fail-Guard "the control `"$id`" spells honouredBy as $spelled. Write KID_FACES, a listOf the FACE_ constants, or PARENT_ONLY: an empty list reads as an oversight, and the spelling is the decision."
+    }
+    $whyMatch = [regex]::Match($rec, 'honourWhy = "([^"]*)"')
+    $why = if ($whyMatch.Success) { $whyMatch.Groups[1].Value.TrimEnd(' ') } else { "" }
+    $writes = [regex]::Match($rec, 'writes = "([A-Za-z.]+)"').Groups[1].Value
+    $leaf = if ($writes) { $writes.Split('.')[-1] } else { "" }
+    $hubReads = $leaf -and ($kidReads.Contains(".$leaf") -or $kidCalls.Contains("${leaf}For("))
+    if ($parent) {
+        if (-not $why) { Fail-Guard "the control `"$id`" is PARENT_ONLY with no honourWhy. Say what it changes instead of a child's screen; a parent-only control with no reason cannot be told from a kid-facing one nobody classified." }
+        if ($hubReads) { Fail-Guard "the control `"$id`" is declared PARENT_ONLY, and the hub's kid path reads .$leaf - a child's browser obeys it. Declare the kid faces that obey it." }
+        continue
+    }
+    if ($gap -and -not $why) {
+        Fail-Guard "the control `"$id`" is obeyed by some kid faces and not others ($spelled), and says nothing about why. A gap with no reason beside it cannot be told from an oversight; put the reason in honourWhy."
+    }
     if ($web) {
-        $leaf = $writes.Split('.')[-1]
-        if ($kidRoutesText -notmatch ("\." + [regex]::Escape($leaf) + "\b|\b" + [regex]::Escape($leaf) + "For\(")) {
-            Fail-Guard "$id says the browser honours `"$writes`" and nothing in HubKidHome or HubKidServer reads .$leaf. Either read it there (the phone's own function from :crawl, never a second rule) or take web out of honouredBy and say why in honourWhy."
+        $via = [regex]::Match($rec, 'honouredVia = listOf\(([^)]*)\)')
+        if ($via.Success) {
+            $vias = @($via.Groups[1].Value -split '[",\s]+' | Where-Object { $_ })
+            if ($vias.Count -eq 0) { Fail-Guard "the control `"$id`" names an empty honouredVia." }
+            foreach ($fn in $vias) {
+                $vobj = $fn.Split('.')[0]
+                $vleaf = $fn.Split('.')[-1]
+                if ($staticOwners.Contains($vobj)) { $call = "$vobj.$vleaf("; $called = $kidQCalls.Contains($call) }
+                else { $call = ".$vleaf("; $called = $kidMCalls.Contains($call) }
+                if (-not $called) { Fail-Guard "the control `"$id`" says the browser obeys it through $fn, and nothing on the hub's kid path calls $call. Call the shared rule there, or take web out of honouredBy and say why." }
+                if (-not $sharedDecls.Contains($vobj)) { Fail-Guard "the control `"$id`" says the browser obeys it through $fn, and no class or object called $vobj is declared in :core or :crawl. The rule the browser obeys is the one the phone runs, in a module both can reach." }
+                if (-not $sharedDecls.Contains($vleaf)) { Fail-Guard "the control `"$id`" says the browser obeys it through $fn, and no fun/val called $vleaf is declared in :core or :crawl. The rule the browser obeys is the one the phone runs, in a module both can reach." }
+            }
+        } else {
+            if (-not $leaf) { Fail-Guard "the control `"$id`" says the browser obeys it, writes no config field and names no honouredVia, so nothing can show the browser obeying it. Name the shared rule the hub calls for it in honouredVia." }
+            if (-not $hubReads) { Fail-Guard "the control `"$id`" says the browser obeys `"$writes`", and nothing on the hub's kid path (HubKidHome, HubKidServer, HubPolicy, HubDash, HubWatchMeter) reads .$leaf. Read it there - through the phone's own function, named in honouredVia, never a second rule - or take web out of honouredBy and say why in honourWhy." }
         }
     } else {
-        if ($body -notmatch 'honourWhy = ') {
-            Fail-Guard "$id is honoured by some kid faces and not the browser, and says nothing about why. A gap with no reason beside it cannot be told from an oversight; put the reason in honourWhy."
-        }
-        $notOnWeb += $id
+        $notOnWeb += "     ${id}: $why"
     }
 }
 if ($notOnWeb.Count -gt 0) {
-    Write-Host "   kid-facing settings the browser does not honour: $($notOnWeb -join ' ')"
+    Write-Host "   kid-facing settings the browser does not honour, and why:"
+    $notOnWeb | ForEach-Object { Write-Host $_ }
 }
 
 # 70. One place arranges a home screen's rows, and every face draws the one list.

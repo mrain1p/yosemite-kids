@@ -199,9 +199,14 @@ not at review time**. Anything two faces both draw or both decide belongs in
   `kid surfaces still to reach the browser: …` and what the TV skips on every
   run).
 - **`SettingsSurface.honouredBy`** says which kid faces *obey* a parent's
-  setting, as `where` says who can set it; a setting the browser honours must
-  be read by the hub's kid routes (guard 69), and the gate prints what the
-  browser does not honour yet.
+  setting, as `where` says who can set it. It is required on every control:
+  `KID_FACES`, a `listOf` the `FACE_` constants, or `PARENT_ONLY` for the few
+  no child's screen reads. `honourWhy` is required for any gap and for every
+  parent-only control; `honouredVia` names the shared `:core`/`:crawl` rule the
+  browser obeys it through (`ScreenTime.decide`, `KidFilter.of`). A setting
+  the browser honours must be read on the hub's kid path, directly or through
+  that rule (guard 69), and the gate prints what the browser does not honour,
+  with the first line of each reason.
 - **`DesignTokens`**, `KidGeometry` and `KidType` hold every colour and
   number a card is drawn from; the browser's stylesheet is generated from
   them (guards 48, 63).
