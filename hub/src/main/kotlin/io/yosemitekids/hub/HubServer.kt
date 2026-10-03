@@ -1038,8 +1038,8 @@ class HubServer(
      * the restore wrote over a config.json this hub could not read.
      *
      * Said because such a restore is stamped against the newest version the
-     * ring can still read (see `HubVersions`), which can be a burst of edits
-     * older than what the hub last held — so the console has something a
+     * ring can still read (see `HubVersions`), which can be up to one burst of
+     * edits older than what the hub last held — so the console has something a
      * parent must be told: what came after that version comes back from the
      * devices, and anything they did not want has to be removed again.
      * Absent rather than false otherwise, so an older console reads nothing new.

@@ -1617,14 +1617,32 @@ says plainly that a browser's state has no backup.
 
 ### 10.14 Small, sharp, profile and hub
 
-`ProfileNamespace.register` races on a fresh instance per caller (the lock
-guards a throwaway); the device picker verifies the kid web password with no
-throttle and compares the direction PIN with `==`; a restore on a degraded
-hub answers 500 because `apply` reloads the file it is meant to replace — and
-the test that appears to cover it posts `{}`, which `BackupFile.configIn`
-rejects before the path is reached; `HubStore.commit` reads the wall clock
-while everything around it takes `now`, so the versions ring's coalesce has
-no test; `/health` takes the store lock.
+**Done** (907961d). `ProfileNamespace` never raced: its lock has been per
+class since before 1.1, so that claim was stale and nothing changed. The rest
+was real. `GuessLock` in `:core` is now the one lock every guessable
+credential counts with: the hub's `/kid/claim` per kid, in memory
+(`HubKidLock` is gone); the device picker per kid, the direction PIN and the
+typed password counted together and kept in `guess_lock` prefs across a
+restart; and the parent PIN on its own instance, capped at five minutes and
+cleared by a biometric unlock. The picker's PBKDF2 runs off the main thread,
+the PIN compares through `directionPinMatches`, and both faces tell a child
+the wait in `KidWords.tooManyTries`. Guard 83 holds every verify inside an
+`attempt` and the picker off `==`. A restore over an unreadable `config.json`
+answers 200: it is stamped against the newest readable version in the ring
+(up to one burst of edits older than what the hub last held) or, with none,
+against itself so nothing is minted; it keeps the bytes as
+`config.json.unreadable` and says `repaired`, and the console explains what
+that cannot roll back. The test that seemed to cover it now restores a real
+backup. `HubStore.merge` and `commit` take the caller's clock, with a
+coalesce test, and `/health` and `/api/state` read a stamp-keyed `configOk`
+without the store lock.
+
+Deliberately left: `GET /api/backup` on a degraded hub still answers 500,
+because it parses the damaged bytes, and what a backup should carry is
+10.13's ground; the picker and PIN-gate wiring has no JVM test, since `:app`
+has no Robolectric (`GuessLockTest` holds the arithmetic, guard 83 the
+wiring); and an escalation is forgotten only on a right answer, never by
+time, as the hub's always was.
 
 ### 10.15 Text that now says the wrong thing
 
