@@ -410,6 +410,68 @@ class ConfigStampTest {
         assertTrue(edited.sync.at.containsKey(ConfigStamp.SETTINGS))
     }
 
+    // --- a channel the editor left alone, or left half alone --------------
+    //
+    // The same rule one level down, for channels. The form's stale copy of a
+    // channel used to be written over a co-parent's edit that landed under
+    // the open form, under the co-parent's own stamp, and the next merge
+    // settled that tie by string order: their restriction survived about
+    // half the time.
+
+    private val leo = Profile(id = "k1", name = "Leo")
+    private val mia = Profile(id = "k2", name = "Mia")
+
+    @Test
+    fun anEditThatLandedUnderTheOpenFormIsKeptForAChannelTheEditorLeftAlone() {
+        val coStamp = T0 + 5
+        val opened = config(sources = listOf(entry("UCaaa")))
+        val onDisk = opened.copy(
+            sources = listOf(entry("UCaaa").copy(aiNote = "co")),
+            sync = SyncMeta(docAt = coStamp, at = mapOf(ConfigStamp.src("UCaaa") to coStamp))
+        )
+
+        val out = stamp(onDisk, opened, opened.copy(autoplayNext = false), now = T0 + 10).config
+
+        assertEquals("the co-parent's note stands", "co", out.sources.single().aiNote)
+        assertEquals("under the co-parent's stamp", coStamp, out.sync.at[ConfigStamp.src("UCaaa")])
+        assertFalse(out.sync.log.any { it.code.startsWith("src.") })
+    }
+
+    @Test
+    fun aCosmeticEditKeepsTheRestrictionTheDiskHolds() {
+        val opened = config(sources = listOf(entry("UCaaa")), profiles = listOf(leo, mia))
+        val onDisk = opened.copy(sources = listOf(entry("UCaaa").copy(profileIds = setOf("k2"))))
+        val next = opened.copy(sources = listOf(entry("UCaaa").copy(timeMultiplierPercent = 50)))
+
+        val out = stamp(onDisk, opened, next).config
+
+        val x = out.sources.single()
+        assertEquals("the co-parent's restriction survives a cosmetic tap", setOf("k2"), x.profileIds)
+        assertEquals("and the tap lands", 50, x.timeMultiplierPercent)
+        assertEquals(T0, out.sync.at[ConfigStamp.src("UCaaa")])
+    }
+
+    @Test
+    fun aRestrictionEditStillReplacesTheDisksList() {
+        val opened = config(sources = listOf(entry("UCaaa")), profiles = listOf(leo, mia))
+        val onDisk = opened.copy(sources = listOf(entry("UCaaa").copy(profileIds = setOf("k2"))))
+        val next = opened.copy(sources = listOf(entry("UCaaa").copy(profileIds = setOf("k1"))))
+
+        assertEquals(setOf("k1"), stamp(onDisk, opened, next).config.sources.single().profileIds)
+    }
+
+    @Test
+    fun anUnreadableDiskLosesNothingTheFormHolds() {
+        // ConfigStore reads a file it cannot parse as an empty Whitelist, so
+        // the form is the only copy of every channel in it, edited or not.
+        val opened = config(sources = listOf(entry("UCaaa").copy(aiNote = "mine"), entry("UCbbb")), profiles = listOf(leo))
+        val next = opened.copy(sources = listOf(entry("UCaaa").copy(aiNote = "mine, edited"), entry("UCbbb")))
+
+        val out = stamp(Whitelist(emptyList(), emptySet()), opened, next).config
+
+        assertEquals(next.sources, out.sources)
+    }
+
     @Test
     fun aKidRemovedByTheEditorTombstonesEveryUnitOfTheirs() {
         val kid = Profile(id = "k1", name = "Leo", pin = "1234")

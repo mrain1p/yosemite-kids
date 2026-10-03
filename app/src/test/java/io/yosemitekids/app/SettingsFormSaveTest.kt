@@ -128,6 +128,30 @@ class SettingsFormSaveTest {
     }
 
     @Test
+    fun aCoParentsRestrictionThatLandsUnderTheOpenFormSurvivesAnUnrelatedTap() {
+        val mia = Profile(id = "k2", name = "Mia", age = 9)
+        val (store, opened, baseline0) = opened(seed().copy(profiles = seed().profiles + mia))
+
+        // Dad restricts Mum's channel to Leo while her form sits open.
+        store.save(
+            store.load().let { w -> w.copy(sources = w.sources.map { it.copy(profileIds = setOf("k1")) }) },
+            who = "Dad's phone", by = DAD
+        )
+        val dadsStamp = store.load().sync.at.getValue(ConfigStamp.src("UCaaa"))
+
+        // Mum's form still holds the channel as everyone's. She taps
+        // something unrelated - the tap that used to write her stale copy
+        // back over Dad's restriction, under Dad's own stamp.
+        val tap = save(store, opened.copy(autoplayNext = false), baseline0)
+        assertEquals("Dad's restriction stands", setOf("k1"), store.load().sources.single().profileIds)
+        assertEquals("and is still his edit", dadsStamp, tap.baseline.sync.at.getValue(ConfigStamp.src("UCaaa")))
+        assertEquals("the form adopts it", setOf("k1"), tap.form.sources.single().profileIds)
+
+        val again = save(store, tap.form, tap.baseline)
+        assertEquals("and nothing more is minted for it", tap.baseline, again.baseline)
+    }
+
+    @Test
     fun aRulesChangeBumpsTheVersionOnceAndNoLaterTapReMintsScreening() {
         val (store, opened, baseline0) = opened()
         val v0 = baseline0.ai.rulesVersion

@@ -224,11 +224,16 @@ There is no Save button. A change in the form → 1.5 s debounce →
 2. `ConfigStamp.stamped(previous, base, next, now, today, who, by)`: a
    three-way diff. Touch what this parent changed, re-add what they added
    (never clearing a tombstone), remove what they removed (polarity rule,
-   §8), carry what arrived underneath untouched, resolve every reference to
-   a kid the result no longer lists (`KidRefs`: a channel only they could
-   see becomes Reserved), tombstone grants whose day has passed and
-   cards/rows whose kid or source went, append one change-log line coalesced
-   per device over five minutes.
+   §8), carry what arrived underneath untouched — including a co-parent's
+   edit to a channel this parent did not touch, and the disk's kid list for
+   a channel where this parent changed only the rest — resolve every
+   reference to a kid the result no longer lists (`KidRefs`: a channel only
+   they could see becomes Reserved), tombstone grants whose day has passed
+   and cards/rows whose kid or source went, append one change-log line
+   coalesced per device over five minutes. Kids, pinned cards and home rows
+   do not yet get the per-channel half: the form's copy of a kid this parent
+   did not touch is still written over a co-parent's edit to them, under
+   the co-parent's stamp (`ROADMAP.md` §10.4).
 3. `commit()` strips `ai.apiKey` and writes temp-then-rename. The returned
    bytes are the wire copy and carry the key; the disk copy never does.
 4. The screen adopts the **stamped** document as both its state and its
@@ -712,9 +717,11 @@ Each is designed in `ROADMAP.md` §10; this is the index.
 
 - Credentials have a minting half and no unmaking half; revoked reads as
   asleep; three 32-hex identities typed as `String`. → §10.3
-- One stamp for a channel's restriction and its cosmetics; four add paths
-  never ask who a channel is for; channel notes and two phone lookups still
-  join by tile name, which a label renames. → §10.4
+- Two devices that edit one channel before they sync resolve it whole, by
+  one stamp, so the restriction can lose to a note; a kid, a card or a row a
+  parent did not touch is still written back from the form's copy; four add
+  paths never ask who a channel is for; channel notes and two phone lookups
+  still join by tile name, which a label renames. → §10.4
 - The hub-mastered index freezes at `complete`; the browser sees only what a
   phone screened. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber

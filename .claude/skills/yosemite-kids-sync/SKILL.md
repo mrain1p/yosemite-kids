@@ -95,7 +95,10 @@ it. A phone out of a drawer claims to be brand new.
     which is not what the form handed in: the stamper carries every unit a
     co-parent's push landed under the open form, and keeps the disk's copy
     of any section the editor left alone (`section3`, and now the loose
-    settings scalars too). Adopt that as the baseline while the form keeps
+    settings scalars too), of any channel the editor left alone, and of a
+    channel's kid list when the editor changed only the rest of it (so a
+    cosmetic tap cannot undo a restriction that landed underneath). Kids,
+    pinned cards and home rows are not split that way yet. Adopt that as the baseline while the form keeps
     its own lists and the next save shows the stamper a unit in `base` and
     not in `next` — a deletion, tombstoned and propagated, of a channel
     nobody removed; and `ai` re-mints on every tap. So the screen's saves

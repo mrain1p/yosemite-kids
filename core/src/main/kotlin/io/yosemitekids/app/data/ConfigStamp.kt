@@ -190,7 +190,26 @@ object ConfigStamp {
         val nextSrc = edited.sources.associateBy { it.id }
         val sources = ArrayList<WhitelistEntry>()
         nextSrc.forEach { (id, e) ->
-            sources += e
+            // section3's rule one level down. What this parent changed comes
+            // from the form; what they left alone comes from the disk, which
+            // may hold a co-parent's edit that landed under the open form.
+            // Writing the form's stale copy kept the co-parent's stamp over a
+            // value they never wrote, and the next merge settled the tie by
+            // string order - the coin flip the settings scalars below record.
+            // Who sees the channel is kept apart from the rest of it, because
+            // a parent fixing a note has not re-decided which kids see it.
+            // With no copy on disk (an unreadable file reads as empty, or a
+            // removal landed underneath) the form's is all there is, and
+            // nothing it holds may be lost. The stamp still follows b against
+            // e alone: carrying a co-parent's value is not this parent's edit.
+            val b = baseSrc[id]
+            val p = prevSrc[id]
+            sources += when {
+                b == null || p == null -> e
+                b == e -> p
+                b.profileIds == e.profileIds -> e.copy(profileIds = p.profileIds)
+                else -> e
+            }
             when {
                 id !in baseSrc -> {
                     readd(src(id))
