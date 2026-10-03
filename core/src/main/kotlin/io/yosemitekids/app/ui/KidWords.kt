@@ -1,7 +1,8 @@
 package io.yosemitekids.app.ui
 
 /**
- * What a **child** reads when something will not play.
+ * What a **child** reads when something will not play — and, between two
+ * videos, what plays next.
  *
  * ### Why this is a separate vocabulary
  *
@@ -180,4 +181,23 @@ object KidWords {
 
     /** Under this, the countdown stops being information and becomes a warning. */
     const val LOW_SECONDS = 5 * 60L
+
+    // --- between two videos ----------------------------------------------
+    //
+    // The card that counts down to the next video. The phone and the
+    // television draw it in the player; the browser draws it from these
+    // words, which the hub sends with the next video, so the card says the
+    // same thing on all three.
+
+    /** Over the next video's title. */
+    const val UP_NEXT = "Up next"
+
+    /** The card's big button: play it now. */
+    const val PLAY_NOW = "▶  Play now"
+
+    /** The card's quiet button: back to the shelf. */
+    const val NOT_NOW = "Not now"
+
+    /** The countdown under the title, to the second. */
+    fun playingIn(seconds: Int): String = "Playing in $seconds second" + if (seconds == 1) "" else "s"
 }

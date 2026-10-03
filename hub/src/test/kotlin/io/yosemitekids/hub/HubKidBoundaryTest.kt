@@ -2,7 +2,9 @@ package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.GuessLock
+import io.yosemitekids.app.data.KidHome
 import io.yosemitekids.app.data.KidPassword
+import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.ui.KidWords
 import org.json.JSONObject
@@ -50,6 +52,7 @@ class HubKidBoundaryTest {
     private val VIDEO = "dQw4w9WgXcQ"
 
     private lateinit var store: HubStore
+    private lateinit var index: ChannelIndex
     private lateinit var server: HubServer
     private var port = 0
     private var kidId = ""
@@ -59,10 +62,8 @@ class HubKidBoundaryTest {
     fun setUp() {
         val dir = tmp.newFolder("data")
         store = HubStore(dir)
-        server = HubServer(
-            store, HubTokens(dir), 0, ADMIN,
-            index = ChannelIndex(File(dir, "search-index"))
-        ) { now }
+        index = ChannelIndex(File(dir, "search-index"))
+        server = HubServer(store, HubTokens(dir), 0, ADMIN, index = index) { now }
         port = server.start()
         kidId = seed()
     }
@@ -363,6 +364,49 @@ class HubKidBoundaryTest {
             .getJSONArray("browsers").getJSONObject(0).getString("ref")
         call("/api/browsers", "POST", JSONObject().put("revoke", ref).toString(), mapOf(HubServer.SESSION_HEADER to session))
         assertEquals(401, call("/kid/whoami", headers = mapOf("Cookie" to cookie)).first)
+    }
+
+    @Test
+    fun `an ended video is answered with what is next and the card, or with the clock's sentence`() {
+        val channel = "UCtest000000000000000000"
+        index.addVideos(
+            channel,
+            listOf("aaaaaaaaaaa", "bbbbbbbbbbb").map {
+                ChannelIndex.IndexedVideo(it, "Video $it", "Test", "https://i.ytimg.com/vi/$it/hq.jpg", 600, channel)
+            },
+            complete = true
+        )
+        val cookie = mapOf("Cookie" to claimByCode())
+        fun ask(ended: Boolean): JSONObject {
+            val body = JSONObject().put("list", "up-next").put("v", "aaaaaaaaaaa").put("on", false)
+            if (ended) body.put("ended", true)
+            val c = post("/kid/list", body.toString(), cookie)
+            assertEquals(200, c.responseCode)
+            return JSONObject(c.body()).also { c.disconnect() }
+        }
+
+        // A page from before `ended`: the queue's head, which is nothing, and no card.
+        val older = ask(ended = false)
+        assertTrue(older.isNull("next"))
+        assertFalse(older.has("countdown"))
+
+        // With the parent's autoplay on (the default) and Up next empty, the
+        // channel's next video, behind the card's seconds and KidWords' words.
+        val ended = ask(ended = true)
+        assertEquals("bbbbbbbbbbb", ended.getJSONObject("next").getString("id"))
+        assertEquals(KidHome.UP_NEXT_SECONDS, ended.getInt("countdown"))
+        assertEquals(KidWords.PLAY_NOW, ended.getJSONObject("say").getString("playNow"))
+
+        // Paused: the clock answers first. No next and no countdown to a
+        // refusal, only the hub's sentence for the page to draw.
+        store.edit("test", now) { w ->
+            w.copy(profiles = w.profiles.map { if (it.id == kidId) it.copy(limits = Limits(pausedUntilMillis = now + 3_600_000)) else it })
+        }
+        val paused = ask(ended = true)
+        assertTrue(paused.isNull("next"))
+        assertFalse(paused.has("countdown"))
+        assertEquals("paused", paused.getJSONObject("block").getString("reason"))
+        assertEquals(KidWords.refusal("paused"), paused.getJSONObject("block").getString("say"))
     }
 
     // --- helpers --------------------------------------------------------------

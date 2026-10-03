@@ -292,9 +292,10 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                       words (label); "Newest" since the index kept its dates
 ├── KidHome.kt          What a kid's home is made of, for both faces: keep
 │                       watching, history, suggestions, interleave,
-│                       channelAffinity (search's and suggestions' weight), and
+│                       channelAffinity (search's and suggestions' weight),
 │                       FINISHED_FRACTION - the line between "watched" and "in
-│                       progress" that the shelves and the end card agree on
+│                       progress" that the shelves and the end card agree on -
+│                       and what plays next (channelAfter, UP_NEXT_SECONDS)
 ├── StreamChunker.kt    The range arithmetic googlevideo serves at speed, in one
 │                       place for everything that fetches a stream
 ├── ui/KidOrder.kt      orderByPopularity / orderByWatched / orderChannels /
@@ -310,7 +311,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       builds HubKidServer and registers its routes on itself
 ├── HubDash.kt          The DASH manifest a browser plays HD through
 ├── HubHttp.kt          The headers (and the CSP) every reply on either face carries
-├── HubKidHome.kt       What every kid route answers: home, channels, search, You
+├── HubKidHome.kt       What every kid route answers: home, channels, search, You,
+│                       and what plays when a video ends (nextAfter)
 ├── HubKidHistory.kt    Where a browser got to in each video
 ├── HubMedia.kt         Ranges, content types, the stream and segment slots
 ├── HubPolicy.kt        The one answer to "may this child play this video"; its
@@ -431,9 +433,11 @@ PlayerActivity.onCreate
   ├─ 5-second tick: saveProgress, NowPlaying.update, SessionGuard.tick,
   │     remaining-time chip, 5/1-minute warnings
   ├─ STATE_ENDED → showEndCard(): same-channel autoplay (config.autoplayNext,
-  │     VideoCache of the channel, minus watched/blocked) appends to the
-  │     lineup → Up next countdown + "More from <channel>"; last/stop-after →
-  │     Watch again / All done
+  │     VideoCache of the channel through the row filter, minus watched and
+  │     queued, ordered by KidHome.channelAfter - the rule the hub's
+  │     /kid/list ended answer uses too) appends to the lineup → Up next
+  │     countdown (KidHome.UP_NEXT_SECONDS, KidWords' words) + "More from
+  │     <channel>"; last/stop-after → Watch again / All done
   ├─ Layout (phones): portraitLayout ← configuration; PortraitPlayerScaffold
   │     (16:9 slot + title, channel row, Up next, More from <channel>) or the
   │     full-screen stage; PlayerStage is movableContentOf so a turn keeps

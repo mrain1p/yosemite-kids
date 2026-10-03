@@ -331,6 +331,34 @@
   }
   #player .meta .sub { color: var(--yk-on-surface-variant); }
 
+  /* The card between two videos: what plays next, counting down in the
+     hub's words (KidWords), over the picture and not the title. The phone's
+     end card on the same scrim, in the same colours: the action colour is
+     the thing to press, and nothing else on it is. */
+  #player .stage { position: relative; }
+  .upnext {
+    position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: var(--yk-sub-gap);
+    padding: var(--yk-page-gutter);
+    overflow: hidden;
+    text-align: center;
+    background: var(--yk-artwork-scrim);
+    color: var(--yk-on-artwork);
+  }
+  .upnext-label { font-size: var(--yk-font-label-large-size); }
+  .upnext-title {
+    font-size: var(--yk-font-title-medium-size);
+    line-height: var(--yk-font-title-medium-line);
+    font-weight: 700;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .upnext-sub, .upnext-count { font-size: var(--yk-font-body-medium-size); }
+  .upnext-row { display: flex; gap: var(--yk-rail-gap); }
+  .upnext-go, .upnext-no { padding: 0 20px; border-radius: 999px; font-size: var(--yk-font-label-large-size); }
+  .upnext-go { background: var(--yk-action); color: var(--yk-on-action); font-weight: 700; }
+  .upnext-no { color: var(--yk-on-artwork); }
+
   /* The five-minute notice: a card that slides in over the video, not a
      dialog. Nothing it says needs answering, and a modal would stop the
      video to say so. */
@@ -1376,26 +1404,84 @@
   // --- the player ------------------------------------------------------
 
   /**
-   * When a video ends, play the next thing the child lined up.
+   * When a video ends, ask the hub what plays next, and count down to it.
    *
-   * Up next is a queue for one sitting — bedtime stories, in order — so a
-   * finished video should hand over to the next rather than stop dead. The
-   * queue is **self-draining**: the video that just ended is taken out, which
-   * is what makes "play the first one" mean "play the next one" without this
-   * page tracking a position it would get wrong after a reload.
+   * Up next is a queue for one sitting — bedtime stories, in order — and it
+   * is **self-draining**: the video that just ended is taken out, which is
+   * what makes "the first one" mean "the next one" without this page
+   * tracking a position it would get wrong after a reload.
    *
-   * Only when the queue actually holds something. Autoplaying out of a
-   * child's queue into a suggestion would be the app deciding they should keep
-   * watching, which is the opposite of what a queue is for.
+   * The hub decides (HubKidHome.nextAfter): Up next's head; else, with the
+   * parent's "Autoplay the next video" on, the channel's next unwatched
+   * video, by the rule the phone's player follows; never a suggestion. It
+   * asks the clock first, and at a bedtime or a break it sends its sentence
+   * (`block`) instead, which is drawn and nothing plays. With a next it
+   * sends the card's seconds and words, so this page counts and draws and
+   * decides nothing. A reply with no countdown (an older hub) plays at once,
+   * as before.
    */
-  function playNextFromQueue(finished) {
-    // One round trip: take this one out, and tell me what is next. The hub
-    // answers both, because "which video is next" is a decision and this page
-    // does not make those -- it would also be three fetches deep at the exact
-    // moment a child is waiting for the next story.
-    post("/kid/list", { list: "up-next", v: finished.id, on: false }).then(function (r) {
-      if (r && r.next) play(r.next);
+  function playNext(finished, stage) {
+    // One round trip: take this one out, and tell me what is next. Three
+    // fetches deep would be the exact moment a child is waiting for the
+    // next story.
+    post("/kid/list", { list: "up-next", v: finished.id, on: false, ended: true }).then(function (r) {
+      // Gone from the player already (Back, a tab, another video): the
+      // answer is about a screen nobody is looking at.
+      if (!r || !stage.isConnected) return;
+      if (r.block) {
+        var why = document.getElementById("playWhy");
+        if (why && r.block.say) why.textContent = r.block.say;
+        if (state.home) state.home.block = r.block;
+        return;
+      }
+      if (!r.next) return;
+      if (!r.countdown || !r.say) { play(r.next); return; }
+      showUpNext(stage, r.next, r.countdown, r.say);
     });
+  }
+
+  /**
+   * The card between two videos, over the picture: what is next, a countdown
+   * in the hub's words, Play now and Not now. The phone's and the
+   * television's end card, drawn from the same KidWords.
+   */
+  function showUpNext(stage, next, seconds, say) {
+    clearUpNext();
+    var card = el("div", "upnext");
+    card.id = "upnext";
+    card.setAttribute("role", "status");
+    card.appendChild(el("div", "upnext-label", say.upNext));
+    card.appendChild(el("div", "upnext-title", next.title));
+    card.appendChild(el("div", "upnext-sub", next.channel));
+    var count = el("div", "upnext-count", say.playingIn[seconds - 1] || "");
+    card.appendChild(count);
+    var row = el("div", "upnext-row");
+    var go = el("button", "upnext-go", say.playNow);
+    go.type = "button";
+    go.onclick = function () { clearUpNext(); play(next); };
+    var no = el("button", "upnext-no", say.notNow);
+    no.type = "button";
+    // Not now is the way out the header already has: back to the shelf.
+    no.onclick = function () { clearUpNext(); document.getElementById("back").click(); };
+    row.appendChild(go);
+    row.appendChild(no);
+    card.appendChild(row);
+    stage.appendChild(card);
+    var left = seconds;
+    state.upNext = setInterval(function () {
+      left--;
+      if (left <= 0) { clearUpNext(); play(next); return; }
+      count.textContent = say.playingIn[left - 1] || "";
+    }, 1000);
+    go.focus();
+  }
+
+  /** Every way out of the player takes the card and its countdown with it. */
+  function clearUpNext() {
+    if (state.upNext) clearInterval(state.upNext);
+    state.upNext = null;
+    var card = document.getElementById("upnext");
+    if (card && card.parentNode) card.parentNode.removeChild(card);
   }
 
   function play(video) {
@@ -1414,13 +1500,17 @@
 
     var wrap = el("div");
     wrap.id = "player";
+    // The picture's own box, so the card between two videos sits over the
+    // picture and not over the title.
+    var stage = el("div", "stage");
     var v = document.createElement("video");
     v.controls = true;
     v.autoplay = true;
     v.playsInline = true;
     v.setAttribute("playsinline", "");
     attachStream(v, video);
-    wrap.appendChild(v);
+    stage.appendChild(v);
+    wrap.appendChild(stage);
 
     var meta = el("div", "meta");
     meta.appendChild(el("h1", null, video.title));
@@ -1441,9 +1531,10 @@
     v.onplaying = function () { startBeating(v, video); };
     v.onpause = stopBeating;
     v.onended = function () {
-      beat(v, video);
       stopBeating();
-      playNextFromQueue(video);
+      // The last beat lands first, so the clock the hub asks before naming
+      // what is next has counted these seconds too.
+      beat(v, video).then(function () { playNext(video, stage); });
     };
     v.onerror = function () {
       // A refusal is a normal answer here -- bedtime, a block, no budget
@@ -1522,6 +1613,7 @@
   }
 
   function releaseStream() {
+    clearUpNext();
     if (!state.dash) return;
     try { state.dash.reset(); } catch (e) {}
     state.dash = null;
@@ -1548,7 +1640,7 @@
    * bedtime or into a break stops within a beat, buffered video or not.
    */
   function beat(video, meta) {
-    fetch("/kid/progress", {
+    return fetch("/kid/progress", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -1851,6 +1943,7 @@
 
   function showClaim() {
     stopBeating();
+    clearUpNext();
     document.getElementById("app").hidden = true;
     document.getElementById("claim").hidden = false;
     loadWho();

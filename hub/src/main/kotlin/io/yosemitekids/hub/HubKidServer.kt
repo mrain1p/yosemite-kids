@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.yosemitekids.app.data.GuessLock
+import io.yosemitekids.app.data.KidHome
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ExecutorService
@@ -503,7 +504,8 @@ class HubKidServer(
     }
 
     /**
-     * `POST /list {list, v, on}` — a child hearts something, or unhearts it.
+     * `POST /list {list, v, on}` — a child hearts something, or unhearts it;
+     * with `ended`, a video ended and the page asks what plays next.
      *
      * **The only route on this origin that stores something a child chose**,
      * so it is the one worth reading slowly. Four things are checked, in this
@@ -564,36 +566,41 @@ class HubKidServer(
             ?: return respond(ex, 403, JSONObject().put("error", "not-for-this-kid").toString())
 
         val nowOn = lists.set(browser.kid, which, video, on)
-        respond(
-            ex, 200,
-            JSONObject()
-                .put("list", which.wire)
-                .put("v", videoId)
-                // What the STORE says, not what was asked for. The queue can
-                // refuse at its cap and the page must follow the store.
-                .put("on", nowOn)
-                .put("count", lists.urls(browser.kid, which).size)
-                // What is at the head of the queue now.
-                //
-                // Here so the page never has to hunt for it. The end of a
-                // video asks "take this one out, what is next?", and that is
-                // one question with one answer — a page that fetched the whole
-                // You payload and picked a shelf out of it would be deciding
-                // something (guard 61), and would be three round trips deep at
-                // the exact moment a child is waiting for the next story.
-                .put("next", nextInQueue(browser.kid))
-                .toString()
-        )
+        val reply = JSONObject()
+            .put("list", which.wire)
+            .put("v", videoId)
+            // What the STORE says, not what was asked for. The queue can
+            // refuse at its cap and the page must follow the store.
+            .put("on", nowOn)
+            .put("count", lists.urls(browser.kid, which).size)
+        // What plays next, here so the page never has to hunt for it. The
+        // end of a video asks "take this one out, what is next?", and that is
+        // one question with one answer - a page that fetched the whole You
+        // payload and picked a shelf out of it would be deciding something
+        // (guard 61), and would be three round trips deep at the exact moment
+        // a child is waiting for the next story.
+        //
+        // `ended` (sent only by the page's onended, with up-next and
+        // on:false) asks the whole question: the clock first, so a bedtime, a
+        // break or the day's end answers with no next and no countdown, only
+        // the hub's sentence (`block`, as /kid/home and the beat carry it);
+        // then HubKidHome.nextAfter - Up next's head, else with the parent's
+        // autoplay on the channel's next unwatched video - with the card's
+        // seconds and words, so the page counts and draws and decides
+        // nothing. A page from before `ended` gets the queue head alone, as
+        // it always did.
+        val ended = which == HubSavedLists.Which.QUEUE && !on && json.optBoolean("ended", false)
+        if (ended) {
+            val block = browse.clockJson(browser.kid, meter.ledgerId(browser.token), h24(ex)).block
+            val next = if (block == JSONObject.NULL) browse.nextAfter(browser.kid, videoId) else null
+            reply.put("next", next ?: JSONObject.NULL)
+            if (block != JSONObject.NULL) reply.put("block", block)
+            else if (next != null) reply.put("countdown", KidHome.UP_NEXT_SECONDS).put("say", browse.upNextWords())
+        } else {
+            reply.put("next", browse.nextInQueue(browser.kid) ?: JSONObject.NULL)
+        }
+        respond(ex, 200, reply.toString())
     }
-
-    /**
-     * The head of this kid's queue as a playable row, or `null`.
-     *
-     * Filtered through the catalogue like every other shelf, so a video queued
-     * last night and blocked by a parent this morning is not what plays next.
-     */
-    private fun nextInQueue(kid: String): Any =
-        browse.nextInQueue(kid) ?: JSONObject.NULL
 
     /** `GET /you` — the kid's own shelves. Behind the credential like everything else. */
     private fun you(ex: HttpExchange) {

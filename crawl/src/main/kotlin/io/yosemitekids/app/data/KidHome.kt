@@ -134,6 +134,33 @@ object KidHome {
         return out
     }
 
+    /**
+     * Seconds the card between two videos counts before the next one plays,
+     * on every face: the phone's and the television's end card, and the
+     * browser's, whose seconds the hub sends with the next video. Long enough
+     * to read a title and press Not now; short enough that a lineup flows.
+     */
+    const val UP_NEXT_SECONDS = 6
+
+    /**
+     * What may autoplay after [currentUrl] on its channel: the channel's own
+     * [rows] after it, in the channel's own order (newest first), wrapping to
+     * the top, minus the current one and whatever [keep] refuses (a queued,
+     * finished or filtered-out row). A video no longer on the list starts
+     * from the top.
+     *
+     * The phone's player (same-channel autoplay and its "More from" row) and
+     * the hub's answer to a finished video (`HubKidHome.nextAfter`) both call
+     * this, so neither face orders "what plays next" for itself. The rows are
+     * whatever the caller already holds - a device's cache, the hub's index -
+     * so choosing costs no request.
+     */
+    fun <T> channelAfter(rows: List<T>, currentUrl: String, url: (T) -> String, keep: (T) -> Boolean): List<T> {
+        val at = rows.indexOfFirst { url(it) == currentUrl }
+        val ordered = if (at < 0) rows else rows.drop(at + 1) + rows.take(at)
+        return ordered.filter { url(it) != currentUrl && keep(it) }
+    }
+
     /** Videos of each channel taken into the feed before the mixer runs. */
     const val FEED_PER_CHANNEL = 12
 

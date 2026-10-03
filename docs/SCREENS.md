@@ -21,10 +21,10 @@ channels, 15-minute session) or `seed --real` (the family's whitelist).
 | Surprise | `Surprise` | shuffled cache pool | `VideoGrid` | 🎲 chip in the channel row |
 | Search | `Search` → `SearchResults(q)` | `recentSearches`, `searchScreening` | `SearchField`, `VideoGrid` | the search icon in any header (phone); the rail's Search stop (TV) — the field takes focus on arrival so the system keyboard, with the remote's mic, raises itself; per-term × forgets one recent search |
 | Nav rail (TV) | any | `remainingMs` (the time card reads `TimeLeft.kt`), `channels` (no rail on a fresh install) | `TvNavRail.kt` `TvNavRail`, wired in `YosemiteScreen.kt` (`railShown`) | TV AVD, `launch`: starts expanded, collapses on the first key into content, LEFT from the content's left edge re-expands it; `dpad down` walks Home · Channels · You · Search |
-| Player (phone, portrait) | (PlayerActivity) | intent extras, `SessionGuard`, `moreFromChannel` (= `channelCandidates()`) | `PlayerActivity.kt` `PortraitPlayerScaffold` + `PlayerControlsOverlay(compact)` | tap any poster; `wait-stream`; tap the video for controls; the list below scrolls |
+| Player (phone, portrait) | (PlayerActivity) | intent extras, `SessionGuard`, `moreFromChannel` (= `channelCandidates()`, ordered by `KidHome.channelAfter`) | `PlayerActivity.kt` `PortraitPlayerScaffold` + `PlayerControlsOverlay(compact)` | tap any poster; `wait-stream`; tap the video for controls; the list below scrolls |
 | Player (phone landscape / TV) | (PlayerActivity) | as above | `PlayerActivity.kt` `PlayerStage` + `PlayerControlsOverlay` | `rotate`, or ⛶ in the portrait slot; TV always |
 | Mini-player (PiP, phone) | (PlayerActivity, `inPip`) | `pipEligible()` | the stage with every overlay hidden | `home` or `back` while a video plays, the ⤢ button, or a drag down the picture (`PlayerGestures.kt`; `adb shell input swipe X Y X Y+400 260`); `dumpsys activity activities` shows `mode=pinned` |
-| Up next / end card | (PlayerActivity `EndCard`) | queue + `channelCandidates()` | `EndCardOverlay` | drag the scrubber to the end |
+| Up next / end card | (PlayerActivity `EndCard`) | queue + `channelCandidates()` (`KidHome.channelAfter`); the seconds are `KidHome.UP_NEXT_SECONDS` and the words `KidWords`, which the browser's card reads too | `EndCardOverlay` | drag the scrubber to the end |
 | Blocked / time-up | (PlayerActivity) | `SessionGuard.checkStart/tick` | `BlockedCard` | seed a 2-minute session and keep watching |
 | Error | (PlayerActivity) | `errorState` | `ErrorCard` | pull the emulator's network |
 | Parent settings | (SettingsFlow) | `ConfigStore` | `Settings*.kt` | gear → PIN 0000 on a fresh install (you set it) |
@@ -39,6 +39,7 @@ channels, 15-minute session) or `seed --real` (the family's whitelist).
 | History | `lastWatchedAt` descending | — |
 | Keep watching | `lastWatchedAt` descending, half-done only | — |
 | Surprise | shuffled | — |
+| Autoplay next | Up next's head first; then the channel's own order after this one, wrapping, unwatched and unqueued (`KidHome.channelAfter`) — the phone's player and the hub's `/kid/list` ended answer alike | *Autoplay the next video* |
 
 ## TV specifics
 

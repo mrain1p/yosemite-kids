@@ -690,10 +690,14 @@ reads it; a family with no hub loses nothing they had.
 
 **What the page looks like.** The same home screen the television and the
 phone draw: the pinned hero a parent chose, the channel rail, Keep watching,
-More like what you watch, the video feed and Watched lately — in that order,
-because the order comes from the same shared list all three faces read. Tapping
-a channel opens its page; the search box searches only what that child may see,
-ranked the way the app ranks it. A video resumes where they left it, the
+More like what you watch (while its switch is on), the video feed and Watched
+lately — in that order, because the order comes from the same shared list all
+three faces read. Tapping a channel opens its page; the search box searches
+only what that child may see, ranked the way the app ranks it. When a video
+ends, the next in the child's Up next — or, with the parent's autoplay on, the
+channel's next unwatched video — counts down on a six-second card with Play
+now and Not now, as on the television; at a bedtime or a break the card is the
+hub's sentence instead. A video resumes where they left it, the
 minutes left today sit in the corner and turn amber under five, and a refusal
 says which refusal it is — bedtime, out of time, a parent blocked this — in the
 hub's own words rather than as a video that silently will not start.

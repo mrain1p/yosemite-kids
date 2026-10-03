@@ -730,10 +730,12 @@ object SettingsSurface {
                     "playback-autoplay", "Autoplay the next video",
                     sub = "Behind a short countdown",
                     kind = ControlKind.TOGGLE, writes = "autoplayNext", json = "autoplay",
-                    honouredBy = listOf(FACE_PHONE, FACE_TV),
-                    honourWhy = "The browser follows Up next and never continues on the channel. " +
-                        "That is the phone's reading of off; on, the phone adds the channel's " +
-                        "next unwatched video behind a countdown (ROADMAP 10.4)."
+                    // When a video ends the hub answers what is next
+                    // (HubKidHome.nextAfter): Up next's head, else, with this
+                    // on, the channel's next unwatched video by
+                    // KidHome.channelAfter - the phone player's own rule -
+                    // behind the same six-second card. Never a suggestion.
+                    honouredBy = KID_FACES
                 ),
                 SettingsControl(
                     "playback-suggest", "More like what you watch",

@@ -121,8 +121,11 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_QUEUE_DURATIONS = "queue_durations"
         /** The channel's avatar, for the overlay's channel button. */
         const val EXTRA_CHANNEL_AVATAR = "channel_avatar"
-        /** How long the end-of-video card waits before auto-advancing / leaving. */
-        const val UP_NEXT_SECONDS = 6
+        /**
+         * How long the last video's "that's the end" card waits before going
+         * back to the shelf. The Up next countdown is every face's, so it is
+         * KidHome.UP_NEXT_SECONDS.
+         */
         const val END_CARD_SECONDS = 12
         /** True when EXTRA_QUEUE came from the kid's QueueStore: items that
          *  truly finish are removed there, so the queue self-clears. */
@@ -1822,7 +1825,7 @@ class PlayerActivity : ComponentActivity() {
                 return@launch
             }
             endCardCursor.intValue = 0
-            val seconds = if (hasNext) UP_NEXT_SECONDS else END_CARD_SECONDS
+            val seconds = if (hasNext) io.yosemitekids.app.data.KidHome.UP_NEXT_SECONDS else END_CARD_SECONDS
             endCard.value = EndCard(
                 nextTitle = if (hasNext) queueTitles.getOrNull(i + 1) else null,
                 nextThumb = if (hasNext) queueThumbs.getOrNull(i + 1) else null,
@@ -1851,6 +1854,8 @@ class PlayerActivity : ComponentActivity() {
      * the shelf hid: with blocks alone, a title-BLOCKED or unscreened video
      * was queued, and the deep check at the press fails open in an outage.
      * That deep check still runs when the video plays, as for any press.
+     * The order is KidHome.channelAfter, the rule the hub answers a browser's
+     * finished video with, so "what plays next" is one rule on every face.
      * Off-main: cache and config reads.
      */
     private fun channelCandidates(): List<io.yosemitekids.app.data.Video> {
@@ -1858,11 +1863,8 @@ class PlayerActivity : ComponentActivity() {
         val cached = io.yosemitekids.app.data.VideoCache(this).load(sourceId)
         if (cached.isEmpty()) return emptyList()
         val filter = rowFilter()
-        val current = currentPageUrl
-        val at = cached.indexOfFirst { it.url == current }
-        val ordered = if (at < 0) cached else cached.drop(at + 1) + cached.take(at)
-        return ordered.filter { v ->
-            v.url != current && v.url !in queue && filter.passes(v) &&
+        return io.yosemitekids.app.data.KidHome.channelAfter(cached, currentPageUrl.orEmpty(), { it.url }) { v ->
+            v.url !in queue && filter.passes(v) &&
                 history.progress(v.url)?.isFinished != true
         }
     }
@@ -3226,7 +3228,7 @@ private fun BoxScope.EndCardOverlay(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (card.hasNext) {
-                    MicroLabel("Up next", onArtwork.copy(alpha = 0.7f), isTv)
+                    MicroLabel(KidWords.UP_NEXT, onArtwork.copy(alpha = 0.7f), isTv)
                     Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
                     if (!compact) {
                         // TV geometry is PROVISIONAL: the handoff's 720p frame
@@ -3282,13 +3284,13 @@ private fun BoxScope.EndCardOverlay(
                     }
                     Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
                     EndCountdownPill(
-                        "Playing in ${card.secondsLeft} second" + if (card.secondsLeft == 1) "" else "s",
+                        KidWords.playingIn(card.secondsLeft),
                         fraction, card.secondsLeft, isTv
                     )
                     Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        KidButton("▶  Play now", primary = true, highlighted = isTv && cursor == 0, isTv = isTv, onClick = onPrimary)
-                        KidButton("Not now", primary = false, highlighted = isTv && cursor == 1, isTv = isTv, onClick = onSecondary)
+                        KidButton(KidWords.PLAY_NOW, primary = true, highlighted = isTv && cursor == 0, isTv = isTv, onClick = onPrimary)
+                        KidButton(KidWords.NOT_NOW, primary = false, highlighted = isTv && cursor == 1, isTv = isTv, onClick = onSecondary)
                     }
                 } else {
                     Text(

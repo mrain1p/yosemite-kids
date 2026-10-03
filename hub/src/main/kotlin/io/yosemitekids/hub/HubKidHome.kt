@@ -141,6 +141,57 @@ class HubKidHome(
             .optJSONObject(0)
     }
 
+    /**
+     * What plays when [finishedId] ends - the hub's answer, because "which
+     * video is next" is a decision and the page makes none (guard 61).
+     *
+     * Up next's head first, whatever the switch says: a lineup the child
+     * built always advances, here and on the phone. Then, only with the
+     * parent's "Autoplay the next video" on (`autoplayNext`), the channel's
+     * next unwatched video by [KidHome.channelAfter] - the rule the phone's
+     * player follows - over the rows this kid may see. Never a suggestion:
+     * no face autoplays into "More like what you watch". Null for nothing.
+     *
+     * Chosen from index rows alone. Nothing here resolves a stream: the next
+     * video is fetched only when the page plays it after the card, as for
+     * any press, so autoplay asks YouTube for nothing a child did not then
+     * watch. The clock is not consulted here either; the route asks it first
+     * (`HubKidServer.list`), so a bedtime or a break answers with its own
+     * sentence and no countdown.
+     *
+     * The channel is the first of this kid's sources the finished video is
+     * indexed under, which for a video on both a playlist source and its
+     * channel is whichever the catalogue lists first. The phone resolves the
+     * channel by name; the difference is that edge and nothing else.
+     */
+    fun nextAfter(kidId: String, finishedId: String): JSONObject? {
+        nextInQueue(kidId)?.let { return it }
+        val config = runCatching { store.load() }.getOrNull() ?: return null
+        if (!config.autoplayNext) return null
+        val source = policy.catalogueFor(kidId).firstOrNull { s -> s.videos.any { it.videoId == finishedId } }
+            ?: return null
+        val rows = source.videos.map { it.toVideo() }
+        val finishedUrl = rows.firstOrNull { it.videoId == finishedId }?.url ?: return null
+        val queued = lists.urls(kidId, HubSavedLists.Which.QUEUE)
+        val watched = history.pointsFor(kidId)
+        val next = KidHome.channelAfter(rows, finishedUrl, { it.url }) { v ->
+            v.url !in queued && watched[v.url]?.isFinished != true
+        }.firstOrNull() ?: return null
+        return videosJson(listOf(next to (watched[next.url]?.fraction ?: 0f)), watched, savedFor(kidId))
+            .optJSONObject(0)
+    }
+
+    /**
+     * The card's words, from [KidWords], with one countdown line per second
+     * ([KidHome.UP_NEXT_SECONDS] of them, first second first), so the page
+     * counts down without composing a sentence of its own.
+     */
+    fun upNextWords(): JSONObject = JSONObject()
+        .put("upNext", KidWords.UP_NEXT)
+        .put("playNow", KidWords.PLAY_NOW)
+        .put("notNow", KidWords.NOT_NOW)
+        .put("playingIn", JSONArray().also { a -> for (s in 1..KidHome.UP_NEXT_SECONDS) a.put(KidWords.playingIn(s)) })
+
     /** A whitelist entry in the shape [resolvePins] joins against. */
     private data class PinnableEntry(override val id: String) : PinnableSource
 

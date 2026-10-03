@@ -479,6 +479,9 @@ download no source holds stays, as a sideloaded file does.
 | Playlists | listed live per visit, 24 h cache | from the daily hub pass; empty with no hub |
 | "More like what you watch" switch | honoured: off is an empty row | honoured: off is an empty `suggested` row (`HubKidHome.home`) |
 | Quality ceiling | `qualityTv` / `qualityPhone` over the connection's pick (`QualityTargets`) | `qualityPhone` caps the HD manifest (`HubDash.mpd`), under dash.js's own pick; `qualityTv` is a television's alone |
+| "Autoplay the next video" switch | after the lineup, the channel's next unwatched video behind the six-second card | the same rule (`KidHome.channelAfter`), answered by the hub when a video ends (`HubKidHome.nextAfter`), behind the same card in `KidWords`' words; the clock is asked first, so a bedtime is its sentence, not a countdown |
+| Up next | a list a lineup is played from | plays after whatever video ends, then drains — the browser's own reading, kept |
+| Skip sponsors | yes | no, and declared: SponsorBlock is a host neither the hub nor the page may reach (guard 7) |
 | Suggestions pool | the video caches | whole index (the only place a back catalogue is reachable) |
 | History cap | 60 on the tab, 120 on See all | 60 unfolded in place |
 | Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
@@ -487,6 +490,12 @@ download no source holds stays, as a sideloaded file does.
 | Downloads, PiP, listen-only windows | yes | no, by design |
 | Search | on submit | as you type |
 | Hearts, channel hold menu, Surprise, home rows, pins, page size, show-age | yes | yes |
+
+Which kid faces obey each parent control is declared on the control
+(`SettingsSurface.honouredBy`, required), and the gate prints what the browser
+does not honour, each with its reason (guard 69): today that is a device's
+dedication and its pause, Skip sponsors, the television's quality ceiling and
+the listening rate.
 
 ---
 
@@ -578,7 +587,7 @@ this is the table nobody had.
 | A lifted block (family or per kid) | **present** | lifting needs proof of having *seen* the block; a re-block from a phone that never saw the lift is honoured | `ConfigMerge.safeState`, `decide` |
 | A verdict missing on a shelf | **closed** (hidden) | not yet proven safe | `Screening.isVisible` |
 | A deep check that cannot finish at play time | **open** (plays once, caches nothing) unless `reviewIncompleteChecks` | the child is not punished for an outage | `DeepCheck` |
-| Autoplay, "More from" and Similar in the player | **closed**, as on every shelf | the rows run `KidFilter` over this kid's channels only; the deep check still runs at the press, and only that fails open | `KidFilter`, `PlayerActivity.channelCandidates` / `loadSimilar` |
+| Autoplay, "More from" and Similar in the player | **closed**, as on every shelf | the rows run `KidFilter` over this kid's channels only; the deep check still runs at the press, and only that fails open. The browser's autoplay draws from `catalogueFor`, the same filter | `KidFilter`, `PlayerActivity.channelCandidates` / `loadSimilar`, `HubKidHome.nextAfter` |
 | An enrolment `kind` an old or new build does not recognise | **DEVICE** (no API key) | failing open hands a credential to a television | `HubTokens` |
 | The hub's clock half with no `homeZone` | **closed** | thirteen hours wrong is worse than a refusal | `HubPolicy` |
 | A pause on a hub with no zone | checked anyway | an instant needs no calendar | `ScreenTime.decide` |
@@ -690,10 +699,6 @@ hub's own staleness, the one that destroys data, is invisible.
 
 Each is designed in `ROADMAP.md` §10; this is the index.
 
-- The browser ignores two of the parent's switches ("More like what you
-  watch", "Autoplay the next video") and the quality ceilings; every control
-  now says which faces obey it, and the gate prints these with their reasons.
-  → §10.4
 - Credentials have a minting half and no unmaking half; revoked reads as
   asleep; three 32-hex identities typed as `String`. → §10.3
 - Three answers to a deleted kid and the fail-open one wins; one stamp for a

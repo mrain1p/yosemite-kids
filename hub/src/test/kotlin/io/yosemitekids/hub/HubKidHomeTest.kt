@@ -1,6 +1,7 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
+import io.yosemitekids.app.data.KidHome
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.PROFILE_COLORS
 import io.yosemitekids.app.data.Pin
@@ -260,6 +261,63 @@ class HubKidHomeTest {
             )
         ).home(leo, null)
         assertEquals(listOf("UC1"), ids(home.getJSONArray("pinned")))
+    }
+
+    // --- what plays next ---------------------------------------------------
+
+    @Test
+    fun `Up next's head plays next whatever the autoplay switch says`() {
+        // A lineup the child built always advances, on the phone and here.
+        for (autoplay in listOf(true, false)) {
+            val home = setUp(config = { it.copy(autoplayNext = autoplay) })
+            lists.set(leo, HubSavedLists.Which.QUEUE, home.rowFor(leo, "volcanoes01")!!, true)
+            assertEquals("autoplay $autoplay", "volcanoes01", home.nextAfter(leo, "mariokart01")?.getString("id"))
+        }
+    }
+
+    @Test
+    fun `with autoplay on and Up next empty, the channel's next unwatched video plays`() {
+        // The expected answer is the shared rule's over the rows this kid may
+        // see, so the test does not lean on the index's order.
+        val home = setUp(config = { it.copy(autoplayNext = true) })
+        val rows = policy.catalogueFor(leo).first { it.entry.id == "UC1" }.videos.map { it.toVideo() }
+        val finished = rows.first { it.videoId == "mariokart01" }.url
+        val expected = KidHome.channelAfter(rows, finished, { it.url }) { true }.first().videoId
+        val next = home.nextAfter(leo, "mariokart01")
+        assertEquals(expected, next?.getString("id"))
+        assertTrue("it is the same channel's", rows.any { it.videoId == next?.getString("id") })
+    }
+
+    @Test
+    fun `a finished or blocked video is skipped, and autoplay never leaves the kid's list`() {
+        // The minimum length hides the clip, so volcanoes01 is the only other
+        // video on Leo's channel.
+        val short = Limits(minVideoMinutes = 1)
+        val watchedIt = setUp(limits = short, config = { it.copy(autoplayNext = true) })
+        assertEquals("volcanoes01", watchedIt.nextAfter(leo, "mariokart01")?.getString("id"))
+        watch("volcanoes01", positionMs = 599_000, durationMs = 600_000)
+        assertEquals("a finished video is not next", null, watchedIt.nextAfter(leo, "mariokart01"))
+
+        val blocked = setUp(limits = short, blocked = setOf("volcanoes01"), config = { it.copy(autoplayNext = true) })
+        assertEquals("a blocked video is not next", null, blocked.nextAfter(leo, "mariokart01"))
+        assertEquals("a sibling's channel is no channel of Leo's", null, blocked.nextAfter(leo, "teenstuff01"))
+    }
+
+    @Test
+    fun `with autoplay off and Up next empty, nothing plays next`() {
+        assertEquals(null, setUp(config = { it.copy(autoplayNext = false) }).nextAfter(leo, "mariokart01"))
+    }
+
+    @Test
+    fun `the card's words are KidWords' and count every second`() {
+        val say = setUp().upNextWords()
+        val lines = say.getJSONArray("playingIn")
+        assertEquals(KidHome.UP_NEXT_SECONDS, lines.length())
+        assertEquals(KidWords.playingIn(1), lines.getString(0))
+        assertEquals(KidWords.playingIn(KidHome.UP_NEXT_SECONDS), lines.getString(KidHome.UP_NEXT_SECONDS - 1))
+        assertEquals(KidWords.UP_NEXT, say.getString("upNext"))
+        assertEquals(KidWords.PLAY_NOW, say.getString("playNow"))
+        assertEquals(KidWords.NOT_NOW, say.getString("notNow"))
     }
 
     // --- search ------------------------------------------------------------
