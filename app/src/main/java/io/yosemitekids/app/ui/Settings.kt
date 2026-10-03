@@ -40,6 +40,7 @@ import io.yosemitekids.app.data.PairingStore
 import io.yosemitekids.app.data.PairingWindow
 import io.yosemitekids.app.data.SettingsStore
 import io.yosemitekids.app.data.SourceCache
+import io.yosemitekids.app.data.SourceDoor
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.data.CHANNEL_LAYOUT_POPULAR
@@ -593,18 +594,30 @@ private fun AdminScreen(
     // does: seed from its tile cache (instant, offline), then fetch the rest —
     // memoized and rate-limited upstream, so this never hammers YouTube. Shared
     // by the channel list rows and the export, which writes them as "| Name".
+    //
+    // The channel art the list draws rides the same two reads, keyed by url
+    // too: the tile cache's pictures, and the picture the name lookup already
+    // brings back. Nothing is fetched for art alone, so a labelled entry with
+    // no cached tile keeps its letter rather than costing a request.
     val context = androidx.compose.ui.platform.LocalContext.current
     val resolvedNames = remember { mutableStateMapOf<String, String>() }
+    val resolvedArt = remember { mutableStateMapOf<String, String>() }
     LaunchedEffect(entries) {
         if (resolvedNames.isEmpty()) {
-            SourceCache(context).load().forEach { s ->
+            // A file read, so off the main thread; only the maps land here.
+            val tiles = withContext(kotlinx.coroutines.Dispatchers.IO) { SourceCache(context).load() }
+            tiles.forEach { s ->
                 if (s.url !in resolvedNames) resolvedNames[s.url] = s.name
+                s.avatarUrl?.let { if (s.url !in resolvedArt) resolvedArt[s.url] = it }
             }
         }
         entries.filter { it.label == null && it.url !in resolvedNames }.forEach { e ->
             launch {
                 runCatching { yt.source(e, background = true) }
-                    .onSuccess { s -> resolvedNames[e.url] = s.name }
+                    .onSuccess { s ->
+                        resolvedNames[e.url] = s.name
+                        s.avatarUrl?.let { resolvedArt[e.url] = it }
+                    }
             }
         }
     }
@@ -855,6 +868,19 @@ private fun AdminScreen(
     // A fresh visit starts on "All", unsearched, not selecting — the state
     // survives a push to a source page, not a trip back to the root.
     LaunchedEffect(page) { if (page != SettingsPage.Channels) channelList.reset() }
+    // The visit's last "Who is this for?" answer, kept to kids who still
+    // exist: removing a kid mid-visit must not leave the add sheet's chips
+    // pressed for nobody. Through the door's own rule, so what the chips show
+    // is what the next add lands with.
+    LaunchedEffect(profiles) {
+        channelList.lastAudience = SourceDoor.audience(channelList.lastAudience, profiles.map { it.id }) ?: emptySet()
+    }
+    // Every add on every door lands here, with exactly the ids it put on the
+    // list: those are what the NEW tag marks for the rest of the visit.
+    fun landed(next: List<WhitelistEntry>, added: Set<String>) {
+        entries = next
+        newIds = newIds + added
+    }
     // Whether the AI connection actually answers, for the row that leads to
     // it. Nothing on disk records this — the one real signal is the /models
     // call the form makes — so the row makes the same call, only while the
@@ -1155,36 +1181,43 @@ private fun AdminScreen(
             onRemove = {
                 entries = entries.filter { it.id != entry.id }
                 openSource = null
-            }
+            },
+            imageUrl = resolvedArt[entry.url]
         )
         return
     }
     if (openAddFromYouTube) {
+        // What the search adds is "New" on the channel list, as every door's
+        // add is - the tag is the session's, not the config's (landed).
         AddFromYouTubePage(
             entries = entries,
             yt = yt,
             profiles = profiles,
+            list = channelList,
             onBack = { openAddFromYouTube = false },
-            onChanged = { updated ->
-                // What the search added is "New" on the channel list, the
-                // same as a directory add — the tag is the session's, not
-                // the config's, so it is marked here.
-                val before = entries.mapTo(mutableSetOf()) { it.id }
-                newIds = newIds + updated.map { it.id }.filter { it !in before }
-                entries = updated
-            }
+            onChanged = ::landed
         )
         return
     }
     if (openSuggested) {
         BackHandler { openSuggested = false }
+        val adder = rememberSourceAdder(entries, profiles, channelList, ::landed)
         SubPage(title = "Suggested channels", onBack = { openSuggested = false }) {
             Spacer(Modifier.height(12.dp))
+            // The add sheet's answer, in view and changeable, as on the
+            // YouTube search: each Add here lands with it.
+            if (profiles.size >= 2) {
+                Text(
+                    "Who is this for?",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                )
+                AudienceChips(profiles, channelList.lastAudience) { channelList.lastAudience = it }
+                Spacer(Modifier.height(12.dp))
+            }
             SettingsCard {
-                DirectorySection(entries) { e ->
-                    entries = (entries + e).distinctBy { it.id }
-                    newIds = newIds + e.id
-                }
+                DirectorySection(entries) { e -> adder.add(listOf(e), channelList.lastAudience) }
             }
         }
         return
@@ -1196,7 +1229,7 @@ private fun AdminScreen(
     // eighteen sections, and "where is X" was the first support question.
     page?.let { p ->
         BackHandler { page = pageFrom; pageFrom = null }
-        // Declared outside the Channels branch because the app bar's "+" (in
+        // Declared outside the Channels branch because the app bar's Add (in
         // the actions slot, above the branch) is what opens it.
         var addSheet by remember { mutableStateOf(false) }
         SubPage(
@@ -1204,7 +1237,10 @@ private fun AdminScreen(
             onBack = { page = pageFrom; pageFrom = null },
             actions = if (p == SettingsPage.Channels) ({
                 ChannelsActions(channelList, onAdd = { addSheet = true })
-            }) else null
+            }) else null,
+            // The channel list is a lazy list of its own, which cannot sit
+            // inside the page's scroll.
+            scroll = p != SettingsPage.Channels
         ) {
             when (p) {
                 SettingsPage.Kids -> {
@@ -1234,42 +1270,49 @@ private fun AdminScreen(
                 SettingsPage.Channels -> {
                     // Built to raw-channels.png: search, tabs, count and sort,
                     // one row per source. The controls each row used to carry
-                    // are on the source's page; adding is behind "+".
+                    // are on the source's page; adding is behind Add.
                     var pasteOpen by remember { mutableStateOf(false) }
-                    val add = rememberSourceAdder(entries, profiles, onChanged = { entries = it })
+                    val adder = rememberSourceAdder(entries, profiles, channelList, ::landed)
                     // Back leaves select mode before it leaves the page.
                     if (channelList.selecting) BackHandler { channelList.stopSelecting() }
-                    Spacer(Modifier.height(12.dp))
                     ChannelsSection(
                         entries = entries,
                         newIds = newIds,
                         resolvedNames = resolvedNames,
+                        art = resolvedArt,
                         profiles = profiles,
                         state = channelList,
                         onOpen = { openSource = it.id },
-                        onRemove = { ids -> entries = entries.filter { it.id !in ids } }
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    // The shelf defaults moved to their own page; this is the
-                    // way there for a parent who still looks for them here.
-                    SettingsCard(padded = false) {
-                        Box(Modifier.padding(horizontal = 16.dp)) {
-                            ValueRow(
-                                title = "How videos are listed",
-                                summary = "Pinned cards, row order, page layout, dates",
-                                onClick = { pageFrom = SettingsPage.Channels; page = SettingsPage.Listing }
-                            )
+                        onRemove = { ids -> entries = entries.filter { it.id !in ids } },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        // The shelf defaults moved to their own page; this is
+                        // the way there for a parent who still looks for them
+                        // here - under the last row, as it always was.
+                        SettingsCard(padded = false) {
+                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                ValueRow(
+                                    title = "How videos are listed",
+                                    summary = "Pinned cards, row order, page layout, dates",
+                                    onClick = { pageFrom = SettingsPage.Channels; page = SettingsPage.Listing }
+                                )
+                            }
                         }
                     }
                     if (addSheet) AddSourceSheet(
+                        profiles = profiles,
+                        audience = channelList.lastAudience,
+                        onAudience = { channelList.lastAudience = it },
                         onDismiss = { addSheet = false },
                         onSearch = { addSheet = false; openAddFromYouTube = true },
                         onPaste = { addSheet = false; pasteOpen = true },
                         onSuggested = { addSheet = false; openSuggested = true }
                     )
+                    // The paste asked nothing itself: the sheet it came from
+                    // asked first, and that answer is what it lands with.
                     if (pasteOpen) PasteLinkDialog(
                         onDismiss = { pasteOpen = false },
-                        onAdd = { pasteOpen = false; add(it) }
+                        onAdd = { pasteOpen = false; adder.add(listOf(it), channelList.lastAudience) }
                     )
                 }
                 SettingsPage.Listing -> {
@@ -1465,6 +1508,10 @@ private fun AdminScreen(
                     )
                 }
                 SettingsPage.Screening -> {
+                    // Discover with AI adds through the one door; it is not
+                    // reached from the add sheet, so the door asks in its
+                    // dialog, starting from the visit's last answer.
+                    val adder = rememberSourceAdder(entries, profiles, channelList, ::landed)
                     // Rebuilt to raw-screening.png. The page used to be five
                     // headed sections stacked down a scroll; it is now the
                     // connection, the two features it powers, and the rules —
@@ -1527,10 +1574,7 @@ private fun AdminScreen(
                                 onClick = { openBlocked = true }
                             )
                             SettingsDivider()
-                            AiDiscoverySection(ai, entries, yt) { e ->
-                                entries = (entries + e).distinctBy { it.id }
-                                newIds = newIds + e.id
-                            }
+                            AiDiscoverySection(ai, entries, yt) { e -> adder.add(listOf(e), null) }
                         }
                     }
                 }
@@ -1796,6 +1840,9 @@ private fun AdminScreen(
                     // hub's card — its setup used to live only behind the
                     // hub's row on Devices & sync — then the channel list's
                     // ways in and out, then the full backup, as rows.
+                    // An imported file adds through the one door, and with two
+                    // or more kids the door asks once for the whole file.
+                    val adder = rememberSourceAdder(entries, profiles, channelList, ::landed)
                     SectionTitle("App")
                     SettingsCard { UpdateSection(onUpdateFound = {}) }
                     SectionTitle("Hub", aside = "Docker on your network")
@@ -1825,12 +1872,9 @@ private fun AdminScreen(
                                 blocked, limits
                             )
                         },
-                        onImport = { parsed ->
+                        onImport = { parsed, done ->
                             // Links only — screen-time rules are UI-managed, never file-driven.
-                            val fresh = parsed.sources.filter { p -> entries.none { it.id == p.id } }
-                            entries = entries + fresh
-                            newIds = newIds + fresh.map { it.id }
-                            fresh.size
+                            adder.add(parsed.sources, null, done)
                         },
                         onConfigReplaced = { configEpoch++ }
                     )
@@ -2196,6 +2240,12 @@ internal fun SubPage(
     title: String,
     onBack: () -> Unit,
     actions: (@Composable RowScope.() -> Unit)? = null,
+    /**
+     * False for a page whose body is a lazy list of its own (the channel
+     * list): it takes the room under the bar and scrolls itself, and brings
+     * its own bottom space, since a lazy list cannot nest inside a scroll.
+     */
+    scroll: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -2234,11 +2284,11 @@ internal fun SubPage(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 14.dp)
         ) {
             content()
-            Spacer(Modifier.height(26.dp))
+            if (scroll) Spacer(Modifier.height(26.dp))
         }
     }
 }

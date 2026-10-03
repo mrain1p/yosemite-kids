@@ -3110,6 +3110,35 @@ An intersect with the kids who are left turns a list that lost its last kid into
 an empty one, and empty means everyone. Use KidRefs.scrub (what a document stores)
 or KidRefs.live (what a chip row draws)."
 
+# 86. A channel enters the list through one door, and the door asks who it is for.
+#     Six places appended to the family's list - the phone's YouTube search
+#     and pasted link, Suggested channels, Discover with AI and an imported
+#     file, and the console's paste box - and four of them asked nobody, so a
+#     bulk add of fifty channels landed on every kid, kids added later
+#     included. SourceDoor in core is now the one append and the one rule for
+#     what the parent's answer becomes; the phone's rememberSourceAdder and
+#     the hub's addChannels are its two callers, and the console sends the
+#     answer. Read on code lines, because a comment naming the call is not
+#     the call.
+#     (a) No code line in app/src/main or hub/src/main/kotlin appends to the
+#         list by hand.
+door_hits=$(grep -rnE '(^|[^A-Za-z0-9_])(entries|sources) *([+]=|[+] *[A-Za-z(])' --include=*.kt app/src/main hub/src/main/kotlin 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$door_hits" ] ||
+  guard_fail "a source is appended to the list outside SourceDoor.withAdded, so it lands for every kid without anyone being asked. Go through rememberSourceAdder on the phone or HubWeb.addChannels on the hub. Found:
+$door_hits"
+#     (b) Both doors add through SourceDoor.withAdded.
+adder_body=$(awk '/fun rememberSourceAdder[(]/,/^}/' app/src/main/java/io/yosemitekids/app/ui/SettingsChannels.kt | grep -vE '^[[:space:]]*(//|[*]|/[*])' || true)
+[ -n "$adder_body" ] || guard_fail "rememberSourceAdder is gone from SettingsChannels.kt; guard 86 is blind."
+grep -qF "SourceDoor.withAdded(" <<<"$adder_body" ||
+  guard_fail "rememberSourceAdder no longer adds through SourceDoor.withAdded: the phone's door has its own idea of what a new channel's audience is."
+hub_add=$(awk '/fun addChannels[(]/,/^    }/' hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt | grep -vE '^[[:space:]]*(//|[*]|/[*])' || true)
+[ -n "$hub_add" ] || guard_fail "HubWeb.addChannels is gone; guard 86 is blind."
+grep -qF "SourceDoor.withAdded(" <<<"$hub_add" ||
+  guard_fail "HubWeb.addChannels no longer adds through SourceDoor.withAdded: the console's paste lands channels outside SourceDoor."
+#     (c) The console's add call sends the answer.
+grep -qF 'api("/api/channels", { add: v, kids: addFor })' hub/src/main/resources/web/index.html ||
+  guard_fail "the console's Add channels card no longer sends who the channels are for (kids: addFor), so a paste lands for every kid."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

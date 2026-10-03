@@ -208,6 +208,55 @@ internal fun kidChipsToggle(profiles: List<Profile>, selected: Set<String>, tapp
 }
 
 /**
+ * What tapping the "Who is this for?" row makes of [selected]: Everyone
+ * ([tapped] null) is the empty set; a kid tapped while Everyone is on picks
+ * that kid alone; after that a tap toggles the kid by [kidChipsToggle]'s
+ * rule - the arithmetic the channel's own chips run, so every kid on is
+ * everyone (kids added later included) and only kids who exist count.
+ * Untapping the last kid is Everyone again rather than nobody: an add for
+ * no one is not an answer this row can give.
+ */
+internal fun audienceTap(profiles: List<Profile>, selected: Set<String>, tapped: String?): Set<String> = when {
+    tapped == null || profiles.size < 2 -> emptySet()
+    selected.isEmpty() -> setOf(tapped)
+    else -> kidChipsToggle(profiles, selected, tapped) ?: emptySet()
+}
+
+/**
+ * The add flow's "Who is this for?" row: an Everyone chip, then one per kid,
+ * scrolling sideways like [KidToggleChips]. Unlike those, Everyone is a chip
+ * of its own and the kid chips stay off under it: this row asks a question,
+ * and "Everyone" is one of its answers, not every kid happening to be ticked.
+ */
+@Composable
+fun AudienceChips(
+    profiles: List<Profile>,
+    selected: Set<String>,
+    onChanged: (Set<String>) -> Unit
+) {
+    val picked = KidRefs.live(selected, profiles.map { it.id }.toSet())
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.horizontalScroll(rememberScrollState())
+    ) {
+        FilterChip(
+            modifier = Modifier.tvFocusHighlight(),
+            selected = selected.isEmpty(),
+            onClick = { onChanged(audienceTap(profiles, selected, null)) },
+            label = { Text("Everyone") }
+        )
+        profiles.forEach { profile ->
+            FilterChip(
+                modifier = Modifier.tvFocusHighlight(),
+                selected = profile.id in picked,
+                onClick = { onChanged(audienceTap(profiles, selected, profile.id)) },
+                label = { Text(profile.name) }
+            )
+        }
+    }
+}
+
+/**
  * One row of name chips showing which kids something applies to — scrolls
  * sideways so a big family never wraps into a broken layout. Tap toggles a
  * kid; the empty set means "everyone" (matching the config convention), so

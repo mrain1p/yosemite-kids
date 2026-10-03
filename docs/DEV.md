@@ -32,7 +32,7 @@
 
 | Where | When | Controlled by |
 | --- | --- | --- |
-| YouTube (`youtube.com`, `googlevideo.com`; thumbnails from `ytimg.com` and `ggpht.com`) | browsing and playback | the whitelist |
+| YouTube (`youtube.com`, `googlevideo.com`; thumbnails from `ytimg.com`, and channel art from `ggpht.com` and `googleusercontent.com` — the same pictures on the kid's rail and on the parent's channel list, from URLs the tile cache already holds) | browsing and playback | the whitelist |
 | SponsorBlock (`sponsor.ajay.app`) | while playing, hashed video-id prefix only | parent setting *Skip sponsors & intros* |
 | The AI endpoint the parent configured | screening, if enabled | parent settings |
 | `YOSEMITE_KIDS_UPDATE_URL` (`version.json`), and the APK it names when a parent installs | once per app process, for the update dot | build property — blank by default (no check); release builds of this fork set it to this repo's raw `version.json` (since 1.0.3) |

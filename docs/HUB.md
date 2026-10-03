@@ -329,6 +329,14 @@ particular for that (the channel list, the device rows, the blocked-times
 editor); those are hand-written and marked `data-control="<id>"`, which is how
 guard 26 tells a control that was built from one that was only claimed.
 
+The **Add channels** card asks who the channels are for before you paste,
+once the family has two or more kids: Everyone, or the kids you tap.
+Everyone includes kids you add later. It is the same question the phone's
+add sheet asks, answered by the same rule on the hub, so a paste of fifty
+channels for one child lands for that child and no one else. If a kid you
+picked has been removed in the meantime, nothing is added and the card asks
+you to choose again — it never quietly widens the list to everyone.
+
 ### Waiting for your OK
 
 *Content screening* carries the same review queue the phone has: the videos the

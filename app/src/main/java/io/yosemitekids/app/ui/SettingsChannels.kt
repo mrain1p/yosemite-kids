@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -24,11 +26,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SettingsSurface
+import io.yosemitekids.app.data.SourceDoor
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.TIME_MULTIPLIERS
 import io.yosemitekids.app.data.WhitelistEntry
@@ -59,16 +71,13 @@ import kotlinx.coroutines.launch
  * find one channel.
  *
  * Now the page is a list: search, filter tabs, a count and a sort, then one
- * row per source — initial, name, "Channel · Amelia", chevron. Everything a
- * row used to carry lives on the source's own page ([SourcePage]). Adding is
- * behind the app bar's **+** ([AddSourceSheet]), removing several at once
- * behind **Select**.
+ * row per source — the channel's art (or its initial), name, "Channel ·
+ * Amelia", chevron. Everything a row used to carry lives on the source's own
+ * page ([SourcePage]). Adding is behind the app bar's **Add**
+ * ([AddSourceSheet]), removing several at once behind **Select**.
  */
 
 // --- List state -------------------------------------------------------------
-
-/** How many rows the list shows before "Show more". */
-internal const val SOURCES_PER_PAGE = 30
 
 /** The filter tabs under the search field. */
 internal sealed class SourceFilter {
@@ -112,19 +121,25 @@ internal class ChannelListState {
     var sort by mutableStateOf(SourceSort.RECENT)
     var selecting by mutableStateOf(false)
     var selected by mutableStateOf(setOf<String>())
-    var shown by mutableStateOf(SOURCES_PER_PAGE)
+
+    /**
+     * The last answer to "Who is this for?" (empty is everyone), which the
+     * next add starts from on every door. Held for the Settings visit and
+     * never written to disk: a convenience is not worth a store of its own,
+     * and a parent adding five channels for one kid answers once.
+     */
+    var lastAudience by mutableStateOf<Set<String>>(emptySet())
 
     fun stopSelecting() {
         selecting = false
         selected = emptySet()
     }
 
-    /** Back to the page's first-visit shape. */
+    /** Back to the page's first-visit shape. The last answer is kept: it is the visit's, not the page's. */
     fun reset() {
         query = ""
         filter = SourceFilter.All
         sort = SourceSort.RECENT
-        shown = SOURCES_PER_PAGE
         stopSelecting()
     }
 }
@@ -333,32 +348,66 @@ private fun <T> TextTabs(
 
 // --- The list -----------------------------------------------------------------
 
-/** The app bar's **Select** / **Done** and **+** (raw-channels.png). */
+/**
+ * The app bar's **Select** / **Done** and **Add** (raw-channels.png). Add
+ * carries its word: a bare "+" was the one control on the page a parent had
+ * to guess at.
+ */
 @Composable
 internal fun ChannelsActions(state: ChannelListState, onAdd: () -> Unit) {
     TextButton(
         modifier = Modifier.tvFocusHighlight(),
         onClick = { if (state.selecting) state.stopSelecting() else state.selecting = true }
     ) { Text(if (state.selecting) "Done" else "Select") }
-    IconButton(modifier = Modifier.tvFocusHighlight(), onClick = onAdd) {
+    TextButton(modifier = Modifier.tvFocusHighlight(), onClick = onAdd) {
         Icon(
             Icons.Filled.Add,
-            contentDescription = "Add a channel or playlist",
-            tint = MaterialTheme.colorScheme.primary
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
         )
+        Spacer(Modifier.width(4.dp))
+        Text("Add")
     }
 }
 
+/**
+ * The count line: how many sources this tab shows, out of how many. Never a
+ * page cap — the list is lazy and has none, and "showing first 30" was a
+ * number about the page rather than about the family's list.
+ */
+internal fun sourceCountLine(shown: Int, total: Int): String {
+    val noun = if (total == 1) "source" else "sources"
+    return if (shown == total) "$total $noun" else "$shown of $total $noun"
+}
+
+/**
+ * The list page, built to raw-channels.png: search, tabs, count and sort, one
+ * row per source, then [footer]. One LazyColumn, so a family of two hundred
+ * channels composes the rows on screen and no more - which is what let the
+ * page drop its cap of thirty and its "Show more" button, and what keeps the
+ * channel art to the rows a parent is actually looking at (coil's disk cache
+ * holds the rest). The caller gives it the room ([modifier]); the SubPage
+ * around it does not scroll, because a lazy list cannot sit inside a scroll.
+ */
 @Composable
 internal fun ChannelsSection(
     entries: List<WhitelistEntry>,
     newIds: Set<String>,
     /** url → real name, resolved by AdminScreen for entries without a label. */
     resolvedNames: Map<String, String>,
+    /**
+     * url → channel art, from the tile cache and the name lookup AdminScreen
+     * already runs, so no request is made for it. An entry with neither keeps
+     * its letter.
+     */
+    art: Map<String, String>,
     profiles: List<Profile>,
     state: ChannelListState,
     onOpen: (WhitelistEntry) -> Unit,
-    onRemove: (Set<String>) -> Unit
+    onRemove: (Set<String>) -> Unit,
+    modifier: Modifier = Modifier,
+    /** The list's last item: what the page carries under it. */
+    footer: @Composable () -> Unit = {}
 ) {
     fun displayName(entry: WhitelistEntry) =
         entry.label ?: resolvedNames[entry.url] ?: entry.id
@@ -399,235 +448,288 @@ internal fun ChannelsSection(
         onDismiss = { sortSheet = false }
     )
 
-    SearchField(
-        value = state.query,
-        onValueChange = { state.query = it; state.shown = SOURCES_PER_PAGE },
-        placeholder = "Search your sources",
-        borderColor = MaterialTheme.colorScheme.outline,
-        iconTint = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(Modifier.height(12.dp))
-
-    // Text tabs, not chips: the design draws them as a quiet row of words
-    // with the active one in teal, and it scrolls sideways so a family of
-    // four does not wrap it into a block.
-    //
     // Reserved only while it holds something, or while it is the open tab
     // (so picking a kid for its last row does not pull the tab out from
     // under the parent). It used to be offered always and was almost always
     // empty.
     val reservedCount = entries.count { sourceReserved(it, profiles) }
-    val tabs = buildList {
-        add(SourceFilter.All to "All")
-        add(SourceFilter.Channels to "Channels")
-        add(SourceFilter.Playlists to "Playlists")
-        add(SourceFilter.New to "New")
-        if (profiles.size >= 2) {
-            add(SourceFilter.Everyone to "Everyone")
-            profiles.forEach { add(SourceFilter.Kid(it.id) to it.name) }
-        }
-        if (reservedCount > 0 || state.filter == SourceFilter.Reserved) {
-            add(SourceFilter.Reserved to SettingsSurface.RESERVED_TAB)
-        }
-    }
-    TextTabs(tabs = tabs, selected = state.filter, scrollable = true) { filter ->
-        state.filter = filter
-        state.shown = SOURCES_PER_PAGE
-    }
-    SettingsDivider()
-    // What the tab is for, said once above its rows, in the amber the rows
-    // themselves carry: each one is a decision a parent still owes.
-    if (state.filter == SourceFilter.Reserved && reservedCount > 0) {
-        Text(
-            SettingsSurface.RESERVED_THESE,
-            style = MaterialTheme.typography.bodySmall,
-            color = WarningAmber,
-            modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp)
-        )
-    }
+    val cardFill = MaterialTheme.colorScheme.surfaceContainer
+    val cardEdge = MaterialTheme.colorScheme.outline
+    val cardDivider = MaterialTheme.colorScheme.outlineVariant
 
-    // The count line and the sort, 4dp further in than the page padding. It
-    // stays put in select mode: what is being selected out of how many is
-    // exactly the thing a bulk edit needs stated.
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, start = 4.dp, end = 4.dp)
-    ) {
-        val total = entries.size
-        val noun = if (total == 1) "source" else "sources"
-        Text(
-            buildString {
-                if (visible.size == total) append("$total $noun")
-                else append("${visible.size} of $total $noun")
-                if (visible.size > state.shown) append(" · showing first ${state.shown}")
-            },
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        // Its own target rather than a CompactButton: the design sets the
-        // label's right edge 6dp past the text column, which the offset buys
-        // back from the button's own padding.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .offset(x = 6.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .clickable { sortSheet = true }
-                .tvFocusHighlight(cornerRadius = 7.dp)
-                .padding(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Icon(
-                YosemiteIcons.Sort, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(15.dp)
+    LazyColumn(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 12.dp, bottom = 26.dp)) {
+        item(key = "search") {
+            SearchField(
+                value = state.query,
+                onValueChange = { state.query = it },
+                placeholder = "Search your sources",
+                borderColor = MaterialTheme.colorScheme.outline,
+                iconTint = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                state.sort.label,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1
-            )
+            Spacer(Modifier.height(12.dp))
         }
-    }
 
-    // The design pins this bar to the bottom of the screen; SubPage has no
-    // slot under its scroll, so it sits over the list instead — where it is
-    // still one thumb-move from the rows being ticked.
-    if (state.selecting) ChannelsBulkBar(
-        visible = visible,
-        state = state,
-        onRemove = { confirmRemove = true }
-    )
+        // Text tabs, not chips: the design draws them as a quiet row of words
+        // with the active one in teal, and it scrolls sideways so a family of
+        // four does not wrap it into a block.
+        item(key = "tabs") {
+            val tabs = buildList {
+                add(SourceFilter.All to "All")
+                add(SourceFilter.Channels to "Channels")
+                add(SourceFilter.Playlists to "Playlists")
+                add(SourceFilter.New to "New")
+                if (profiles.size >= 2) {
+                    add(SourceFilter.Everyone to "Everyone")
+                    profiles.forEach { add(SourceFilter.Kid(it.id) to it.name) }
+                }
+                if (reservedCount > 0 || state.filter == SourceFilter.Reserved) {
+                    add(SourceFilter.Reserved to SettingsSurface.RESERVED_TAB)
+                }
+            }
+            Column {
+                TextTabs(tabs = tabs, selected = state.filter, scrollable = true) { filter ->
+                    state.filter = filter
+                }
+                SettingsDivider()
+                // What the tab is for, said once above its rows, in the amber
+                // the rows themselves carry: each one is a decision a parent
+                // still owes.
+                if (state.filter == SourceFilter.Reserved && reservedCount > 0) {
+                    Text(
+                        SettingsSurface.RESERVED_THESE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarningAmber,
+                        modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp)
+                    )
+                }
+            }
+        }
 
-    when {
-        entries.isEmpty() -> Text(
-            "Nothing allowed yet — tap + to add a channel or playlist.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 12.dp)
-        )
-        visible.isEmpty() && state.filter == SourceFilter.Reserved && state.query.isBlank() -> Text(
-            "Nothing is reserved. Every channel has a kid who can see it.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 12.dp)
-        )
-        visible.isEmpty() -> Text(
-            "No sources match.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 12.dp)
-        )
-        else -> SettingsCard(padded = false) {
-            val rows = visible.take(state.shown)
-            rows.forEachIndexed { i, entry ->
-                val picked = entry.id in state.selected
-                val isNew = entry.id in newIds
-                val reserved = sourceReserved(entry, profiles)
+        // The count line and the sort, 4dp further in than the page padding.
+        // It stays put in select mode: what is being selected out of how many
+        // is exactly the thing a bulk edit needs stated.
+        item(key = "count") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp, start = 4.dp, end = 4.dp)
+            ) {
+                Text(
+                    sourceCountLine(visible.size, entries.size),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                // Its own target rather than a CompactButton: the design sets
+                // the label's right edge 6dp past the text column, which the
+                // offset buys back from the button's own padding.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (picked) Modifier.background(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                            ) else Modifier
-                        )
-                        .tvFocusHighlight()
-                        .clickable {
-                            if (state.selecting) {
-                                state.selected =
-                                    if (picked) state.selected - entry.id else state.selected + entry.id
-                            } else onOpen(entry)
-                        }
-                        // The tick box is what a row says about itself in select
-                        // mode; without this TalkBack reads it as a plain button.
-                        .semantics { if (state.selecting) selected = picked }
-                        .heightIn(min = 60.dp)
-                        .padding(horizontal = 11.dp, vertical = 9.dp)
+                        .offset(x = 6.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable { sortSheet = true }
+                        .tvFocusHighlight(cornerRadius = 7.dp)
+                        .padding(horizontal = 6.dp, vertical = 8.dp)
                 ) {
-                    SourceAvatar(displayName(entry), size = 32)
-                    Spacer(Modifier.width(11.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            displayName(entry),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                        // One line, one colour: amber when no kid can see it,
-                        // green while it is new, grey otherwise. Teal is
-                        // kept for what a parent can press.
-                        Text(
-                            sourceMetaLine(entry, profiles, isNew),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = when {
-                                reserved -> WarningAmber
-                                isNew -> SettingsSuccess
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(11.dp))
-                    if (state.selecting) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (picked) MaterialTheme.colorScheme.primary
-                                    else Color.Transparent
-                                )
-                                .border(
-                                    1.5.dp,
-                                    if (picked) MaterialTheme.colorScheme.primary
-                                    else SettingsStrongBorder,
-                                    RoundedCornerShape(6.dp)
-                                )
-                        ) {
-                            if (picked) Text(
-                                "✓",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-                    } else {
-                        Icon(
-                            YosemiteIcons.ChevronRight, contentDescription = null,
-                            tint = SettingsPlaceholder,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        YosemiteIcons.Sort, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        state.sort.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
+                    )
                 }
-                if (i < rows.lastIndex) SettingsDivider()
             }
         }
-    }
-    if (visible.size > state.shown) {
-        val rest = visible.size - state.shown
-        Spacer(Modifier.height(4.dp))
-        CompactButton(onClick = { state.shown += SOURCES_PER_PAGE }) {
-            Text("Show ${minOf(rest, SOURCES_PER_PAGE)} more")
+
+        // The design pins this bar to the bottom of the screen; the page has
+        // no slot under its list, so it sits over the rows instead - where it
+        // is still one thumb-move from the rows being ticked.
+        if (state.selecting) item(key = "bulk") {
+            ChannelsBulkBar(
+                visible = visible,
+                state = state,
+                onRemove = { confirmRemove = true }
+            )
+        }
+
+        val empty = when {
+            entries.isEmpty() -> "Nothing allowed yet. Tap Add to choose a channel or playlist."
+            visible.isEmpty() && state.filter == SourceFilter.Reserved && state.query.isBlank() ->
+                "Nothing is reserved. Every channel has a kid who can see it."
+            visible.isEmpty() -> "No sources match."
+            else -> null
+        }
+        if (empty != null) item(key = "empty") {
+            Text(
+                empty,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
+        }
+
+        // No item keys: a family document can name one id twice (an older
+        // build, a hand edit), and a duplicate key is a crash where a
+        // duplicate row is only a duplicate row.
+        itemsIndexed(visible) { i, entry ->
+            val picked = entry.id in state.selected
+            val isNew = entry.id in newIds
+            val reserved = sourceReserved(entry, profiles)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardSlice(i == 0, i == visible.lastIndex, cardFill, cardEdge, cardDivider)
+                    .then(
+                        if (picked) Modifier.background(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                        ) else Modifier
+                    )
+                    .tvFocusHighlight()
+                    .clickable {
+                        if (state.selecting) {
+                            state.selected =
+                                if (picked) state.selected - entry.id else state.selected + entry.id
+                        } else onOpen(entry)
+                    }
+                    // The tick box is what a row says about itself in select
+                    // mode; without this TalkBack reads it as a plain button.
+                    .semantics { if (state.selecting) selected = picked }
+                    .heightIn(min = 60.dp)
+                    .padding(horizontal = 11.dp, vertical = 9.dp)
+            ) {
+                SourceAvatar(displayName(entry), size = 32, imageUrl = art[entry.url])
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        displayName(entry),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    // One line, one colour: amber when no kid can see it,
+                    // green while it is new, grey otherwise. Teal is kept
+                    // for what a parent can press.
+                    Text(
+                        sourceMetaLine(entry, profiles, isNew),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = when {
+                            reserved -> WarningAmber
+                            isNew -> SettingsSuccess
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Spacer(Modifier.width(11.dp))
+                if (state.selecting) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (picked) MaterialTheme.colorScheme.primary
+                                else Color.Transparent
+                            )
+                            .border(
+                                1.5.dp,
+                                if (picked) MaterialTheme.colorScheme.primary
+                                else SettingsStrongBorder,
+                                RoundedCornerShape(6.dp)
+                            )
+                    ) {
+                        if (picked) Text(
+                            "✓",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                } else {
+                    Icon(
+                        YosemiteIcons.ChevronRight, contentDescription = null,
+                        tint = SettingsPlaceholder,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        item(key = "footer") {
+            Column {
+                Spacer(Modifier.height(16.dp))
+                footer()
+            }
         }
     }
 }
 
 /**
- * The initial that stands in for a channel's avatar. A circle in the source
- * list, where it reads as a face; a [rounded] square in the search results,
- * which is how the design draws a thing you have not allowed yet.
+ * One row's slice of the card the rows sit in. A LazyColumn cannot hold a
+ * card around its items, so each row draws its own part of one: the fill,
+ * the side borders, the rounded top on the first row and the rounded bottom
+ * on the last, and the divider under every row but the last. The edge two
+ * rows share is that divider, never two borders, so the list still reads as
+ * the one card SettingsCard draws.
+ */
+private fun Modifier.cardSlice(first: Boolean, last: Boolean, fill: Color, edge: Color, divider: Color): Modifier {
+    val r = 10.dp
+    val shape = RoundedCornerShape(
+        topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
+        bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp
+    )
+    return this
+        .clip(shape)
+        .background(fill)
+        .drawWithContent {
+            drawContent()
+            val w = 1.dp.toPx()
+            val outline = shape.createOutline(Size(size.width - w, size.height - w), layoutDirection, this)
+            val edges: DrawScope.() -> Unit = {
+                translate(w / 2, w / 2) { drawOutline(outline, edge, style = Stroke(w)) }
+            }
+            // Leave out the edges a neighbour continues: the top of every row
+            // but the first, the bottom of every row but the last. The sides
+            // run the full height, so they join up into one border.
+            val bottom = size.height
+            when {
+                first && last -> edges()
+                first -> clipRect(w, bottom - w, size.width - w, bottom, ClipOp.Difference) { edges() }
+                last -> clipRect(w, 0f, size.width - w, w, ClipOp.Difference) { edges() }
+                else -> clipRect(w, 0f, size.width - w, w, ClipOp.Difference) {
+                    clipRect(w, bottom - w, size.width - w, bottom, ClipOp.Difference) { edges() }
+                }
+            }
+            if (!last) drawLine(divider, Offset(w, size.height - w / 2), Offset(size.width - w, size.height - w / 2), w)
+        }
+}
+
+/**
+ * A channel's avatar: its art when [imageUrl] is known, over the initial that
+ * stands in for it. A circle in the source list, where it reads as a face; a
+ * [rounded] square in the search results, which is how the design draws a
+ * thing you have not allowed yet.
+ *
+ * The letter is drawn first and the image over it, with no placeholder of its
+ * own, so a picture still loading or one that never arrives leaves the
+ * letter showing rather than a blank disc. The URL is only ever one the tile
+ * cache or the existing name lookup already holds (AdminScreen): the list
+ * asks YouTube for nothing, and the picture is the one the child's rail
+ * draws, from the same image host.
  */
 @Composable
-private fun SourceAvatar(name: String, size: Int, rounded: Boolean = false) {
+private fun SourceAvatar(name: String, size: Int, rounded: Boolean = false, imageUrl: String? = null) {
     val shape = if (rounded) RoundedCornerShape(8.dp) else CircleShape
     Box(
         contentAlignment = Alignment.Center,
@@ -650,6 +752,12 @@ private fun SourceAvatar(name: String, size: Int, rounded: Boolean = false) {
             fontWeight = FontWeight.Medium,
             color = if (size >= 48 || rounded) MaterialTheme.colorScheme.onSurfaceVariant
                 else SettingsTextSecondary
+        )
+        if (imageUrl != null) AsyncImage(
+            model = imageUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize().clip(shape)
         )
     }
 }
@@ -802,7 +910,9 @@ internal fun SourcePage(
     profiles: List<Profile>,
     onBack: () -> Unit,
     onChanged: (WhitelistEntry) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    /** The channel's art, as the list row has it; null keeps the letter. */
+    imageUrl: String? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var noteOpen by remember { mutableStateOf(false) }
@@ -833,7 +943,7 @@ internal fun SourcePage(
     SubPage(title = name, onBack = onBack) {
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SourceAvatar(name, size = 48)
+            SourceAvatar(name, size = 48, imageUrl = imageUrl)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1061,41 +1171,99 @@ private fun PinnedPlaylistsDialog(
 // --- Adding -------------------------------------------------------------------
 
 /**
- * The one way a source enters the list, whichever flow found it. With two or
- * more kids it asks "who is this for?" first; the dialog is emitted here, so
- * call this from the page the answer belongs on.
+ * What [rememberSourceAdder] hands its page: [add] the sources a flow found,
+ * for [forKids] when the page has already asked "Who is this for?" (its
+ * chips' answer), or null to have the door ask in a dialog. [then] hears how
+ * many sources landed - zero for a dismissed dialog or nothing new.
+ */
+internal class SourceAdder(private val start: (List<WhitelistEntry>, Set<String>?, (Int) -> Unit) -> Unit) {
+    fun add(found: List<WhitelistEntry>, forKids: Set<String>?, then: (Int) -> Unit = {}) = start(found, forKids, then)
+}
+
+/**
+ * The one way a source enters the list on the phone, whichever flow found it:
+ * YouTube search, a pasted link, Suggested channels, Discover with AI and an
+ * imported file all add through this, and this adds only through
+ * SourceDoor.withAdded - the console's paste goes through the same door on
+ * the hub (guard 86). With two or more kids every add says who it is for: the
+ * add sheet and the search and Suggested pages ask first, in chips, and pass
+ * the answer; Discover and Import, reached from other pages, pass null and
+ * get the dialog, emitted here, so call this from the page the answer belongs
+ * on. Either way the question starts from the visit's last answer
+ * ([ChannelListState.lastAudience]), and [onChanged] hears the new list and
+ * exactly the ids this add put on it - the NEW tag's set, for every door.
  */
 @Composable
 internal fun rememberSourceAdder(
     entries: List<WhitelistEntry>,
     profiles: List<Profile>,
-    onChanged: (List<WhitelistEntry>) -> Unit
-): (WhitelistEntry) -> Unit {
-    var pendingAdd by remember { mutableStateOf<WhitelistEntry?>(null) }
-    pendingAdd?.let { entry ->
+    list: ChannelListState,
+    onChanged: (List<WhitelistEntry>, Set<String>) -> Unit
+): SourceAdder {
+    // Read at the moment of the add, never captured: a dialog confirmed after
+    // another add, or a second add in one visit, must append to the list as
+    // it is now - a captured copy would drop whatever landed in between.
+    val currentEntries by rememberUpdatedState(entries)
+    val currentProfiles by rememberUpdatedState(profiles)
+    val currentOnChanged by rememberUpdatedState(onChanged)
+    var pending by remember { mutableStateOf<Pair<List<WhitelistEntry>, (Int) -> Unit>?>(null) }
+
+    fun land(found: List<WhitelistEntry>, forKids: Set<String>?, then: (Int) -> Unit) {
+        // Null is an answer naming only kids who have since been removed:
+        // asked again, never widened to everyone.
+        val audience = SourceDoor.audience(forKids, currentProfiles.map { it.id })
+        if (audience == null) {
+            list.lastAudience = emptySet()
+            pending = found to then
+            return
+        }
+        list.lastAudience = audience
+        val before = currentEntries.mapTo(HashSet()) { it.id }
+        val next = SourceDoor.withAdded(currentEntries, found, audience)
+        val added = next.mapNotNullTo(LinkedHashSet()) { e -> e.id.takeIf { it !in before } }
+        if (added.isNotEmpty()) currentOnChanged(next, added)
+        then(added.size)
+    }
+
+    pending?.let { (found, then) ->
         WhoForDialog(
-            title = "Who is ${entry.label ?: entry.id} for?",
+            title = if (found.size == 1) "Who is ${found[0].label ?: found[0].id} for?"
+                else "Who are these ${found.size} for?",
             profiles = profiles,
-            initialIds = emptySet(),
+            initialIds = list.lastAudience,
             confirmLabel = "Add",
-            onDismiss = { pendingAdd = null },
-            onConfirm = { forKids ->
-                onChanged((entries + entry.copy(profileIds = forKids)).distinctBy { it.id })
-                pendingAdd = null
-            }
+            onDismiss = { pending = null; then(0) },
+            onConfirm = { forKids -> pending = null; land(found, forKids, then) }
         )
     }
-    return { entry ->
-        // With one kid (or none) there's nothing to ask.
-        if (profiles.size < 2) onChanged((entries + entry).distinctBy { it.id })
-        else pendingAdd = entry
+    return remember(list) {
+        SourceAdder { found, forKids, then ->
+            val have = currentEntries.mapTo(HashSet()) { it.id }
+            val fresh = found.distinctBy { it.id }.filter { it.id !in have }
+            when {
+                // Nothing new is nothing to ask about.
+                fresh.isEmpty() -> then(0)
+                // With one kid (or none) there is nobody to tell apart.
+                currentProfiles.size < 2 -> land(fresh, null, then)
+                forKids != null -> land(fresh, forKids, then)
+                else -> pending = fresh to then
+            }
+        }
     }
 }
 
-/** What **+** opens: the three ways in, each leading to its own flow. */
+/**
+ * What **Add** opens: who it is for, then the three ways in, each leading to
+ * its own flow. With two or more kids the question comes first - before a
+ * parent has picked a single channel - and the answer ([audience], the
+ * visit's last one) is what the search, paste and Suggested flows add with.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddSourceSheet(
+    profiles: List<Profile>,
+    audience: Set<String>,
+    onAudience: (Set<String>) -> Unit,
     onDismiss: () -> Unit,
     onSearch: () -> Unit,
     onPaste: () -> Unit,
@@ -1127,6 +1295,25 @@ internal fun AddSourceSheet(
                         Icons.Filled.Close, contentDescription = "Close",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+            // The question first, as its own block above the ways in: who it
+            // is for decides more than which way a channel is found.
+            if (profiles.size >= 2) {
+                Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+                    Text(
+                        "Who is this for?",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    AudienceChips(profiles, audience, onAudience)
+                    Text(
+                        "Everyone includes kids you add later.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
                     )
                 }
             }
@@ -1279,8 +1466,10 @@ internal fun AddFromYouTubePage(
     entries: List<WhitelistEntry>,
     yt: YouTubeRepository,
     profiles: List<Profile>,
+    /** Where the visit's answer to "Who is this for?" lives, which this page shows and adds with. */
+    list: ChannelListState,
     onBack: () -> Unit,
-    onChanged: (List<WhitelistEntry>) -> Unit
+    onChanged: (List<WhitelistEntry>, Set<String>) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1292,7 +1481,7 @@ internal fun AddFromYouTubePage(
     var hits by remember { mutableStateOf<List<YouTubeHit>?>(null) }
     var searchedFor by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
-    val add = rememberSourceAdder(entries, profiles, onChanged)
+    val adder = rememberSourceAdder(entries, profiles, list, onChanged)
     BackHandler(onBack = onBack)
 
     fun search(text: String) {
@@ -1346,6 +1535,18 @@ internal fun AddFromYouTubePage(
 
     SubPage(title = "Add from YouTube", onBack = onBack) {
         Spacer(Modifier.height(12.dp))
+        // The sheet's answer, still in view and still changeable: what each
+        // Add below lands with.
+        if (profiles.size >= 2) {
+            Text(
+                "Who is this for?",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+            )
+            AudienceChips(profiles, list.lastAudience) { list.lastAudience = it }
+            Spacer(Modifier.height(12.dp))
+        }
         SearchField(
             value = query,
             onValueChange = { query = it },
@@ -1404,7 +1605,7 @@ internal fun AddFromYouTubePage(
                 modifier = Modifier.padding(vertical = 12.dp)
             )
             visible.isEmpty() -> Text(
-                if (all.isEmpty()) "Nothing found. Try the exact name, or paste a link from the + menu."
+                if (all.isEmpty()) "Nothing found. Try the exact name, or paste a link from the Add menu."
                 else "No ${if (filter == SourceFilter.Channels) "channels" else "playlists"} in these results.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1466,7 +1667,7 @@ internal fun AddFromYouTubePage(
                                 if (alreadyAdded) HitButton(
                                     "In your list", filled = false, enabled = false
                                 ) {} else HitButton("Add to Yosemite Kids", filled = true) {
-                                    add(hit.entry)
+                                    adder.add(listOf(hit.entry), list.lastAudience)
                                 }
                             }
                         }

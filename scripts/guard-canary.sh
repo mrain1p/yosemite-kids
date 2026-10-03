@@ -696,6 +696,13 @@ canary 85 "$FORM" \
   "resolves a kid list without KidRefs" \
   'sed -i "s/fun toConfig(baseline: Whitelist): Whitelist {/fun toConfig(baseline: Whitelist): Whitelist { val canary = sources.map { it.profileIds.intersect(emptySet()) }/" "$FORM"'
 
+# One door: the console's paste appending straight onto the list again,
+# which is how four of the six ways in landed a channel for every kid.
+canary 86 "$HUBWEB" \
+  "the console's paste appending channels straight onto the list" \
+  "outside SourceDoor.withAdded" \
+  'sed -i "s/sources = SourceDoor[.]withAdded(current[.]sources, parsed[.]sources, audience),/sources = current.sources + parsed.sources,/" "$HUBWEB"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

@@ -100,11 +100,14 @@ for your fingerprint, or a parent PIN you set on first use).
 Do these in order. There is no Save button: every change saves itself a
 moment after you make it and goes to the TV on its own.
 
-1. **Add channels** — under *Channels & playlists*, tap **+** → **Search
+1. **Add channels** — under *Channels & playlists*, tap **Add** → **Search
    YouTube**, find a channel your kid loves and add it. Repeat. (Or browse
    the in-app **Suggested channels** directory for ready-vetted picks, or
    import an exported `whitelist.txt` file — see the
    [whitelists folder](../whitelists/) for themed lists in that format.)
+   Once you have two or more kids, every add asks **Who is this for?** first
+   — Everyone, or the kids you pick — starting from your last answer while
+   you stay in settings.
 2. **Add your kids** — under *Kids*, tap **Add a kid**: name, age, a color
    and an avatar. The age matters if you use AI screening later. With
    **one** kid the app looks unchanged; adding a **second** kid brings the

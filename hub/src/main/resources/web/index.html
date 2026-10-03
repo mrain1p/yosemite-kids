@@ -427,6 +427,20 @@
    */
   var addNote = null;
   var mintNote = null;
+  // The paste a refused add leaves behind, for the same reason: "Choose
+  // again" must not also mean "type it all again". Cleared on read.
+  var addDraft = null;
+
+  /**
+   * Who the Add channels card's paste is for, as its chips hold it: [] is
+   * everyone, kids added later included - the document's own meaning, and
+   * what a page cached before the card asked sends by leaving `kids` out.
+   * Kept for the visit and written nowhere. The hub decides what the answer
+   * becomes (SourceDoor.audience, the phone's rule too); this only remembers
+   * the taps. A kid deleted since is dropped there, and an answer naming
+   * only gone kids is refused rather than widened to everyone.
+   */
+  var addFor = [];
 
   // The claim code a parent just minted, held until it expires.
   //
@@ -1879,6 +1893,42 @@
       "One per line. A channel URL, an @handle, a playlist link, or a bare ID. Add \"| A name\" after any line to label it.");
     var ta = el("textarea");
     ta.placeholder = "@ChannelHandle\nhttps://www.youtube.com/channel/UC...\nhttps://www.youtube.com/playlist?list=PL...";
+    if (addDraft) { ta.value = addDraft; addDraft = null; }
+    // The question first, above the paste box, as on the phone's add sheet,
+    // and only once there are two kids to tell apart. The chips repaint in
+    // place rather than through render(), which would rebuild this card and
+    // throw away whatever is in the box.
+    if (kids().length >= 2) {
+      var forRow = el("div", "line");
+      forRow.appendChild(el("span", "sub", "Who is this for?"));
+      var everyone = el("button", "chip", "Everyone");
+      var kidChips = [];
+      var paintFor = function () {
+        everyone.setAttribute("aria-pressed", String(addFor.length === 0));
+        kidChips.forEach(function (c) { c.b.setAttribute("aria-pressed", String(addFor.indexOf(c.id) >= 0)); });
+      };
+      everyone.onclick = function () { addFor = []; paintFor(); };
+      forRow.appendChild(everyone);
+      kids().forEach(function (k) {
+        var b = el("button", "chip", k.name);
+        b.onclick = function () {
+          // From Everyone a kid picks only them; after that a tap toggles.
+          if (!addFor.length) addFor = [k.id];
+          else if (addFor.indexOf(k.id) >= 0) addFor = addFor.filter(function (x) { return x !== k.id; });
+          else addFor = addFor.concat([k.id]);
+          // Every kid is everyone, so a kid added later gets it too, and the
+          // last kid untapped is everyone again, never nobody.
+          var live = kids().filter(function (kk) { return addFor.indexOf(kk.id) >= 0; });
+          if (!live.length || live.length === kids().length) addFor = [];
+          paintFor();
+        };
+        kidChips.push({ id: k.id, b: b });
+        forRow.appendChild(b);
+      });
+      paintFor();
+      addCard.appendChild(forRow);
+      addCard.appendChild(el("p", "hint", "Everyone includes kids you add later."));
+    }
     addCard.appendChild(ta);
     var addErr = el("p", "error");
     var addRow = el("div", "line");
@@ -1887,9 +1937,15 @@
       var v = ta.value.trim();
       addErr.textContent = "";
       if (!v) return Promise.resolve();
-      return api("/api/channels", { add: v }).then(function (r) {
-        if (!r.added) addNote = "Nothing there was recognised as a channel, playlist or video.";
-        else ta.value = "";
+      return api("/api/channels", { add: v, kids: addFor }).then(function (r) {
+        if (r.why === "NO_SUCH_KID") {
+          addNote = "That kid is no longer on the list. Choose again.";
+          addFor = [];
+          addDraft = v;
+        } else if (!r.added) {
+          addNote = "Nothing there was recognised as a channel, playlist or video.";
+          addDraft = v;
+        } else ta.value = "";
         return refresh();
       });
     }));

@@ -783,8 +783,17 @@ class HubServer(
 
             "/api/channels" -> mutate(ex) { body ->
                 when {
-                    body.has("add") -> JSONObject()
-                        .put("added", HubWeb.addChannels(store, WHO, now(), body.getString("add")))
+                    body.has("add") -> {
+                        // `kids` is who the paste is for; a page cached before
+                        // the card asked leaves it out, which is everyone.
+                        val kids = if (body.has("kids")) {
+                            body.getJSONArray("kids").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+                        } else null
+                        val added = HubWeb.addChannels(store, WHO, now(), body.getString("add"), kids)
+                        JSONObject().put("added", added.understood).also {
+                            if (added.noSuchKid) it.put("why", "NO_SUCH_KID")
+                        }
+                    }
                     body.has("remove") -> JSONObject()
                         .put("removed", HubWeb.removeChannel(store, WHO, now(), body.getString("remove")))
                     body.has("unblock") -> JSONObject()

@@ -9,9 +9,11 @@ import io.yosemitekids.app.ui.SourceFilter
 import io.yosemitekids.app.ui.SourceSort
 import io.yosemitekids.app.ui.filterSources
 import io.yosemitekids.app.ui.sourceAudience
+import io.yosemitekids.app.ui.sourceCountLine
 import io.yosemitekids.app.ui.sourceMetaLine
 import io.yosemitekids.app.ui.sourceMetaTail
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** The Channels & playlists tabs, search and sort, and each row's meta line. */
@@ -117,5 +119,14 @@ class ChannelListTest {
     fun justAddedWinsTheMetaLine() {
         assertEquals("just added", sourceMetaTail(channel("x", "X", setOf("a1")), both, isNew = true))
         assertEquals("Amelia", sourceMetaTail(channel("x", "X", setOf("a1")), both, isNew = false))
+    }
+
+    @Test
+    fun theCountLineStatesTheTotalAndNeverAPageCap() {
+        assertEquals("12 of 50 sources", sourceCountLine(12, 50))
+        assertEquals("50 sources", sourceCountLine(50, 50))
+        assertEquals("1 source", sourceCountLine(1, 1))
+        assertFalse(sourceCountLine(12, 50).contains("showing"))
+        assertFalse(sourceCountLine(50, 50).contains("showing"))
     }
 }

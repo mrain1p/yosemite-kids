@@ -218,6 +218,53 @@ class HubWebTest {
         assertTrue(store.load().sources.isEmpty())
     }
 
+    // --- who a paste is for (SourceDoor, guard 86) --------------------------
+
+    private fun paste(text: String, session: String, vararg kids: String): JSONObject {
+        val body = JSONObject().put("add", text).put("kids", org.json.JSONArray().also { a -> kids.forEach { a.put(it) } })
+        val (code, reply) = post("/api/channels", body.toString(), session)
+        assertEquals(200, code)
+        return JSONObject(reply)
+    }
+
+    @Test
+    fun aConsolePasteForOneKidLandsForThatKidOnly() {
+        val session = signIn()!!
+        seedFamily()
+        paste("@One", session, "11111111")
+        assertEquals(setOf("11111111"), store.load().sources.single { it.id == "@One" }.profileIds)
+    }
+
+    @Test
+    fun aPasteNamingEveryKidLandsForEveryoneKidsAddedLaterIncluded() {
+        val session = signIn()!!
+        seedFamily()
+        paste("@One", session, "11111111", "22222222")
+        assertTrue(store.load().sources.single { it.id == "@One" }.profileIds.isEmpty())
+    }
+
+    @Test
+    fun aPasteNamingNoKidThatExistsAddsNothingAndSaysWhy() {
+        // A kid removed while the form was open: refused, never widened to
+        // everyone - and the paste's blocked videos wait with it.
+        val session = signIn()!!
+        seedFamily()
+        val before = store.load()
+        val reply = paste("@One\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ", session, "33333333")
+        assertEquals(0, reply.getInt("added"))
+        assertEquals("NO_SUCH_KID", reply.getString("why"))
+        assertEquals(before.sources, store.load().sources)
+        assertEquals(before.blockedVideoIds, store.load().blockedVideoIds)
+    }
+
+    @Test
+    fun aPasteWithNoKidsFieldLandsForEveryoneAsAPageCachedBeforeTheQuestionSendsIt() {
+        val session = signIn()!!
+        seedFamily()
+        assertEquals(200, post("/api/channels", JSONObject().put("add", "@One").toString(), session).first)
+        assertTrue(store.load().sources.single { it.id == "@One" }.profileIds.isEmpty())
+    }
+
     // --- devices ---------------------------------------------------------
 
     @Test

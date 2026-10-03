@@ -370,11 +370,21 @@ the same way. A channel a kid opens is always fetched live.
 
 Five doors into the whitelist: paste or search on the phone; Suggested
 channels (the community directory); Discover with AI; Import from a file or
-link; and the console's one-URL-per-line textarea. Only the first goes through
-`rememberSourceAdder`, which with two or more kids asks "who is this for?".
-The other four append directly with `profileIds = emptySet()` — and an empty
-set means **everyone, including kids added later**. The bulk flows are the ones
-that add fifty channels at once.
+link; and the console's one-URL-per-line textarea. All of them go through one
+door, `SourceDoor` in `:core`: its `withAdded` is the only append (an entry
+already listed keeps its label, place and audience) and its `audience` the
+only rule for what a parent's answer becomes — every kid is everyone, a kid
+deleted since is dropped, and an answer naming only gone kids is refused,
+never widened (guard 86). On the phone every door is `rememberSourceAdder`;
+with two or more kids the add sheet's first block is "Who is this for?"
+(Everyone, or chosen kids, starting from the visit's last answer), and the
+search and Suggested pages show the same chips; Discover and Import, reached
+from other pages, ask in a dialog, once per import. The console's paste card
+asks with the same chips and posts the answer to `/api/channels`, where
+`HubWeb.addChannels` runs the same door; a page cached before the question
+sends none, which is everyone. An empty set still means **everyone,
+including kids added later** — but now it is an answer the parent was
+offered, not a default nobody chose.
 
 Per kid, a parent holds: `WhitelistEntry.profileIds`; per-video blocks and
 allows, family-wide or per kid (`for|`, `afor|` units; a block fails PRESENT);
@@ -739,9 +749,9 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   asleep; three 32-hex identities typed as `String`. → §10.3
 - Two devices that edit one channel before they sync resolve it whole, by
   one stamp, so the restriction can lose to a note; a kid, a card or a row a
-  parent did not touch is still written back from the form's copy; four add
-  paths never ask who a channel is for; channel notes and two phone lookups
-  still join by tile name, which a label renames. → §10.4
+  parent did not touch is still written back from the form's copy; channel
+  notes and two phone lookups still join by tile name, which a label
+  renames. → §10.4
 - The hub-mastered index freezes at `complete`; the browser sees only what a
   phone screened. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber

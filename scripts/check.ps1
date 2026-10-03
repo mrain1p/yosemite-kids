@@ -3459,6 +3459,41 @@ if ($krHand.Count -gt 0) {
     Fail-Guard "a main source resolves a kid list without KidRefs:`n$($krHand -join "`n")`nAn intersect with the kids who are left turns a list that lost its last kid into`nan empty one, and empty means everyone. Use KidRefs.scrub (what a document stores)`nor KidRefs.live (what a chip row draws)."
 }
 
+# 86. A channel enters the list through one door, and the door asks who it is for.
+#     Six places appended to the family's list and four of them asked nobody,
+#     so a bulk add landed on every kid. SourceDoor in core is the one append
+#     and the one rule for what the parent's answer becomes; the phone's
+#     rememberSourceAdder and the hub's addChannels are its two callers, and
+#     the console sends the answer. Read on code lines, because a comment
+#     naming the call is not the call.
+#     (a) No code line in app/src/main or hub/src/main/kotlin appends to the
+#         list by hand.
+$doorRoot = (Get-Location).Path + "\"
+$doorHits = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "hub/src/main/kotlin") |
+    Select-String -CaseSensitive -Pattern '(^|[^A-Za-z0-9_])(entries|sources) *([+]=|[+] *[A-Za-z(])' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } |
+    ForEach-Object { "$($_.Path.Replace($doorRoot, '').Replace('\', '/')):$($_.LineNumber): $($_.Line.Trim())" })
+if ($doorHits.Count -gt 0) {
+    Fail-Guard "a source is appended to the list outside SourceDoor.withAdded, so it lands for every kid without anyone being asked. Go through rememberSourceAdder on the phone or HubWeb.addChannels on the hub. Found:`n$($doorHits -join "`n")"
+}
+#     (b) Both doors add through SourceDoor.withAdded.
+$adderBody = [regex]::Match((Get-Content "app/src/main/java/io/yosemitekids/app/ui/SettingsChannels.kt" -Raw), '(?s)fun rememberSourceAdder\(.*?\r?\n\}\r?\n').Value
+if (-not $adderBody) { Fail-Guard "rememberSourceAdder is gone from SettingsChannels.kt; guard 86 is blind." }
+$adderCode = (($adderBody -split "\r?\n") | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (-not $adderCode.Contains("SourceDoor.withAdded(")) {
+    Fail-Guard "rememberSourceAdder no longer adds through SourceDoor.withAdded: the phone's door has its own idea of what a new channel's audience is."
+}
+$hubAdd = [regex]::Match((Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt" -Raw), '(?s)fun addChannels\(.*?\r?\n    \}\r?\n').Value
+if (-not $hubAdd) { Fail-Guard "HubWeb.addChannels is gone; guard 86 is blind." }
+$hubAddCode = (($hubAdd -split "\r?\n") | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (-not $hubAddCode.Contains("SourceDoor.withAdded(")) {
+    Fail-Guard "HubWeb.addChannels no longer adds through SourceDoor.withAdded: the console's paste lands channels outside SourceDoor."
+}
+#     (c) The console's add call sends the answer.
+if (-not (Get-Content "hub/src/main/resources/web/index.html" -Raw).Contains('api("/api/channels", { add: v, kids: addFor })')) {
+    Fail-Guard "the console's Add channels card no longer sends who the channels are for (kids: addFor), so a paste lands for every kid."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

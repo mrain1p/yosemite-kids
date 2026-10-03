@@ -18,7 +18,9 @@ import kotlinx.coroutines.withContext
  * edits) as a whitelist.txt, read one back in, or offer the whole list to the
  * community directory. [current] is a provider rather than a value so the file
  * written is whatever is on screen at the moment the row is tapped.
- * [onImport] merges parsed links into the form and returns how many were new.
+ * [onImport] hands parsed links to the screen's one door for sources
+ * (`rememberSourceAdder`), which may ask who they are for first; it reports
+ * how many landed through its second argument, once the add is done.
  *
  * Renders its own titled cards (raw-backup.png), so the caller places it
  * rather than wrapping it.
@@ -26,7 +28,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ExportSection(
     current: () -> Whitelist,
-    onImport: (Whitelist) -> Int,
+    onImport: (Whitelist, (Int) -> Unit) -> Unit,
     /** A full-backup restore replaced config.json; the form must reload from disk. */
     onConfigReplaced: () -> Unit = {}
 ) {
@@ -174,10 +176,14 @@ internal fun ExportSection(
                     WhitelistParser.parse(text)
                 }
             }.onSuccess { parsed ->
-                val added = onImport(parsed)
-                message = if (added > 0) {
-                    "Added $added new channel(s)/playlist(s) — review them below (tagged NEW)"
-                } else "Nothing new in that file"
+                // The count arrives once the door has landed them, which with
+                // two or more kids is after the parent answers who they are
+                // for; a dismissed question adds nothing and says so.
+                onImport(parsed) { added ->
+                    message = if (added > 0) {
+                        "Added $added new channel(s)/playlist(s) — find them under Channels & playlists, tagged NEW"
+                    } else "Nothing was added"
+                }
             }.onFailure { message = "Import failed: ${it.message}" }
         }
     }

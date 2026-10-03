@@ -16,6 +16,7 @@ import io.yosemitekids.app.data.Pins
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SettingsSurface
+import io.yosemitekids.app.data.SourceDoor
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistParser
@@ -1056,22 +1057,43 @@ object HubWeb {
         return doc
     }
 
-    /** Add whatever the parent pasted. Returns how many entries were understood. */
-    fun addChannels(store: HubStore, who: String, now: Long, text: String): Int {
-        val parsed = WhitelistParser.parse(text)
-        if (parsed.sources.isEmpty() && parsed.blockedVideoIds.isEmpty()) return 0
+    /**
+     * What a paste did: how many lines were [understood], and whether it was
+     * refused because every kid it was for has gone ([noSuchKid]).
+     */
+    data class Added(val understood: Int, val noSuchKid: Boolean = false)
 
+    /**
+     * Add whatever the parent pasted, for [kids]: the console's answer to
+     * "Who is this for?", or null from a page cached before it asked, which
+     * means everyone, as a paste always did.
+     *
+     * Through the door the phone's adder uses (guard 86): what the answer
+     * becomes is SourceDoor's rule - every kid is everyone, a kid deleted
+     * since is dropped - and the append keeps an entry the family already
+     * has where it is, label and audience included. Decided inside the edit,
+     * against the kids as the lock holds them, so a kid removed while the
+     * form was open is seen. An answer naming only gone kids adds nothing,
+     * not even the paste's blocked videos, and says so rather than widening
+     * the channels to everyone.
+     */
+    fun addChannels(store: HubStore, who: String, now: Long, text: String, kids: Set<String>?): Added {
+        val parsed = WhitelistParser.parse(text)
+        if (parsed.sources.isEmpty() && parsed.blockedVideoIds.isEmpty()) return Added(0)
+
+        var noSuchKid = false
         store.edit(who, now) { current ->
-            val existing = current.sources.map { it.id }.toSet()
-            current.copy(
-                // Appended, not merged in place: an entry the family already has
-                // keeps its label and its position, so re-pasting a list is a
-                // no-op rather than a reshuffle every device has to adopt.
-                sources = current.sources + parsed.sources.filter { it.id !in existing },
+            val audience = SourceDoor.audience(kids, current.profiles.map { it.id })
+            if (audience == null) {
+                noSuchKid = true
+                current
+            } else current.copy(
+                sources = SourceDoor.withAdded(current.sources, parsed.sources, audience),
                 blockedVideoIds = current.blockedVideoIds + parsed.blockedVideoIds
             )
         }
-        return parsed.sources.size + parsed.blockedVideoIds.size
+        return if (noSuchKid) Added(0, noSuchKid = true)
+        else Added(parsed.sources.size + parsed.blockedVideoIds.size)
     }
 
     fun removeChannel(store: HubStore, who: String, now: Long, id: String): Boolean {
