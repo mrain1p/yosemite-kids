@@ -1297,13 +1297,8 @@ signatures but no behaviour. Forward-only: an old build never sees `/leave`.
 
 ### 10.4 What one child sees has one owner
 
-**Why.** Four of the five add paths (Suggested channels, Discover with AI,
-Import, the console textarea) never ask who a channel is for and land it on every kid —
-the bulk paths most. The first Settings open invents a kid named "Kid" and moves the
+**Why.** The first Settings open invents a kid named "Kid" and moves the
 family's rules onto it; a second kid starts with `Limits()` — "No limits set".
-From the walk: the parent's channel list shows letter avatars for art the
-child's rail already has; "50 sources · showing first 30"; adding is an
-unlabelled "+"; the add sheet never mentions which child.
 
 **Design.**
 
@@ -1396,12 +1391,23 @@ unlabelled "+"; the add sheet never mentions which child.
   peer drops), so `withOrder` passes a channel's playlist and the renderers
   decide it, and a device that has never opened that channel draws the row
   after its first visit there, or at once if the parent pinned the playlist.
-- **One door, and the question first.** `rememberSourceAdder` is the only way
-  a source enters the list — Suggested, Discover, Import and the console paste
-  all go through it. With two or more kids the add sheet's **first** step is
-  "Who is this for?" (chips: Everyone / Emma / Leo, defaulting to the last
-  answer; the console textarea gets the same chips). The list shows channel
-  art, scrolls without a page cap, and has a labelled Add button.
+- **Done: one door, and the question first** (91047e0). Four of the five
+  add paths asked nobody and landed a channel on every kid. `SourceDoor` in
+  `:core` is now the door — `withAdded` the only append, `audience` what
+  "Who is this for?" becomes (every kid is everyone, a gone kid dropped, an
+  answer naming only gone kids refused, never widened) — and its two
+  callers are `rememberSourceAdder` (search, paste, Suggested, Discover with
+  AI, Import) and `HubWeb.addChannels` (`POST /api/channels {add, kids}`),
+  guard 86. With two or more kids the add sheet asks first, the search and
+  Suggested pages show the same chips, and Discover and Import ask in a
+  dialog, all starting from the visit's last answer; the console's paste
+  card has the chips too. The list is lazy with no cap, shows channel art
+  from the tile cache and the lookup that already ran, and has a labelled
+  Add. Left on purpose: the last answer is not written to disk (a
+  convenience is not worth a store and a backup-rules decision); a console
+  shell cached before this posts no `kids`, which is everyone, as it always
+  was; the console spells the chip taps in its own script while the hub
+  decides what the answer becomes.
 - **A first run that says what it does.** The invented "Kid" becomes an
   explicit "Add your first kid" card (name, age, colour) on the Settings
   root; a second kid starts with "Same rules as Emma" pre-ticked. The
@@ -1429,8 +1435,8 @@ unlabelled "+"; the add sheet never mentions which child.
   continue through a channel as its televisions do - the release notes owe
   them that sentence.
 
-**Proof.** The done halves name theirs. What remains — one door, a first
-run — is proved where each lands, on both faces.
+**Proof.** The done halves name theirs. What remains — a first run — is
+proved where it lands, on both faces.
 
 **Cost.** What remains is UI and stamper work with no format change. A
 `src.kids` split, if a report ever asks for it, costs a witness namespace,
