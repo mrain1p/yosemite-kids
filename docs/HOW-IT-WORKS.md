@@ -499,9 +499,12 @@ the pause, the windows, the sitting and its break, and the day for both
   a sitting `HubWatchMeter` keeps for each browser in memory and moves on
   every beat (a restart is a fresh sitting); the stopping is
   `HubStream.pump`'s per-chunk gate, which re-asks before every 2 MB. The
-  beat reply carries the refusal as `block` and the next stop as `stop`, and
-  the page reads neither yet, so a child keeps watching what is buffered
-  until the next chunk is refused and the `<video>` errors.
+  beat reply carries the refusal as `block` and the next stop as `stop`: the
+  page pauses on `block` and shows its sentence, warns once from `stop`, and
+  draws `/kid/home`'s `block` as a banner over the shelves and its `windows`
+  on the You tab (`KidSurface` "time-block"), deciding none of it. A page
+  cached from before that ignores `block` plays what is buffered until the
+  next chunk is refused.
 
 Shared arithmetic lives in `:core`: `Budget.dayMs` = min(sittings × length,
 daily cap) + bonus (guard 50); `Whitelist.limitsFor(kid, device)` resolves the
@@ -519,8 +522,8 @@ family, kid and per-device pauses to the latest (on `:app` always through
 | Pause: everyone / this kid / this device | yes / yes / yes | yes / yes / not applicable — a browser has no pairing token (declared, with reason) |
 | Minimum video length | a listing filter only; a saved list, queue or download can still play a short one | a **play refusal** — the browser is stricter here |
 | Which day it is | the device's own zone | `homeZone`, required for any window or budget; stamped only by a **phone** settings save, never settable, never from the console — so a console-only family that sets a bedtime turns every browser into "Something is not set up" with no switch to fix it |
-| Stop latency | 5 s | the next 2 MB chunk |
-| Sentences | `KidWords`, the bedtime one through `KidWords.refusal(reason, windowLabel, reopensAt)` and its times through `KidWords.clock`, and `KidNotices` — whose pause notices are `KidWords`' own, through `SessionGuard.pausedMessage` | `KidWords.refusal` with the same three arguments, its times spelled by the browser's `Accept-Language` — on a refused play (`/kid/media`'s `say`) and in `block`, which the page does not draw yet |
+| Stop latency | 5 s | the next beat (20 s), or the next 2 MB chunk for a page that ignores `block` |
+| Sentences | `KidWords`, the bedtime one through `KidWords.refusal(reason, windowLabel, reopensAt)` and its times through `KidWords.clock`, and `KidNotices` — whose pause notices are `KidWords`' own, through `SessionGuard.pausedMessage` | `KidWords.refusal` with the same three arguments, its times spelled by the browser's `Accept-Language` — on a refused play (`/kid/media`'s `say`) and in `block`, which the page draws as the home's banner and under a paused video |
 
 The minute of watching has four homes: `limits{sfx}.dailyWatchedMs`
 (milliseconds, the live figure), this device's own cell in `files/usage.json`

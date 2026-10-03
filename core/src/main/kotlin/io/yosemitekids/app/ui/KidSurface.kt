@@ -193,7 +193,7 @@ object KidSurface {
             id = "time-today",
             title = "Today",
             kind = SurfaceKind.CHROME,
-            rules = listOf("Budget.today", "KidWords.timeLeft"),
+            rules = listOf("Budget.today", "KidWords.timeLeft", "ScreenTime.remaining"),
             face = KidFace.WEB,
             webReady = true,
             onTv = false,
@@ -210,11 +210,33 @@ object KidSurface {
                 "arithmetic (SessionGuard.Snapshot on the phone, /api/state's today block on " +
                 "the console), which is a parent's question - how much has this kid watched " +
                 "today, on every screen - and deliberately a different number from the one a " +
-                "child's own tablet shows under a per-device budget.",
+                "child's own tablet shows under a per-device budget. The bar is always the day; " +
+                "the one warning before a stop comes from the hub's `stop` instead, the first " +
+                "rule that will end watching (ScreenTime.remaining), because a sitting or a " +
+                "bedtime can end it before the day does.",
             tvWhy = "The television has the time chip in the player's chrome and the rail has " +
                 "no room for a bar; a ten-foot reading of a proportion is a shape nobody " +
                 "walks across the room to check. TimeChip in Tiles.kt, amber at the same " +
                 "KidWords.LOW_SECONDS the browser uses."
+        ),
+        KidSurfaceDef(
+            id = "time-block",
+            title = "Videos off",
+            kind = SurfaceKind.CHROME,
+            rules = listOf("ScreenTime.decide", "KidWords.refusal", "KidWords.windowSpan"),
+            route = "/home",
+            webReady = true,
+            why = "What stops watching, said before the tap rather than under a video that just " +
+                "stopped. The banner is the sentence a play press would meet right now - a pause, " +
+                "a bedtime, a break, the day's end - from ScreenTime.decide and KidWords.refusal, " +
+                "the call every face makes with the same three arguments, so a bedtime is one " +
+                "sentence on the television and in the browser. The card lists the blocked times " +
+                "in the household's clock spelling (KidWords.windowSpan), every window the rules " +
+                "hold, because it describes the ordinary day and the banner describes now. A window " +
+                "marked Allow listening blocks the television and the browser outright: neither can " +
+                "play with the picture off, so neither has a sound-only mode for it to allow.",
+            tvWhy = "The banner rides the home on the television too, and the blocked-times card " +
+                "is on You, as on the phone; both are the app's BlockedBanner and BlockedWindowsCard."
         ),
         KidSurfaceDef(
             id = "home",

@@ -919,6 +919,19 @@
     document.getElementById("back").hidden = true;
     document.getElementById("searchrow").hidden = false;
 
+    // What a play press would meet right now - a pause, a bedtime, this
+    // browser's break, the day's end - said before the tap, in the hub's
+    // sentence (KidWords.refusal, the call the television makes with the same
+    // three arguments). The page decides nothing (guard 61): no block, no
+    // banner. The shelves stay, because bedtime stops playing, not browsing.
+    // KidSurface "time-block".
+    if (home.block && home.block.say) {
+      var banner = el("div", "note");
+      banner.id = "time-block";
+      banner.appendChild(el("strong", null, home.block.say));
+      main.appendChild(banner);
+    }
+
     var sections = home.sections || [];
     var drew = false;
     for (var i = 0; i < sections.length; i++) {
@@ -999,6 +1012,13 @@
     }
     main.appendChild(chips);
 
+    // The kid's blocked times, as the phone's You card lists them. Every
+    // window the rules hold, skipped tonight or not: this is the ordinary
+    // day, and the home's banner is what is true now.
+    if (state.home && state.home.windows && state.home.windows.length) {
+      main.appendChild(blockedTimes(state.home.windows));
+    }
+
     for (var i = 0; i < shelves.length; i++) {
       (function (s) {
         var open = state.openShelf === s.id && s.count > 0;
@@ -1024,6 +1044,25 @@
       })(shelves[i]);
     }
     state.view = "you";
+  }
+
+  /**
+   * One chip per blocked window: its name and when it runs, both as the hub
+   * spelled them (KidWords.windowLabel and windowSpan, in this household's
+   * clock). Chips because they are the strip the page already has; nothing
+   * here is tappable, and nothing is chosen - the hub sends every window and
+   * the page lists every window (guard 61). KidSurface "time-block".
+   */
+  function blockedTimes(windows) {
+    var row = el("div", "chips");
+    row.id = "time-block-times";
+    for (var i = 0; i < windows.length; i++) {
+      var chip = el("span", "chip");
+      chip.appendChild(el("span", null, windows[i].label));
+      chip.appendChild(el("span", "sub", windows[i].span));
+      row.appendChild(chip);
+    }
+    return row;
   }
 
   /**
@@ -1499,7 +1538,9 @@
    *
    * The hub credits the time IT has seen pass, so this call is what makes a
    * browser's minutes count against a daily budget at all -- and the answer
-   * carries the countdown back, which is why the pill is never stale.
+   * carries the countdown back, which is why the pill is never stale. It
+   * carries the hub's `block` and `stop` too, so a video playing across a
+   * bedtime or into a break stops within a beat, buffered video or not.
    */
   function beat(video, meta) {
     fetch("/kid/progress", {
@@ -1515,15 +1556,27 @@
       return r.ok ? r.json() : null;
     }).then(function (body) {
       if (!body) return;
-      if (typeof body.budgetMinutes === "number") {
-        showTime(body);
-        // The one warning, once a sitting. `low` and the sentence both come
-        // from the hub, so "when does amber start" is answered in one place
-        // rather than by a threshold spelled here and another on the phone.
-        if (body.low && body.leftMinutes > 0 && !state.warned) {
-          state.warned = true;
-          toast(body.say + " today");
-        }
+      if (typeof body.budgetMinutes === "number") showTime(body);
+      // The hub said stop - a bedtime began, this browser's break came due,
+      // the day ran out, a grown-up paused: obey, decide nothing (guard 61).
+      // Pausing fires onpause, which stops the beating. A page that missed
+      // this is stopped anyway, at the next chunk /kid/media refuses.
+      if (body.block) {
+        video.pause();
+        var why = document.getElementById("playWhy");
+        if (why && body.block.say) why.textContent = body.block.say;
+        if (state.home) state.home.block = body.block;
+        return;
+      }
+      // The one warning, once a video, before whichever rule ends watching
+      // first - this browser's sitting, a bedtime or the day. `stop`, `low`
+      // and the sentence all come from the hub, so "when does amber start" is
+      // answered in one place rather than by a threshold spelled here and
+      // another on the phone. Not "... today": the stop may be a sitting.
+      var warn = body.stop;
+      if (warn && warn.low && warn.seconds > 0 && !state.warned) {
+        state.warned = true;
+        toast(warn.say);
       }
     }).catch(function () { /* one missed beat is not an event */ });
   }

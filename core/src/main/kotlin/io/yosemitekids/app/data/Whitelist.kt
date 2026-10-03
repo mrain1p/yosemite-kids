@@ -147,8 +147,11 @@ data class TimeWindow(
      * usually want the plain block, and no window a parent already configured
      * quietly loosens on upgrade.
      *
-     * Phones only, like listening itself — a TV can't play with its panel off,
-     * so a TV enforces every window outright whatever this says.
+     * Phones only, like listening itself. A television and a browser enforce
+     * every window outright whatever this says, because neither can play with
+     * the picture off: a TV's panel is the picture, and a page cannot play
+     * with a tablet's screen locked. Both ask `ScreenTime.decide` as a viewer
+     * that is not listening, and guard 84 holds the hub to that.
      */
     val allowListening: Boolean = false
 )
