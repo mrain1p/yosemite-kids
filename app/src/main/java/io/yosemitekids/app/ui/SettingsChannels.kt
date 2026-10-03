@@ -36,7 +36,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.TIME_MULTIPLIERS
 import io.yosemitekids.app.data.WhitelistEntry
@@ -82,11 +84,14 @@ internal sealed class SourceFilter {
     data class Kid(val id: String) : SourceFilter()
 
     /**
-     * Assigned only to kids who no longer exist. The per-kid chips refuse to
-     * untick the last kid, so the only way here is removing a kid a source
-     * was reserved for — and then the source silently shows nowhere.
+     * A list naming no kid the family has — in practice
+     * [KidRefs.PROFILE_NONE], which removing the only kid a source was for
+     * leaves behind ([KidRefs.reserved]). Hidden from every kid until a
+     * parent picks who gets it. Stable now that no writer rewrites it: the
+     * form's autosave used to widen it to everyone 1.5 s later, so this tab
+     * showed a source for exactly as long as it took to look.
      */
-    object Nobody : SourceFilter()
+    object Reserved : SourceFilter()
 }
 
 internal enum class SourceSort(val label: String) {
@@ -127,16 +132,22 @@ internal class ChannelListState {
 internal fun sourceKindLabel(entry: WhitelistEntry): String =
     if (entry.kind == SourceKind.PLAYLIST) "Playlist" else "Channel"
 
+/** No kid of this family can see [entry]: the Reserved tab's rows. See [KidRefs.reserved]. */
+internal fun sourceReserved(entry: WhitelistEntry, profiles: List<Profile>): Boolean =
+    KidRefs.reserved(entry.profileIds, profiles.map { it.id }.toSet())
+
 /**
  * Who sees [entry], as the row spells it: the kid's name in a one-kid family,
- * "Everyone", the named kids, or "Nobody" (see [SourceFilter.Nobody]).
+ * "Everyone", the named kids, or Reserved (see [SourceFilter.Reserved]).
  */
 internal fun sourceAudience(entry: WhitelistEntry, profiles: List<Profile>): String {
     val everyone = if (profiles.size == 1) profiles[0].name else "Everyone"
-    if (entry.profileIds.isEmpty()) return everyone
+    // A family with no kids sees every channel, whatever its list says, so
+    // nothing reads as Reserved there (KidRefs.reserved agrees).
+    if (entry.profileIds.isEmpty() || profiles.isEmpty()) return everyone
     val live = profiles.filter { it.id in entry.profileIds }
     return when {
-        live.isEmpty() -> "Nobody"
+        live.isEmpty() -> SettingsSurface.RESERVED_TAB
         live.size == profiles.size -> everyone
         else -> live.joinToString(", ") { it.name }
     }
@@ -148,11 +159,12 @@ internal fun sourceMetaTail(entry: WhitelistEntry, profiles: List<Profile>, isNe
 
 /**
  * The whole meta line, as one sentence in one colour. A source no kid can see
- * says so plainly rather than spelling it "Channel · Nobody": the row is a
- * problem to fix, and the kind of source is not the news.
+ * says so plainly, and says what to do, rather than spelling it "Channel ·
+ * Reserved": the row is a problem to fix, and the kind of source is not the
+ * news. The console's row reads the same words from `/api/state`.
  */
 internal fun sourceMetaLine(entry: WhitelistEntry, profiles: List<Profile>, isNew: Boolean): String =
-    if (sourceAudience(entry, profiles) == "Nobody") "No kid can see this"
+    if (sourceReserved(entry, profiles)) SettingsSurface.RESERVED_ROW
     else "${sourceKindLabel(entry)} · ${sourceMetaTail(entry, profiles, isNew)}"
 
 /**
@@ -184,8 +196,7 @@ internal fun filterSources(
             SourceFilter.Everyone ->
                 e.profileIds.isEmpty() || profiles.all { it.id in e.profileIds }
             is SourceFilter.Kid -> e.profileIds.isEmpty() || filter.id in e.profileIds
-            SourceFilter.Nobody ->
-                e.profileIds.isNotEmpty() && profiles.none { it.id in e.profileIds }
+            SourceFilter.Reserved -> sourceReserved(e, profiles)
         }
         byTab && (q.isEmpty() || nameOf(e).contains(q, ignoreCase = true) ||
             e.id.contains(q, ignoreCase = true))
@@ -400,6 +411,12 @@ internal fun ChannelsSection(
     // Text tabs, not chips: the design draws them as a quiet row of words
     // with the active one in teal, and it scrolls sideways so a family of
     // four does not wrap it into a block.
+    //
+    // Reserved only while it holds something, or while it is the open tab
+    // (so picking a kid for its last row does not pull the tab out from
+    // under the parent). It used to be offered always and was almost always
+    // empty.
+    val reservedCount = entries.count { sourceReserved(it, profiles) }
     val tabs = buildList {
         add(SourceFilter.All to "All")
         add(SourceFilter.Channels to "Channels")
@@ -409,13 +426,25 @@ internal fun ChannelsSection(
             add(SourceFilter.Everyone to "Everyone")
             profiles.forEach { add(SourceFilter.Kid(it.id) to it.name) }
         }
-        add(SourceFilter.Nobody to "Nobody sees")
+        if (reservedCount > 0 || state.filter == SourceFilter.Reserved) {
+            add(SourceFilter.Reserved to SettingsSurface.RESERVED_TAB)
+        }
     }
     TextTabs(tabs = tabs, selected = state.filter, scrollable = true) { filter ->
         state.filter = filter
         state.shown = SOURCES_PER_PAGE
     }
     SettingsDivider()
+    // What the tab is for, said once above its rows, in the amber the rows
+    // themselves carry: each one is a decision a parent still owes.
+    if (state.filter == SourceFilter.Reserved && reservedCount > 0) {
+        Text(
+            SettingsSurface.RESERVED_THESE,
+            style = MaterialTheme.typography.bodySmall,
+            color = WarningAmber,
+            modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp)
+        )
+    }
 
     // The count line and the sort, 4dp further in than the page padding. It
     // stays put in select mode: what is being selected out of how many is
@@ -482,6 +511,12 @@ internal fun ChannelsSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 12.dp)
         )
+        visible.isEmpty() && state.filter == SourceFilter.Reserved && state.query.isBlank() -> Text(
+            "Nothing is reserved. Every channel has a kid who can see it.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 12.dp)
+        )
         visible.isEmpty() -> Text(
             "No sources match.",
             style = MaterialTheme.typography.bodyMedium,
@@ -493,7 +528,7 @@ internal fun ChannelsSection(
             rows.forEachIndexed { i, entry ->
                 val picked = entry.id in state.selected
                 val isNew = entry.id in newIds
-                val stranded = sourceAudience(entry, profiles) == "Nobody"
+                val reserved = sourceReserved(entry, profiles)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -525,14 +560,14 @@ internal fun ChannelsSection(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        // One line, one colour: amber when nothing can see it,
+                        // One line, one colour: amber when no kid can see it,
                         // green while it is new, grey otherwise. Teal is
-                        // reserved for what a parent can press.
+                        // kept for what a parent can press.
                         Text(
                             sourceMetaLine(entry, profiles, isNew),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                             color = when {
-                                stranded -> WarningAmber
+                                reserved -> WarningAmber
                                 isNew -> SettingsSuccess
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -845,7 +880,18 @@ internal fun SourcePage(
             )
             SettingsDivider()
             Text("Who can see it", style = MaterialTheme.typography.labelLarge)
-            if (profiles.size >= 2) {
+            // A reserved source gets the chips even in a one-kid family: the
+            // kid it was for is gone, and without them the parent had no way
+            // to hand it to the kid who is left.
+            val reserved = sourceReserved(entry, profiles)
+            if (reserved) {
+                Text(
+                    SettingsSurface.RESERVED_THIS,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarningAmber
+                )
+            }
+            if (profiles.size >= 2 || reserved) {
                 KidToggleChips(
                     profiles = profiles,
                     selectedIds = entry.profileIds,

@@ -77,12 +77,12 @@ internal data class SettingsForm(
             ai.reviewIncompleteChecks != baseline.ai.reviewIncompleteChecks ||
             screeningJudgmentChanged(baseline.profiles, profiles)
         val finalAi = if (judgingChanged) ai.copy(rulesVersion = baseline.ai.rulesVersion + 1) else ai
-        // A removed kid must not linger: entries owned only by them fall back
-        // to everyone, their per-video rulings and device assignment are dropped.
-        val validIds = profiles.map { it.id }.toSet()
-        fun scrub(overlay: Map<String, Set<String>>) = overlay
-            .mapValues { (_, pids) -> pids.intersect(validIds) }
-            .filterValues { it.isNotEmpty() }
+        // A removed kid's references are resolved by ConfigStamp.stamped
+        // through KidRefs, in the same write: the channels only they could
+        // see become Reserved, never everyone (guard 85), and their rulings
+        // and device assignment go. This used to intersect each list with the
+        // kids left, which turned a reserved channel into everyone on the
+        // first tap after the merge reserved it - and that answer won.
         // baseline.copy, never a fresh Whitelist(...). A positional constructor
         // silently defaults out any field this form does not name, and the form
         // does not name the sync blob — so every autosave, every close and
@@ -90,10 +90,7 @@ internal data class SettingsForm(
         // and the merge would never have run on the primary path. Copying
         // inherits whatever the model grows next, too.
         return baseline.copy(
-            sources = sources.map { e ->
-                if (e.profileIds.isEmpty()) e
-                else e.copy(profileIds = e.profileIds.intersect(validIds))
-            },
+            sources = sources,
             blockedVideoIds = blockedVideoIds,
             limits = limits,
             // Stamped by the phone that first sets a bedtime or a budget, and
@@ -110,13 +107,13 @@ internal data class SettingsForm(
             ai = finalAi,
             aiAllowedVideoIds = aiAllowedVideoIds,
             profiles = profiles,
-            blockedFor = scrub(blockedFor),
-            allowedFor = scrub(allowedFor),
-            deviceProfiles = deviceProfiles.filterValues { it in validIds },
-            // Not scrubbed against the kids: a freeze is about a SCREEN and
-            // outlives any child who happens to be assigned to it — filtering
-            // it by profile would quietly thaw a television when a kid was
-            // removed.
+            blockedFor = blockedFor,
+            allowedFor = allowedFor,
+            deviceProfiles = deviceProfiles,
+            // Not resolved against the kids anywhere: a freeze is about a
+            // SCREEN and outlives any child who happens to be assigned to it -
+            // filtering it by profile would quietly thaw a television when a
+            // kid was removed.
             devicePaused = devicePaused,
             masterDeviceToken = masterDeviceToken,
             sponsorSkip = sponsorSkip,

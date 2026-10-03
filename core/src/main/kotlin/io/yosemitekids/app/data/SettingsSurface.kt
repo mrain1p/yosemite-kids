@@ -212,6 +212,22 @@ object SettingsSurface {
      */
     val PARENT_ONLY: List<String> = emptyList()
 
+    /**
+     * A channel reserved for a kid who is gone ([KidRefs.reserved]), in the
+     * words both faces draw it with: the phone's tab, its row and its source
+     * page, and the console's channel row. The hub sends them in `/api/state`
+     * with the reserved ids, so the console never spells them, nor decides
+     * which channels they belong to.
+     */
+    const val RESERVED_TAB = "Reserved"
+    const val RESERVED_ROW = "Reserved — pick who gets it"
+    const val RESERVED_THESE = "Reserved for a kid who is gone — pick who gets these"
+    const val RESERVED_THIS = "Reserved for a kid who is gone — pick who gets it"
+
+    /** What removing a kid does to their channels, said in both faces' removal confirmations. */
+    const val KID_REMOVAL_NOTE =
+        "Channels only they could see stay hidden, under Reserved, until you pick who gets them."
+
     val sections: List<SettingsSection> = listOf(
 
         // --- Kids ---------------------------------------------------------

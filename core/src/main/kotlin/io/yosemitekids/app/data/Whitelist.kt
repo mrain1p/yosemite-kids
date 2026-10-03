@@ -21,7 +21,9 @@ data class WhitelistEntry(
     /**
      * Which kids see this source. Empty = everyone, including kids added
      * later — so a family that never touches the per-kid switches shares one
-     * list, and adding a channel defaults to all.
+     * list, and adding a channel defaults to all. [KidRefs.PROFILE_NONE] =
+     * reserved for a kid who is gone: hidden from every kid until a parent
+     * picks who gets it.
      */
     val profileIds: Set<String> = emptySet(),
     /**
@@ -43,6 +45,52 @@ data class WhitelistEntry(
 ) {
     fun visibleTo(profileId: String?): Boolean =
         profileIds.isEmpty() || profileId == null || profileId in profileIds
+}
+
+/**
+ * What a list of kids becomes when kids are removed. One rule, because three
+ * had grown: the merge wrote the sentinel, the console kept the stale id, and
+ * the phone's autosave intersected the list down to empty - everyone - on the
+ * first tap after the merge, and won.
+ *
+ * An empty list means everyone and stays everyone. A list keeps the kids who
+ * are left. A list that loses its last kid becomes [PROFILE_NONE]: reserved,
+ * hidden from every kid until a parent picks who gets it. A list is never
+ * widened to empty, because empty means everyone, and a channel restricted to
+ * a removed fourteen-year-old must not become the six-year-old's.
+ *
+ * Exactly two traversals call it (guard 85): `ConfigStamp.stamped`, through
+ * [Whitelist.withKidRefsTo], so every write on every face resolves a removed
+ * kid in the same write that removed them; and `ConfigMerge.scrubReferences`,
+ * its JSON twin after every merge, which may not round-trip through this model
+ * (sync skill §2.6). `DeletedKidTest` holds the two to one answer.
+ *
+ * Older builds read the sentinel the same way: it is never a valid 8-hex id,
+ * so [WhitelistEntry.visibleTo] answers false for every kid. A family with no
+ * kids sees every channel (`visibleTo(null)`), so nothing is [reserved] there.
+ */
+object KidRefs {
+    /** Reserved for a kid who is gone. Never a valid profile id. */
+    const val PROFILE_NONE = "-"
+
+    /** What a document stores for [listed] once only [valid] kids exist. */
+    fun scrub(listed: Set<String>, valid: Set<String>): Set<String> {
+        if (listed.isEmpty()) return listed
+        val kept = live(listed, valid)
+        return if (kept.isEmpty()) setOf(PROFILE_NONE) else kept
+    }
+
+    /**
+     * The kids of [listed] who exist, in order: what a chip row draws as on.
+     * The sentinel and a stale id count as nobody, so picking a kid for a
+     * reserved channel starts from no kid rather than from a phantom one.
+     */
+    fun live(listed: Set<String>, valid: Set<String>): Set<String> =
+        listed.filterTo(LinkedHashSet()) { it in valid }
+
+    /** A list that names no kid this family has: Reserved, on both faces. */
+    fun reserved(listed: Set<String>, valid: Set<String>): Boolean =
+        valid.isNotEmpty() && listed.isNotEmpty() && listed.none { it in valid }
 }
 
 /** Chip cycle order in settings: tap steps through these, long-press resets to 100. */
@@ -579,6 +627,35 @@ data class Whitelist(
     fun allowedIdsFor(profileId: String?): Set<String> =
         if (profileId == null) aiAllowedVideoIds
         else aiAllowedVideoIds + allowedFor.filterValues { profileId in it }.keys
+
+    /**
+     * This document with every reference to a kid outside [valid] resolved
+     * by [KidRefs]: a channel's list through [KidRefs.scrub], a per-kid ruling
+     * and a device's assignment dropped. The model twin of
+     * `ConfigMerge.scrubReferences`, and `ConfigStamp.stamped` is its caller,
+     * so a removed kid is resolved in the write that removed them (guard 85).
+     * This very object when nothing names a kid outside [valid], which is
+     * every save but the one that removes a kid.
+     */
+    fun withKidRefsTo(valid: Set<String>): Whitelist {
+        val src = sources.map { e ->
+            val scrubbed = KidRefs.scrub(e.profileIds, valid)
+            if (scrubbed == e.profileIds) e else e.copy(profileIds = scrubbed)
+        }
+        fun overlay(m: Map<String, Set<String>>) =
+            m.mapValues { (_, kids) -> KidRefs.live(kids, valid) }.filterValues { it.isNotEmpty() }
+        val blocked = overlay(blockedFor)
+        val allowed = overlay(allowedFor)
+        val devices = deviceProfiles.filterValues { it in valid }
+        if (src == sources && blocked == blockedFor && allowed == allowedFor && devices == deviceProfiles) return this
+        return copy(sources = src, blockedFor = blocked, allowedFor = allowed, deviceProfiles = devices)
+    }
+
+    /** The channels no kid of this family can see: the Reserved tab, on both faces. */
+    fun reservedSources(): List<WhitelistEntry> {
+        val kids = profiles.map { it.id }.toSet()
+        return sources.filter { KidRefs.reserved(it.profileIds, kids) }
+    }
 }
 
 /**

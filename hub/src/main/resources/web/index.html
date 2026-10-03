@@ -106,6 +106,9 @@
   /* Not `.warn`: that class is the block-level warning banner, and a tone
      word that also carries a box is how a two-word state grew a border. */
   button.tile .state.amber { color: var(--warn); }
+  /* A channel reserved for a kid who is gone: the phone draws the same row in
+     its amber, because it is a decision the parent still owes, not an error. */
+  .sub.reserved { color: var(--warn); }
   /* A row that goes somewhere. The li keeps the divider so these sit in the
      same rhythm as the rows that do not. */
   ul.rows > li.tap { padding: 0; }
@@ -1853,7 +1856,8 @@
     var line = el("div", "line");
     line.appendChild(el("div", "sub grow",
       "Removing " + (k.name || "this kid") + " takes their rules, their bonus " +
-      "minutes and their blocked times with them, on every device."));
+      "minutes and their blocked times with them, on every device." +
+      (state.reserved && state.reserved.removal ? " " + state.reserved.removal : "")));
     line.appendChild(button("Remove", "quiet", function () {
       if (!window.confirm("Remove " + (k.name || "this kid") + " from every device?")) {
         return Promise.resolve();
@@ -1952,6 +1956,14 @@
       li.appendChild(note);
 
       if (kids().length) {
+        // Which rows are reserved, and what to say, come from the hub
+        // (KidRefs and SettingsSurface): this page decides neither.
+        var reserved = state.reserved || {};
+        if ((reserved.ids || []).indexOf(e.id) >= 0) {
+          var rsv = el("div", "sub reserved", reserved.one);
+          rsv.style.marginTop = "8px";
+          li.appendChild(rsv);
+        }
         var vis = el("div", "line");
         vis.style.marginTop = "8px";
         vis.appendChild(el("span", "sub", "Visible to"));

@@ -254,7 +254,7 @@ What that costs, and what a future session has to remember:
 | Positional rank starting at 0 | Zero means "no stamp", so a legacy document's first channel silently disappears |
 | An empty container written differently from `toJson` | A document merges against itself as "changed", and the sweep pushes forever |
 | A settings-open guard | Reconciliation stops while a parent leaves Settings open, and it never covered `POST /config` anyway |
-| Scrub emptying `profileIds` | `visibleTo` fails open and a kid sees a channel meant for an older sibling |
+| A kid list resolved by anything but `KidRefs.scrub` — an intersect with the kids left, in a face or in the merge | A list that lost its last kid comes out empty, `visibleTo` fails open, and a kid sees a channel meant for an older sibling. The stamper (`Whitelist.withKidRefsTo`) and the merge (`scrubReferences`) both call the rule, so every write and every merge write the sentinel instead (guard 85, `DeletedKidTest`) |
 | The form adopts a save as its baseline and not as its state | The next tap tombstones whatever the stamper carried in (a co-parent's channel), and "changed screening" appears in the feed on every tap |
 
 ## 6. The half-upgraded household

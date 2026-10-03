@@ -3064,6 +3064,38 @@ grep -qF "ScreenTime.afterTick(" <<<"$wm84_code" ||
 if grep -qE "listening[[:space:]]*=[[:space:]]*true" <<<"$hp84_code"; then
   guard_fail "HubPolicy asks ScreenTime as if a browser were listening with the screen off. It cannot, so an Allow-listening window must block it outright."
 fi
+# 85. A kid who is gone is resolved in one place, and never to everyone.
+#     A deleted kid used to be resolved three ways. The merge wrote the
+#     PROFILE_NONE sentinel (hidden from every kid), the console kept the
+#     stale id (hidden by accident), and the phone's autosave intersected the
+#     list down to EMPTY - which means everyone - on the first tap after the
+#     merge, stamped it, and won. One rule now says what a kid list becomes
+#     when kids go, KidRefs.scrub in core's Whitelist.kt, and exactly two
+#     traversals call it: ConfigStamp.stamped through Whitelist.withKidRefsTo
+#     (every write, on every face) and ConfigMerge.scrubReferences (the JSON
+#     twin the sync skill requires, after every merge). So the sentinel is
+#     declared once, both traversals name the rule, and no main source
+#     intersects a kid list by hand. DeletedKidTest holds the two traversals
+#     to one answer; this holds them to the rule.
+kr_model=core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt
+kr_merge=core/src/main/kotlin/io/yosemitekids/app/data/ConfigMerge.kt
+kr_stamp=core/src/main/kotlin/io/yosemitekids/app/data/ConfigStamp.kt
+grep -q "^object KidRefs" "$kr_model" || guard_fail "guard 85 cannot find object KidRefs in $kr_model; it is blind."
+kr_decl=$(grep -rl --include=*.kt "const val PROFILE_NONE" app/src/main core/src/main crawl/src/main hub/src/main || true)
+[ "$kr_decl" = "$kr_model" ] || guard_fail "the PROFILE_NONE sentinel must be declared exactly once, in KidRefs ($kr_model). Declared in: ${kr_decl:-nowhere}"
+#     On code lines, because a comment naming the call is not the call.
+kr_scrub=$(sed -n '/fun scrubReferences(/,/^    }/p' "$kr_merge" | grep -vE "^[[:space:]]*(//|\*|/\*)" || true)
+[ -n "$kr_scrub" ] || guard_fail "guard 85 cannot find fun scrubReferences( in $kr_merge; it is blind."
+grep -qF "KidRefs.scrub(" <<<"$kr_scrub" || guard_fail "ConfigMerge.scrubReferences resolves a kid list without KidRefs.scrub, so the merge and the stamper can disagree about a deleted kid again."
+kr_stamp_code=$(grep -vE "^[[:space:]]*(//|\*|/\*)" "$kr_stamp" || true)
+grep -qF "withKidRefsTo(" <<<"$kr_stamp_code" || guard_fail "ConfigStamp.stamped resolves a kid list without KidRefs (no withKidRefsTo call), so a save on one face can widen a deleted kid's channel to everyone."
+kr_hand=$(grep -rnE --include=*.kt "profileIds[^=]*[.]intersect[(]|[.]intersect[(]valid" app/src/main core/src/main hub/src/main | grep -v "/data/Whitelist.kt:" || true)
+[ -z "$kr_hand" ] ||
+  guard_fail "a main source resolves a kid list without KidRefs:
+$kr_hand
+An intersect with the kids who are left turns a list that lost its last kid into
+an empty one, and empty means everyone. Use KidRefs.scrub (what a document stores)
+or KidRefs.live (what a chip row draws)."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

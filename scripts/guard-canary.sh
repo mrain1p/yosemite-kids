@@ -284,6 +284,8 @@ PLAYER=app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt
 WARM=app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt
 PICKER=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
 SETTINGSUI=app/src/main/java/io/yosemitekids/app/ui/Settings.kt
+MERGE=core/src/main/kotlin/io/yosemitekids/app/data/ConfigMerge.kt
+FORM=app/src/main/java/io/yosemitekids/app/ui/SettingsForm.kt
 PLANFILE=docs/PLAN-canary
 
 echo "== breaking things on purpose, one at a time"
@@ -672,6 +674,20 @@ canary 84 "$GUARD" \
   "a bedtime tested beside the engine instead of inside it" \
   "a screen-time rule is evaluated outside ScreenTime" \
   'sed -i "/    private fun week(now: Long)/i\    private val canaryWindow = TimeWindows.activeAt(emptyList(), 1, 0)" "$GUARD"'
+
+# A kid who is gone, resolved by a rule of the merge's own again. The exact
+# call is renamed rather than wrapped, so no superstring of it survives.
+canary 85 "$MERGE" \
+  "the merge resolving a deleted kid by a rule of its own" \
+  "resolves a kid list without KidRefs" \
+  'sed -i "s/KidRefs[.]scrub(/KidRefz.scrub(/" "$MERGE"'
+
+# The other half: the phone's autosave intersecting a kid list by hand, the
+# shape that turned a reserved channel into everyone 1.5 s after the merge.
+canary 85 "$FORM" \
+  "the phone's autosave intersecting a kid list by hand again" \
+  "resolves a kid list without KidRefs" \
+  'sed -i "s/fun toConfig(baseline: Whitelist): Whitelist {/fun toConfig(baseline: Whitelist): Whitelist { val canary = sources.map { it.profileIds.intersect(emptySet()) }/" "$FORM"'
 
 echo
 if [ "$failed" -gt 0 ]; then

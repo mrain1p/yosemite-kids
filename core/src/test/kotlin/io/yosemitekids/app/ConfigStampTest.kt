@@ -215,7 +215,10 @@ class ConfigStampTest {
         // away reports itself: a freeze is a daily action, far likelier to land
         // while a co-parent has the form open, and it already has units of
         // its own to resolve by.
-        val base = config(deviceProfiles = mapOf(DEV to "k1"))
+        //
+        // A kid the family has: an assignment to an id nobody holds is a stale
+        // reference, and the stamper resolves those in whatever write meets them.
+        val base = config(deviceProfiles = mapOf(DEV to "k1"), profiles = listOf(Profile(id = "k1", name = "Leo")))
         val frozen = base.copy(devicePaused = mapOf(DEV to T0 + 3_600_000))
         assertEquals(
             setOf(ConfigStamp.devPause(DEV)),

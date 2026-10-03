@@ -6,6 +6,7 @@ import io.yosemitekids.app.data.ChannelIndex
 
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigMerge
+import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Page
 import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.Where
@@ -657,15 +658,61 @@ class HubWebTest {
 
     @Test
     fun aChannelsPerKidVisibilityCanBeSetFromTheBrowser() {
+        // A kid the family has: a channel restricted to an id nobody holds is
+        // reserved by the stamper now, not stored as sent.
+        seedFamily()
         val session = signIn()!!
         post("/api/channels", JSONObject().put("add", "@One").toString(), session)
         val edit = JSONObject().put("id", "@One").put("multiplier", 50)
-            .put("kids", org.json.JSONArray().put("k1"))
+            .put("kids", org.json.JSONArray().put("11111111"))
         assertEquals(200, post("/api/channels", JSONObject().put("edit", edit).toString(), session).first)
 
-        val e = store.load().sources.single()
+        val e = store.load().sources.single { it.id == "@One" }
         assertEquals(50, e.timeMultiplierPercent)
-        assertEquals(setOf("k1"), e.profileIds)
+        assertEquals(setOf("11111111"), e.profileIds)
+    }
+
+    @Test
+    fun removingAKidInTheBrowserReservesTheirChannels() {
+        // The console sends the kid list without Mia and nothing else. Her
+        // channel used to keep her stale id - hidden by accident - and is
+        // now reserved by the stamper in the same write, as on the phone.
+        seedFamily()
+        val session = signIn()!!
+        val leo = JSONObject().put("id", "11111111").put("name", "Leo")
+        assertEquals(
+            200,
+            post("/api/config", JSONObject().put("profiles", org.json.JSONArray().put(leo)).toString(), session).first
+        )
+
+        val sibling = store.load().sources.single { it.id == "UCccc" }
+        assertEquals("reserved, not everyone and not a stale id", setOf(KidRefs.PROFILE_NONE), sibling.profileIds)
+
+        val reserved = JSONObject(call("/api/state", cookie = session).second).getJSONObject("reserved")
+        assertEquals(listOf("UCccc"), (0 until reserved.getJSONArray("ids").length()).map { reserved.getJSONArray("ids").getString(it) })
+        assertEquals(SettingsSurface.RESERVED_THIS, reserved.getString("one"))
+        assertEquals(SettingsSurface.KID_REMOVAL_NOTE, reserved.getString("removal"))
+    }
+
+    @Test
+    fun pickingAKidForAReservedChannelInTheBrowserDropsTheSentinel() {
+        // What the page sends for a reserved row: the list it was drawn from,
+        // the sentinel, plus the kid that was tapped.
+        seedFamily()
+        val session = signIn()!!
+        val edit = JSONObject().put("id", "UCaaa")
+            .put("kids", org.json.JSONArray().put(KidRefs.PROFILE_NONE).put("11111111"))
+        assertEquals(200, post("/api/channels", JSONObject().put("edit", edit).toString(), session).first)
+        assertEquals(setOf("11111111"), store.load().sources.single { it.id == "UCaaa" }.profileIds)
+    }
+
+    @Test
+    fun aStaleKidSentFromAnOldTabIsReservedNotKept() {
+        seedFamily()
+        val session = signIn()!!
+        val edit = JSONObject().put("id", "UCaaa").put("kids", org.json.JSONArray().put("deadbeef"))
+        assertEquals(200, post("/api/channels", JSONObject().put("edit", edit).toString(), session).first)
+        assertEquals(setOf(KidRefs.PROFILE_NONE), store.load().sources.single { it.id == "UCaaa" }.profileIds)
     }
 
     // --- versions ----------------------------------------------------------

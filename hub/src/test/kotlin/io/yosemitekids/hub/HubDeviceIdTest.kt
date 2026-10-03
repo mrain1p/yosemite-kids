@@ -1,6 +1,7 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ConfigJson
+import io.yosemitekids.app.data.Profile
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -53,6 +54,12 @@ class HubDeviceIdTest {
         tokens = HubTokens(dir)
         server = HubServer(store, tokens, 0, ADMIN, "/data") { T }
         port = server.start()
+        // The kids the devices are assigned to. An assignment to an id the
+        // family does not hold is a stale reference, and every stamped write
+        // drops it (KidRefs), so these have to exist for the key to be tested.
+        store.edit("test", T) {
+            it.copy(profiles = listOf(Profile(id = "leo", name = "Leo"), Profile(id = "noa", name = "Noa")))
+        }
     }
 
     @After

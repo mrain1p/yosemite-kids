@@ -321,6 +321,18 @@ object HubWeb {
             // bookkeeping, and until now nothing rendered it anywhere but the
             // phone. See [changesJson].
             .put("changes", changesJson(config))
+            // The channels no kid of this family can see, and the words to mark
+            // them with. Decided here by KidRefs, worded by SettingsSurface,
+            // so the console neither re-derives which rows are reserved nor
+            // spells them differently from the phone.
+            .put(
+                "reserved",
+                JSONObject()
+                    .put("ids", JSONArray(config.reservedSources().map { it.id }))
+                    .put("these", SettingsSurface.RESERVED_THESE)
+                    .put("one", SettingsSurface.RESERVED_THIS)
+                    .put("removal", SettingsSurface.KID_REMOVAL_NOTE)
+            )
             // Today, per kid, decided where every other face's day is decided.
             .put("today", todayJson(config, policy))
             // What the AI is holding back, and what it blocked. Null on a hub
@@ -630,6 +642,11 @@ object HubWeb {
      * where absence means the default. Turning a rule off from the browser is
      * therefore a delete, and it has to be — the alternative is a control that
      * can be set and never cleared.
+     *
+     * A patch that sends `profiles` without a kid needs no scrub here:
+     * `HubStore.edit` stamps through `ConfigStamp.stamped`, which resolves
+     * that kid's channels to the Reserved sentinel, and drops their rulings
+     * and device assignments, in the same write (KidRefs, guard 85).
      */
     fun applyPatch(
         store: HubStore,

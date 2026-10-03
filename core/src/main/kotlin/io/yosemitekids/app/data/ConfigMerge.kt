@@ -1122,13 +1122,6 @@ object ConfigMerge {
         "homeZone"
     )
 
-    /**
-     * A kid whose id no longer exists cannot be referenced. The sentinel is
-     * never a valid 8-hex id, so `visibleTo` answers false for every kid —
-     * the entry is hidden rather than shown to everyone.
-     */
-    const val PROFILE_NONE = "-"
-
     private fun stripKey(root: JSONObject) {
         root.optJSONObject("ai")?.remove("apiKey")
     }
@@ -1550,25 +1543,22 @@ object ConfigMerge {
      * state a merge can produce, the same video blocked *and* allowed for one
      * kid.
      *
-     * The critical part is what happens to an entry whose kid list becomes
-     * empty *by scrubbing*: it must NOT fall back to the "visible to everyone"
-     * meaning an empty list normally carries. That fails open, so a channel
-     * restricted to a removed fourteen-year-old would become visible to the
-     * six-year-old. It gets the [PROFILE_NONE] sentinel instead and is hidden
-     * until a parent assigns someone.
+     * What a channel's kid list becomes is [KidRefs.scrub]'s to say, not
+     * this function's: an entry whose list loses its last kid must NOT fall
+     * back to the "visible to everyone" meaning an empty list carries, and
+     * the stamper resolves the same list the same way through
+     * `Whitelist.withKidRefsTo` on every write. This is that rule's JSON
+     * twin, because the merge may not round-trip through the model (sync
+     * skill §2.6); `DeletedKidTest` holds the two to one answer, and guard
+     * 85 holds both to the rule.
      */
     internal fun scrubReferences(root: JSONObject) {
         val valid = idsOf(root, "profiles").toSet()
 
         jsonObjects(root, "entries").forEach { e ->
-            val listed = strsOf(e, "profiles")
-            if (listed.isEmpty()) return@forEach
-            val kept = listed.filter { it in valid }
-            when {
-                kept == listed -> {}
-                kept.isEmpty() -> e.put("profiles", JSONArray().put(PROFILE_NONE))
-                else -> e.put("profiles", JSONArray().also { a -> kept.sorted().forEach { a.put(it) } })
-            }
+            val listed = strsOf(e, "profiles").toSet()
+            val scrubbed = KidRefs.scrub(listed, valid)
+            if (scrubbed != listed) e.put("profiles", JSONArray().also { a -> scrubbed.sorted().forEach { a.put(it) } })
         }
 
         listOf("blockedFor", "allowedFor").forEach { field ->

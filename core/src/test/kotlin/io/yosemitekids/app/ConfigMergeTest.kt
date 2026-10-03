@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.ConfigMerge
 import io.yosemitekids.app.data.ConfigStamp
+import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
@@ -348,7 +349,7 @@ class ConfigMergeTest {
         // The entry must be HIDDEN, not widened to everyone. An empty list
         // means "visible to all", so failing open here would show a channel
         // restricted to a removed teenager to the six-year-old.
-        assertEquals(setOf(ConfigMerge.PROFILE_NONE), out.sources.single().profileIds)
+        assertEquals(setOf(KidRefs.PROFILE_NONE), out.sources.single().profileIds)
     }
 
     // --- permissions bias ----------------------------------------------

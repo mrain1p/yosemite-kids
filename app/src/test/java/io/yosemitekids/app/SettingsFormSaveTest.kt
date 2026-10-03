@@ -3,6 +3,7 @@ package io.yosemitekids.app
 import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.ConfigStore
+import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
@@ -193,6 +194,56 @@ class SettingsFormSaveTest {
         val picked = save(store, unrelated.form.copy(ai = unrelated.form.ai.copy(model = "some/model", enabled = true)), unrelated.baseline)
         assertEquals("picking the model ships the key, not a blank", "sk-typed", picked.form.ai.apiKey)
         assertTrue(picked.json!!.contains("sk-typed"))
+    }
+
+    // --- a kid who is gone -------------------------------------------------
+    //
+    // The form used to resolve a removed kid itself, by intersecting every
+    // channel's list with the kids left. A list that lost its last kid came
+    // out EMPTY, which means everyone, on whatever the parent tapped next -
+    // including a channel the merge had just reserved. The stamper resolves
+    // it now, through KidRefs, and the form passes the lists through.
+
+    @Test
+    fun removingAKidReservesTheirChannelsAndALaterTapKeepsThemReserved() {
+        val mia = Profile(id = "k2", name = "Mia", age = 9)
+        val (store, opened, baseline0) = opened(
+            seed().copy(
+                profiles = seed().profiles + mia,
+                sources = seed().sources + entry("UCteen", "Teen gaming").copy(profileIds = setOf("k1"))
+            )
+        )
+
+        val removed = save(store, opened.copy(profiles = listOf(mia)), baseline0)
+        val teen = { w: Whitelist -> w.sources.single { it.id == "UCteen" }.profileIds }
+        assertEquals("reserved for a kid who is gone, not everyone", setOf(KidRefs.PROFILE_NONE), teen(removed.baseline))
+        assertEquals("and the form adopts it", setOf(KidRefs.PROFILE_NONE), removed.form.sources.single { it.id == "UCteen" }.profileIds)
+        val reservedAt = removed.baseline.sync.at.getValue(ConfigStamp.src("UCteen"))
+
+        val tap = save(store, removed.form.copy(sponsorSkip = false), removed.baseline)
+        assertEquals(setOf(KidRefs.PROFILE_NONE), teen(tap.baseline))
+        assertEquals("the tap does not touch it", reservedAt, tap.baseline.sync.at.getValue(ConfigStamp.src("UCteen")))
+        assertEquals(setOf(KidRefs.PROFILE_NONE), teen(store.load()))
+    }
+
+    @Test
+    fun aChannelTheMergeReservedStaysReservedThroughTheNextTap() {
+        // On disk as a merge leaves it: Leo is gone and his channel holds the
+        // sentinel. This is the tap that used to widen it to everyone.
+        val mia = Profile(id = "k2", name = "Mia", age = 9)
+        val (store, opened, baseline0) = opened(
+            seed().copy(
+                profiles = listOf(mia),
+                blockedFor = emptyMap(),
+                deviceProfiles = emptyMap(),
+                sources = seed().sources + entry("UCteen", "Teen gaming").copy(profileIds = setOf(KidRefs.PROFILE_NONE))
+            )
+        )
+
+        val tap = save(store, opened.copy(showVideoAge = true), baseline0)
+        val teen = tap.baseline.sources.single { it.id == "UCteen" }
+        assertEquals(setOf(KidRefs.PROFILE_NONE), teen.profileIds)
+        assertFalse("and nothing logged a change to it", tap.baseline.sync.log.any { it.code.startsWith("src.") && it.by == MUM })
     }
 
     @Test

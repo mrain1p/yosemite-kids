@@ -3391,6 +3391,60 @@ if (-not $wm84Code.Contains("ScreenTime.afterTick(")) {
 if ($hp84Code -cmatch 'listening\s*=\s*true') {
     Fail-Guard "HubPolicy asks ScreenTime as if a browser were listening with the screen off. It cannot, so an Allow-listening window must block it outright."
 }
+# 85. A kid who is gone is resolved in one place, and never to everyone.
+#     A deleted kid used to be resolved three ways. The merge wrote the
+#     PROFILE_NONE sentinel (hidden from every kid), the console kept the
+#     stale id (hidden by accident), and the phone's autosave intersected the
+#     list down to EMPTY - which means everyone - on the first tap after the
+#     merge, stamped it, and won. One rule now says what a kid list becomes
+#     when kids go, KidRefs.scrub in core's Whitelist.kt, and exactly two
+#     traversals call it: ConfigStamp.stamped through Whitelist.withKidRefsTo
+#     (every write, on every face) and ConfigMerge.scrubReferences (the JSON
+#     twin the sync skill requires, after every merge). So the sentinel is
+#     declared once, both traversals name the rule, and no main source
+#     intersects a kid list by hand. DeletedKidTest holds the two traversals
+#     to one answer; this holds them to the rule.
+$krModel = "core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt"
+$krMerge = "core/src/main/kotlin/io/yosemitekids/app/data/ConfigMerge.kt"
+$krStamp = "core/src/main/kotlin/io/yosemitekids/app/data/ConfigStamp.kt"
+$krRoot = (Get-Location).Path + "\"
+if (-not ((Get-Content $krModel) -cmatch '^object KidRefs')) {
+    Fail-Guard "guard 85 cannot find object KidRefs in $krModel; it is blind."
+}
+$krDecl = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "core/src/main", "crawl/src/main", "hub/src/main") |
+    Where-Object { Select-String -Path $_.FullName -CaseSensitive -SimpleMatch -Quiet -Pattern "const val PROFILE_NONE" } |
+    ForEach-Object { $_.FullName.Replace($krRoot, "").Replace("\", "/") })
+if ($krDecl.Count -ne 1 -or $krDecl[0] -ne $krModel) {
+    $krWhere = if ($krDecl.Count -gt 0) { $krDecl -join " " } else { "nowhere" }
+    Fail-Guard "the PROFILE_NONE sentinel must be declared exactly once, in KidRefs ($krModel). Declared in: $krWhere"
+}
+#     On code lines, because a comment naming the call is not the call.
+$krMergeLines = @(Get-Content $krMerge)
+$krAt = -1
+for ($i = 0; $i -lt $krMergeLines.Count; $i++) {
+    if ($krMergeLines[$i].Contains("fun scrubReferences(")) { $krAt = $i; break }
+}
+if ($krAt -lt 0) { Fail-Guard "guard 85 cannot find fun scrubReferences( in $krMerge; it is blind." }
+$krScrub = New-Object System.Collections.Generic.List[string]
+for ($i = $krAt; $i -lt $krMergeLines.Count; $i++) {
+    $krLine = $krMergeLines[$i]
+    if ($krLine -notmatch '^\s*(//|\*|/\*)') { $krScrub.Add($krLine) }
+    if ($i -gt $krAt -and $krLine -match '^    \}') { break }
+}
+if (-not (($krScrub -join "`n").Contains("KidRefs.scrub("))) {
+    Fail-Guard "ConfigMerge.scrubReferences resolves a kid list without KidRefs.scrub, so the merge and the stamper can disagree about a deleted kid again."
+}
+$krStampCode = ((Get-Content $krStamp) | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (-not $krStampCode.Contains("withKidRefsTo(")) {
+    Fail-Guard "ConfigStamp.stamped resolves a kid list without KidRefs (no withKidRefsTo call), so a save on one face can widen a deleted kid's channel to everyone."
+}
+$krHand = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "core/src/main", "hub/src/main") |
+    Where-Object { $_.FullName.Replace($krRoot, "").Replace("\", "/") -ne $krModel } |
+    Select-String -CaseSensitive -Pattern 'profileIds[^=]*[.]intersect[(]|[.]intersect[(]valid' |
+    ForEach-Object { "$($_.Path.Replace($krRoot, '').Replace('\', '/')):$($_.LineNumber): $($_.Line.Trim())" })
+if ($krHand.Count -gt 0) {
+    Fail-Guard "a main source resolves a kid list without KidRefs:`n$($krHand -join "`n")`nAn intersect with the kids who are left turns a list that lost its last kid into`nan empty one, and empty means everyone. Use KidRefs.scrub (what a document stores)`nor KidRefs.live (what a chip row draws)."
+}
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 

@@ -224,9 +224,11 @@ There is no Save button. A change in the form → 1.5 s debounce →
 2. `ConfigStamp.stamped(previous, base, next, now, today, who, by)`: a
    three-way diff. Touch what this parent changed, re-add what they added
    (never clearing a tombstone), remove what they removed (polarity rule,
-   §8), carry what arrived underneath untouched, tombstone grants whose day
-   has passed and cards/rows whose kid or source went, append one change-log
-   line coalesced per device over five minutes.
+   §8), carry what arrived underneath untouched, resolve every reference to
+   a kid the result no longer lists (`KidRefs`: a channel only they could
+   see becomes Reserved), tombstone grants whose day has passed and
+   cards/rows whose kid or source went, append one change-log line coalesced
+   per device over five minutes.
 3. `commit()` strips `ai.apiKey` and writes temp-then-rename. The returned
    bytes are the wire copy and carry the key; the disk copy never does.
 4. The screen adopts the **stamped** document as both its state and its
@@ -390,11 +392,20 @@ applies the same filter to `ChannelIndex` through `HubPolicy.catalogueFor`
 — the whole crawled back catalogue. Same rules, different data, different
 shelves; `KidSurface` records the honest differences and the gate prints them.
 
-**A deleted kid is resolved three ways.** The merge rewrites an orphaned
-`profileIds` to the `PROFILE_NONE` sentinel — hidden from everyone, pinned by
-`ConfigMergeTest`. The console keeps the stale id — hidden by accident. The
-phone's autosave intersects the list down to **empty — visible to everyone**,
-1.5 s after any later edit, and that answer wins. → `ROADMAP.md` §10.4.
+**A deleted kid is resolved one way.** `KidRefs.scrub` in `:core` is the
+rule: an empty list stays everyone, a list keeps the kids who are left, and a
+list that loses its last kid becomes the `PROFILE_NONE` sentinel — Reserved,
+hidden from every kid until a parent picks, never widened to everyone. Two
+traversals call it: `ConfigStamp.stamped`, through `Whitelist.withKidRefsTo`,
+so every write on every face (the phone's autosave, a console patch that
+drops a kid, `editChannel` with a stale id, a restore) resolves the kid in
+the write that removed them, as a stamped edit; and `ConfigMerge.scrubReferences`,
+its JSON twin after every merge. `DeletedKidTest` holds them to one answer,
+guard 85 to the rule. Both faces mark a reserved channel in the same words
+(`SettingsSurface`; the console gets the ids and the words in `/api/state`):
+the phone has a Reserved tab while one exists, and a one-kid family gets
+chips to hand it back. The chips count only kids who exist, so picking one
+of two kids for a reserved channel is that kid, not everyone.
 
 ### 6b. The automatic half — what reaches a child without a parent choosing it
 
@@ -594,7 +605,7 @@ this is the table nobody had.
 | A browser's sitting on a hub with no zone | measured anyway | a break needs no calendar | `ScreenTime.decide`, `HubWatchMeter` |
 | A hub restart mid-sitting | **more time** (a fresh sitting; a skipped-break pass usable again) | in memory, like the minutes meter | `HubWatchMeter` |
 | Budget edges; peers out of touch; a browser that stops beating | **more time** | a wrongly taken minute cannot be debugged | `UsageSync`, `HubWatchMeter` |
-| An orphaned `profileIds` | **closed** in the merge; closed by accident on the hub; **open** on the phone's autosave, which wins | the one genuine inversion in the product | `ConfigMerge`, `HubWeb`, `SettingsForm` |
+| An orphaned `profileIds` | **closed** (Reserved), everywhere: every stamped write and every merge, by one rule | empty means everyone, so widening a list a removed kid owned shows a sibling what was not meant for them | `KidRefs`, `ConfigStamp.stamped`, `ConfigMerge.scrubReferences` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
 | A download no source on this device holds | **shown** on the offline shelf | the parent approved it, as they did a sideloaded file; a sibling's download is placed by video id and hidden | `MainViewModel.visibleDownloads`, `KidReach.siblingsOnly` |
 | An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore` |
@@ -701,10 +712,9 @@ Each is designed in `ROADMAP.md` §10; this is the index.
 
 - Credentials have a minting half and no unmaking half; revoked reads as
   asleep; three 32-hex identities typed as `String`. → §10.3
-- Three answers to a deleted kid and the fail-open one wins; one stamp for a
-  channel's restriction and its cosmetics; four add paths never ask who a
-  channel is for; channel notes and two phone lookups still join by tile
-  name, which a label renames. → §10.4
+- One stamp for a channel's restriction and its cosmetics; four add paths
+  never ask who a channel is for; channel notes and two phone lookups still
+  join by tile name, which a label renames. → §10.4
 - The hub-mastered index freezes at `complete`; the browser sees only what a
   phone screened. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber

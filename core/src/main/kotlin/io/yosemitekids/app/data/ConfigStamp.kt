@@ -165,10 +165,29 @@ object ConfigStamp {
             at[key] = mint
         }
 
+        // --- A kid who is gone ------------------------------------------
+        // Whatever removed a kid in this write - this parent's form, a console
+        // patch that sent the kid list without them, a restore, a stale id an
+        // older console left - their references are resolved here, in the
+        // same write, by the one rule (KidRefs, guard 85): a channel only they
+        // could see becomes the sentinel, never empty, which means everyone.
+        // The kids this write ends with are the editor's plus any that arrived
+        // under the open form, exactly the list the kids loop below builds.
+        //
+        // Resolved before the diff, so this save's own conversion is a stamped
+        // edit and travels. And again on the result, so a unit carried from
+        // disk that names the removed kid is resolved too, unstamped, as the
+        // merge resolves it. The pinned cards and home rows below are this
+        // rule's other half: tombstoned in the same write as their kid.
+        val nextKidIds = next.profiles.map { it.id }.toSet()
+        val keptKids = nextKidIds +
+            (previous.profiles.map { it.id } - base.profiles.map { it.id }.toSet() - nextKidIds)
+        val edited = next.withKidRefsTo(keptKids)
+
         // --- Channels ---------------------------------------------------
         val prevSrc = previous.sources.associateBy { it.id }
         val baseSrc = base.sources.associateBy { it.id }
-        val nextSrc = next.sources.associateBy { it.id }
+        val nextSrc = edited.sources.associateBy { it.id }
         val sources = ArrayList<WhitelistEntry>()
         nextSrc.forEach { (id, e) ->
             sources += e
@@ -194,7 +213,7 @@ object ConfigStamp {
         // --- Kids -------------------------------------------------------
         val prevKid = previous.profiles.associateBy { it.id }
         val baseKid = base.profiles.associateBy { it.id }
-        val nextKid = next.profiles.associateBy { it.id }
+        val nextKid = edited.profiles.associateBy { it.id }
         val profiles = ArrayList<Profile>()
         nextKid.forEach { (id, p) ->
             profiles += p
@@ -252,14 +271,14 @@ object ConfigStamp {
         // programmatic edit, and neither is a parent's act worth a log line.
         val prevGrant = previous.grants.associateBy { it.id }
         val baseGrant = base.grants.associateBy { it.id }
-        val nextGrant = next.grants.associateBy { it.id }
+        val nextGrant = edited.grants.associateBy { it.id }
         val grants = ArrayList<Grant>()
         nextGrant.forEach { (id, g) ->
             grants += g
             if (id !in baseGrant) {
                 readd(grant(id))
                 changes += line(
-                    "grant", "gave ${Grants.whose(g, next.profiles)} ${g.minutes} extra minutes",
+                    "grant", "gave ${Grants.whose(g, edited.profiles)} ${g.minutes} extra minutes",
                     who, by, mint
                 )
             }
@@ -292,7 +311,7 @@ object ConfigStamp {
         }.orEmpty()
         val prevPin = previous.pins.associateBy { pin(it) }
         val basePin = base.pins.associateBy { pin(it) }
-        val nextPin = next.pins.associateBy { pin(it) }
+        val nextPin = edited.pins.associateBy { pin(it) }
         val pins = ArrayList<Pin>()
         nextPin.forEach { (key, p) ->
             pins += p
@@ -335,7 +354,7 @@ object ConfigStamp {
         // parents arranging different rows both land.
         val prevRow = previous.homeRows.associateBy { row(it) }
         val baseRow = base.homeRows.associateBy { row(it) }
-        val nextRow = next.homeRows.associateBy { row(it) }
+        val nextRow = edited.homeRows.associateBy { row(it) }
         val homeRows = ArrayList<HomeRow>()
         nextRow.forEach { (key, r) ->
             homeRows += r
@@ -371,17 +390,17 @@ object ConfigStamp {
 
         // --- Sets -------------------------------------------------------
         val blocked = setUnit(
-            previous.blockedVideoIds, base.blockedVideoIds, next.blockedVideoIds,
+            previous.blockedVideoIds, base.blockedVideoIds, edited.blockedVideoIds,
             ::blk, at, gone, mint
         )
-        if (next.blockedVideoIds != base.blockedVideoIds) {
+        if (edited.blockedVideoIds != base.blockedVideoIds) {
             changes += line("blk", "changed the blocked list", who, by, mint)
         }
         val aiAllowed = setUnit(
-            previous.aiAllowedVideoIds, base.aiAllowedVideoIds, next.aiAllowedVideoIds,
+            previous.aiAllowedVideoIds, base.aiAllowedVideoIds, edited.aiAllowedVideoIds,
             ::allow, at, gone, mint
         )
-        if (next.aiAllowedVideoIds != base.aiAllowedVideoIds) {
+        if (edited.aiAllowedVideoIds != base.aiAllowedVideoIds) {
             changes += line("allow", "changed the safe list", who, by, mint)
         }
 
@@ -394,19 +413,19 @@ object ConfigStamp {
         // it. Blocking a video for one kid never reached the television,
         // and neither did dedicating a device to a kid.
         val blockedFor = overlayUnit(
-            previous.blockedFor, base.blockedFor, next.blockedFor, "for", at, gone, mint
+            previous.blockedFor, base.blockedFor, edited.blockedFor, "for", at, gone, mint
         )
-        if (next.blockedFor != base.blockedFor) {
+        if (edited.blockedFor != base.blockedFor) {
             changes += line("for", "changed what is blocked for one kid", who, by, mint)
         }
         val allowedFor = overlayUnit(
-            previous.allowedFor, base.allowedFor, next.allowedFor, "afor", at, gone, mint
+            previous.allowedFor, base.allowedFor, edited.allowedFor, "afor", at, gone, mint
         )
-        if (next.allowedFor != base.allowedFor) {
+        if (edited.allowedFor != base.allowedFor) {
             changes += line("afor", "changed what is allowed for one kid", who, by, mint)
         }
         val deviceProfiles = mapUnit(
-            previous.deviceProfiles, base.deviceProfiles, next.deviceProfiles,
+            previous.deviceProfiles, base.deviceProfiles, edited.deviceProfiles,
             ::dev, at, gone, mint
         )
         // Through mapUnit like the assignment above, so a resume writes a
@@ -415,7 +434,7 @@ object ConfigStamp {
         // next sweep and the screen a parent just turned back on goes dark
         // again, every quarter of an hour, forever.
         val devicePaused = mapUnit(
-            previous.devicePaused, base.devicePaused, next.devicePaused,
+            previous.devicePaused, base.devicePaused, edited.devicePaused,
             ::devPause, at, gone, mint
         )
         // Its own change line, and deliberately NOT the settings one that
@@ -426,32 +445,32 @@ object ConfigStamp {
         // already has units of its own. A parent also wants to read THIS one as
         // itself in Recent changes: "turned a screen off" is one of the most
         // consequential things the other grown-up can do.
-        if (base.devicePaused != next.devicePaused) {
+        if (base.devicePaused != edited.devicePaused) {
             changes += line("dev.pause", "turned watching off on a device, or back on", who, by, mint)
         }
 
         // --- Sections ---------------------------------------------------
-        val limits = section3(previous.limits, base.limits, next.limits)
-        if (!sameRules(base.limits, next.limits)) touch(LIM_RULES)
-        if (base.limits.windows != next.limits.windows) touch(LIM_WINDOWS)
-        if (base.limits.pausedUntilMillis != next.limits.pausedUntilMillis) touch(LIM_PAUSE)
-        if (base.limits.breakPassUntilMillis != next.limits.breakPassUntilMillis) touch(LIM_BRK)
-        if (base.limits != next.limits) {
+        val limits = section3(previous.limits, base.limits, edited.limits)
+        if (!sameRules(base.limits, edited.limits)) touch(LIM_RULES)
+        if (base.limits.windows != edited.limits.windows) touch(LIM_WINDOWS)
+        if (base.limits.pausedUntilMillis != edited.limits.pausedUntilMillis) touch(LIM_PAUSE)
+        if (base.limits.breakPassUntilMillis != edited.limits.breakPassUntilMillis) touch(LIM_BRK)
+        if (base.limits != edited.limits) {
             changes += line("lim", "changed everyone's rules", who, by, mint)
         }
 
-        val ai = section3(previous.ai, base.ai, next.ai)
-        if (base.ai != next.ai) {
+        val ai = section3(previous.ai, base.ai, edited.ai)
+        if (base.ai != edited.ai) {
             touch(AI)
             changes += line("ai", "changed screening", who, by, mint)
         }
 
         val master = section3(
-            previous.masterDeviceToken, base.masterDeviceToken, next.masterDeviceToken
+            previous.masterDeviceToken, base.masterDeviceToken, edited.masterDeviceToken
         )
-        if (base.masterDeviceToken != next.masterDeviceToken) touch(MASTER)
+        if (base.masterDeviceToken != edited.masterDeviceToken) touch(MASTER)
 
-        if (settingsDiffer(base, next)) {
+        if (settingsDiffer(base, edited)) {
             touch(SETTINGS)
             changes += line("settings", "changed app settings", who, by, mint)
         }
@@ -461,7 +480,7 @@ object ConfigStamp {
         // form's copy — under the co-parent's own stamp, since nothing here
         // touched SETTINGS — and the next merge broke that tie by string
         // order. Their edit survived on a coin flip.
-        val scalars = if (settingsDiffer(base, next)) next else previous
+        val scalars = if (settingsDiffer(base, edited)) edited else previous
 
         // A refresh is a stamp that moves without its value changing: the
         // master heartbeat, which is how the holder says it is still alive
@@ -475,7 +494,7 @@ object ConfigStamp {
         // stamped nothing did not raise it. A Push with nothing to say must
         // leave a document a peer already holds byte-for-byte alone.
         val minted = at != prevSync.at || gone != prevSync.gone
-        val out = next.copy(
+        val out = edited.copy(
             sources = sources,
             profiles = profiles,
             grants = grants,
@@ -511,7 +530,7 @@ object ConfigStamp {
                     log = coalesce(prevSync.log, changes)
                 )
             )
-        )
+        ).withKidRefsTo(keptKids)
         return Result(out, clockOff)
     }
 

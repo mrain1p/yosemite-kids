@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.PROFILE_AVATARS
 import io.yosemitekids.app.data.PROFILE_COLORS
@@ -178,12 +179,44 @@ internal fun kidSummary(p: Profile): String = listOf(
 // ---------------------------------------------------------------------------
 
 /**
+ * The kids a chip row draws as on for [selected]: every kid for the empty
+ * set (everyone), otherwise only the kids of [selected] who exist. A reserved
+ * list (`KidRefs.PROFILE_NONE`) or a stale id draws no chip as on.
+ */
+internal fun kidChipsOn(profiles: List<Profile>, selected: Set<String>): Set<String> {
+    val ids = profiles.map { it.id }.toSet()
+    return if (selected.isEmpty()) ids else KidRefs.live(selected, ids)
+}
+
+/**
+ * What tapping [tapped] makes of [selected]: null when it would leave no kid
+ * (a channel visible to no one just looks broken), the empty set - everyone,
+ * so kids added later are included - once every kid is on, and the kids on
+ * otherwise. Counted over the kids who exist, which is the point: a reserved
+ * list used to count its sentinel as a kid, so picking one of two kids for a
+ * reserved channel made two, matched the family's size, and collapsed to
+ * everyone.
+ */
+internal fun kidChipsToggle(profiles: List<Profile>, selected: Set<String>, tapped: String): Set<String>? {
+    val on = kidChipsOn(profiles, selected)
+    val next = if (tapped in on) on - tapped else on + tapped
+    return when {
+        next.isEmpty() -> null
+        next == profiles.map { it.id }.toSet() -> emptySet()
+        else -> next
+    }
+}
+
+/**
  * One row of name chips showing which kids something applies to — scrolls
  * sideways so a big family never wraps into a broken layout. Tap toggles a
  * kid; the empty set means "everyone" (matching the config convention), so
  * the last remaining kid can't be toggled off — a channel visible to no one
  * just looks broken. Avatars stay in the Kids section; everywhere else in the
  * parent settings, names alone read faster.
+ *
+ * A reserved or stale list draws no chip as on, and the first kid picked
+ * replaces the sentinel ([kidChipsToggle]).
  */
 @Composable
 fun KidToggleChips(
@@ -191,22 +224,16 @@ fun KidToggleChips(
     selectedIds: Set<String>,
     onChanged: (Set<String>) -> Unit
 ) {
-    val effective = selectedIds.ifEmpty { profiles.map { it.id }.toSet() }
+    val effective = kidChipsOn(profiles, selectedIds)
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.horizontalScroll(rememberScrollState())
     ) {
         profiles.forEach { profile ->
-            val on = profile.id in effective
             FilterChip(
                 modifier = Modifier.tvFocusHighlight(),
-                selected = on,
-                onClick = {
-                    val next = if (on) effective - profile.id else effective + profile.id
-                    if (next.isEmpty()) return@FilterChip
-                    // Collapse back to "everyone" so future kids are included.
-                    onChanged(if (next.size == profiles.size) emptySet() else next)
-                },
+                selected = profile.id in effective,
+                onClick = { kidChipsToggle(profiles, selectedIds, profile.id)?.let(onChanged) },
                 label = { Text(profile.name) }
             )
         }
@@ -248,9 +275,9 @@ fun WhoForDialog(
     onDismiss: () -> Unit,
     onConfirm: (Set<String>) -> Unit
 ) {
-    var checked by remember {
-        mutableStateOf(initialIds.ifEmpty { profiles.map { it.id }.toSet() })
-    }
+    // Only kids who exist start ticked, so a reserved list opens with none
+    // and Add waits for a real kid rather than confirming the sentinel.
+    var checked by remember { mutableStateOf(kidChipsOn(profiles, initialIds)) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

@@ -1,12 +1,15 @@
 package io.yosemitekids.app
 
+import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.ui.SourceFilter
 import io.yosemitekids.app.ui.SourceSort
 import io.yosemitekids.app.ui.filterSources
 import io.yosemitekids.app.ui.sourceAudience
+import io.yosemitekids.app.ui.sourceMetaLine
 import io.yosemitekids.app.ui.sourceMetaTail
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -74,10 +77,16 @@ class ChannelListTest {
     }
 
     @Test
-    fun nobodyIsReservedForKidsWhoNoLongerExist() {
-        assertEquals(listOf("UC4"), ids(SourceFilter.Nobody))
-        // Only an assignment can strand a source; the shared default never does.
-        assertEquals(emptyList<String>(), ids(SourceFilter.Nobody, profiles = listOf(amelia, ben, Profile("gone", "Cara"))))
+    fun reservedHoldsWhatNoKidWhoIsLeftCanSee() {
+        // The sentinel the stamper and the merge write, and a stale id an
+        // older console left: both name no kid this family has.
+        val withSentinel = all + channel("UC6", "Reserved one", setOf(KidRefs.PROFILE_NONE))
+        val reserved = filterSources(withSentinel, SourceFilter.Reserved, "", SourceSort.RECENT, emptySet(), both) { it.label!! }
+        assertEquals(listOf("UC6", "UC4"), reserved.map { it.id })
+        // Only an assignment can reserve a source; the shared default never does.
+        assertEquals(emptyList<String>(), ids(SourceFilter.Reserved, profiles = listOf(amelia, ben, Profile("gone", "Cara"))))
+        // A family with no kids sees every channel, so nothing is reserved there.
+        assertEquals(emptyList<String>(), ids(SourceFilter.Reserved, profiles = emptyList()))
     }
 
     @Test
@@ -93,7 +102,13 @@ class ChannelListTest {
         assertEquals("Amelia", sourceAudience(channel("x", "X"), listOf(amelia)))
         assertEquals("Amelia", sourceAudience(channel("x", "X", setOf("a1")), both))
         assertEquals("Everyone", sourceAudience(channel("x", "X", setOf("a1", "b2")), both))
-        assertEquals("Nobody", sourceAudience(channel("x", "X", setOf("gone")), both))
+        assertEquals(SettingsSurface.RESERVED_TAB, sourceAudience(channel("x", "X", setOf("gone")), both))
+        assertEquals(SettingsSurface.RESERVED_TAB, sourceAudience(channel("x", "X", setOf(KidRefs.PROFILE_NONE)), both))
+        assertEquals(
+            SettingsSurface.RESERVED_ROW,
+            sourceMetaLine(channel("x", "X", setOf(KidRefs.PROFILE_NONE)), both, isNew = false)
+        )
+        assertEquals("Channel · Amelia", sourceMetaLine(channel("x", "X", setOf("a1")), both, isNew = false))
         // A one-kid family names the kid even when the id set is stale-plus-live.
         assertEquals("Amelia", sourceAudience(channel("x", "X", setOf("a1", "gone")), listOf(amelia)))
     }

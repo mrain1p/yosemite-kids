@@ -52,6 +52,7 @@ import io.yosemitekids.app.data.PROFILE_AVATARS
 import io.yosemitekids.app.data.PROFILE_COLORS
 import io.yosemitekids.app.data.PairingStore
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.SettingsSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -106,9 +107,14 @@ internal fun KidPage(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove ${built.name}?") },
             text = {
+                // What happens to their channels is said here and on the
+                // console's card in the same words (SettingsSurface), because
+                // the answer - Reserved, not everyone - is the one a parent
+                // would otherwise guess wrong.
                 Text(
                     "${built.name}'s profile disappears from every device. Their " +
-                        "watch history stays on each device but is no longer shown."
+                        "watch history stays on each device but is no longer shown. " +
+                        SettingsSurface.KID_REMOVAL_NOTE
                 )
             },
             confirmButton = {
