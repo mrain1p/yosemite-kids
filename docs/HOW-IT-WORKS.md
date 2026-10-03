@@ -83,11 +83,23 @@ why a family without a hub converges only while a television is awake.
 
 ## 2. Who trusts whom — the credential map
 
-Two things are **identities, not credentials**: a device's own pairing token
-(`PairingStore.deviceToken()`, 32 hex, minted once per install) and the hub's
-self token (`.hub` + 28 hex). No route accepts either. They exist so a peer can
-be *named* — `deviceProfiles` and `devicePaused` are keyed by the first,
-`masterDeviceToken` by either, and so are ledger cells and change-log lines.
+Three 32-character tokens name things, and each is its own type in `:core`
+(`Identities.kt`), so handing one where another is expected does not compile;
+on the wire, on disk and in `config.json` they are the same plain strings they
+always were. A device's **pairing token** (`PairingToken`;
+`PairingStore.deviceToken()`, 32 hex, minted once per install) names a screen:
+`deviceProfiles` and `devicePaused` are keyed by it, `limitsFor` takes it,
+`X-Device-Id` carries it (strictly: the hub reads anything but 32 lowercase hex
+as no identity), and ledger cells and change-log lines are written under its
+string. The hub's **self token** (`HubSelfToken`, `.hub` + 28 hex) names the hub
+in `masterDeviceToken`, which holds one or the other; no route accepts it. A
+**hub enrolment token** (`EnrolmentToken`, below) is a credential and names
+nothing in the config; the one place it meets a pairing-token map is
+`withoutMisfiled`, which can only delete what a hub before 1.0.7 filed under
+it. One thing the types cannot fix: a phone's pairing token is also its
+`X-Token` at every television that approved it (the first row below), so there
+an identity is a credential — which is why `/api/state` withholds `master`,
+`deviceProfiles` and `devicePaused` (ROADMAP §10.3).
 
 Everything else is a credential, and each is minted by the side granting access:
 
@@ -792,7 +804,8 @@ hub's own staleness, the one that destroys data, is invisible.
 Each is designed in `ROADMAP.md` §10; this is the index.
 
 - Credentials have a minting half and no unmaking half; revoked reads as
-  asleep; three 32-hex identities typed as `String`. → §10.3
+  asleep; a phone's pairing token doubles as its credential at its
+  televisions. → §10.3
 - Two devices that edit one channel before they sync resolve it whole, by
   one stamp, so the restriction can lose to a note; a kid, a card or a row a
   parent did not touch is still written back from the form's copy; channel

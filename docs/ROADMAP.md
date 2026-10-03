@@ -1240,9 +1240,7 @@ and a reinstalled phone then lands in *pending* with nobody to approve it; a
 revoked phone reads "Offline — open Yosemite Kids on it" because `fullStatus`
 collapses the 403 to null; pending pairing requests are visible only inside
 one device's page although `DeviceFleet.refreshOne` already holds them for
-every device; and a pairing token, an enrolment token and the hub's self
-token are all `String`, which is how "this device is for Emma" was filed
-under a key nothing read for a season.
+every device.
 
 **Design.**
 
@@ -1279,11 +1277,38 @@ under a key nothing read for a season.
 - **Pending requests where the parent is.** A count on the Devices header
   and an "asks to manage this" chip on the device row, from the
   `pendingByDevice` the section already fills.
-- **Typed identities.** `@JvmInline value class PairingToken`,
-  `EnrolmentToken`, `HubSelfToken` in `:core`; `deviceProfiles` and
-  `devicePaused` keyed by `PairingToken`; `HubTokens.noteSeen` takes
-  `EnrolmentToken` and `PairingToken` by type. Still 32 hex on the wire; the
-  next `deviceProfiles` mix-up is a compile error.
+- **Typed identities.** **Done** (c42f052..0263a34): `PairingToken`,
+  `EnrolmentToken` and `HubSelfToken` in `:core` `Identities.kt`, taken by
+  type at `Whitelist.deviceProfiles`/`devicePaused`/`limitsFor`,
+  `HubTokens.Device`/`noteSeen`, the hub's one read of each identity header
+  (`HubServer.enrolmentOf`/`announcedId`), `HubWeb.assignDevice`/`pauseDevice`
+  (`withoutMisfiled` is the only meeting of the two kinds, and it can only
+  remove), `PairingStore.deviceToken()` and `MasterElection.decide`/
+  `MasterToken.heldBy`. The same bytes on the wire: `toString` is the value,
+  and `IdentityWireTest` pins the fingerprint, the JSON keys and the unit
+  names as they were on the String-keyed tree. A malformed `X-Device-Id` is
+  now no identity, so it cannot take the first-writer slot, and `/api/state`
+  withholds `devicePaused`. Guard 88 keeps the seams typed. Deliberately left
+  as `String`: `masterDeviceToken`, `PairedDevice.token` and
+  `LanClient.DeviceStatus.deviceToken`, because each holds two kinds on the
+  wire and typing a union as one kind would be a lie; the ledger's cell ids,
+  because the hub writes `web:` cells beside device cells; and the TV's
+  `approved`/`pending` maps, TV-local with no history of mix-ups. Also left:
+  the hub does not tie a `/usage` writer to its enrolment's recorded
+  `deviceId`, so an enrolled device can write cells under any well-formed id;
+  requiring `announcedId == device.deviceId` is a follow-up.
+- **A phone's identity is also its television credential** (found while
+  typing; sketch). The pairing token a phone sends to `/pair-request` is what
+  it then presents as `X-Token` (`LanServer`:
+  `!pairingStore.isApproved(reqToken)`), yet the same string is
+  `config.master` on every TV and every hub enrolment, a `deviceProfiles` key
+  when a phone is dedicated, a ledger cell id in the hub's `GET /usage`, and
+  `X-Device-Id` to the hub. Any TV, enrolled device or backup therefore holds
+  a credential for the TVs that approved that phone. Shape: the TV mints a
+  per-phone credential at `/pair-request` and returns it with `approved`; a
+  phone that receives one presents it, and an older phone keeps presenting
+  its pairing token, which the TV keeps accepting for entries approved before
+  the change (forward-only).
 - **Two honest removals.** The console's "Approve" button mints a token no
   device ever collects — remove it and keep the pending list read-only. With
   `YOSEMITE_KIDS_ADMIN_TOKEN` pinned, `POST /recovery` and the first password
@@ -1296,8 +1321,8 @@ under a key nothing read for a season.
 **Proof.** `HubServerTest`: `/leave` revokes exactly the caller and a replay
 is 401. `SettingsDevices` state tests for `Revoked`.
 
-**Cost.** ~500 lines across `:app` and `:hub`; the value classes touch many
-signatures but no behaviour. Forward-only: an old build never sees `/leave`.
+**Cost.** ~500 lines across `:app` and `:hub`. Forward-only: an old build
+never sees `/leave`.
 
 ### 10.4 What one child sees has one owner
 
@@ -1709,5 +1734,6 @@ fires: confirm the work is done, then delete the item and its row.
 | §9A extractor canary reaches the owner | `.github/workflows/extractor-smoke.yml` | path |
 | §9F TV service on a real TV | `class LanService` | code |
 | §10.3 the unmaking half | `suspend fun clearHub(` | code |
+| §10.3 a phone's identity is its TV credential | `!pairingStore.isApproved(reqToken)` | code |
 | §10.5 the hub keeps its index fresh | `suspend fun harvestPage1(` | code |
 | §10.6 one clock vocabulary | `fun remainingShort(` | code |
