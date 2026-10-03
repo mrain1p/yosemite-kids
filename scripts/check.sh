@@ -2853,15 +2853,6 @@ uncounted=$(grep -rnE --include=*.kt "$credential_checks" app/src/main hub/src/m
   guard_fail "a credential is checked without counting the guess:
 $uncounted
 Check it inside GuessLock.attempt(key) { ... } on the same line - DeviceLocks.kids or DeviceLocks.parent on a device, the per-kid GuessLock in HubKidServer. A door that does not count is a door a sibling can try all afternoon."
-# Matched from a here-string, never a pipe into grep -q (the SIGPIPE note
-# at guard 72).
-credential_hits=$(grep -rnE --include=*.kt "$credential_checks" app/src/main hub/src/main | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
-for door in "app:[.]checkPin[(]" "app:KidPassword[.]verify[(]" "app:directionPinMatches[(]" "hub:KidPassword[.]verify[(]"; do
-  face=${door%%:*}
-  call=${door#*:}
-  grep -qE "^$face/src/main/.*$call" <<<"$credential_hits" ||
-    guard_fail "guard 83 finds no code-line call matching $call in $face/src/main, so that door is not being checked by it. Renamed? Update guard 83 in check.sh AND check.ps1."
-done
 picker=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
 pin_compare="(==|!=)[[:space:]]*[A-Za-z_.]*[.]pin\b|[.]pin[[:space:]]*(==|!=)[[:space:]]*([^n[:space:]]|n[^u])"
 pin_text=$(grep -nE "$pin_compare" "$picker" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
@@ -2869,6 +2860,17 @@ pin_text=$(grep -nE "$pin_compare" "$picker" | grep -vE "^[0-9]+:[[:space:]]*(//
   guard_fail "$picker compares a direction PIN with == or !=:
 $pin_text
 Use directionPinMatches(stored, entered), which compares in constant time."
+# The floor, last: a PIN compared with == has also lost its
+# directionPinMatches call, and the sentence that says which is the one
+# above. Matched from a here-string, never a pipe into grep -q (the SIGPIPE
+# note at guard 72).
+credential_hits=$(grep -rnE --include=*.kt "$credential_checks" app/src/main hub/src/main | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
+for door in "app:[.]checkPin[(]" "app:KidPassword[.]verify[(]" "app:directionPinMatches[(]" "hub:KidPassword[.]verify[(]"; do
+  face=${door%%:*}
+  call=${door#*:}
+  grep -qE "^$face/src/main/.*$call" <<<"$credential_hits" ||
+    guard_fail "guard 83 finds no code-line call matching $call in $face/src/main, so that door is not being checked by it. Renamed? Update guard 83 in check.sh AND check.ps1."
+done
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

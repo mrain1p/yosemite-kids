@@ -3153,6 +3153,15 @@ $uncounted = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main",
 if ($uncounted.Count -gt 0) {
     Fail-Guard "a credential is checked without counting the guess: $($uncounted -join '; ') - check it inside GuessLock.attempt(key) { ... } on the same line: DeviceLocks.kids or DeviceLocks.parent on a device, the per-kid GuessLock in HubKidServer. A door that does not count is a door a sibling can try all afternoon."
 }
+$picker = "app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt"
+$pinText = @(Get-Content $picker | Select-String -CaseSensitive -Pattern '(==|!=)\s*[A-Za-z_.]*[.]pin\b|[.]pin\s*(==|!=)\s*([^n\s]|n[^u])' |
+    Where-Object { $_.Line -notmatch '^\s*(//|[*]|/[*])' } |
+    ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($pinText.Count -gt 0) {
+    Fail-Guard "$picker compares a direction PIN with == or !=: $($pinText -join '; ') - use directionPinMatches(stored, entered), which compares in constant time."
+}
+# The floor, last: a PIN compared with == has also lost its
+# directionPinMatches call, and the sentence that says which is the one above.
 $credHits = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "hub/src/main") | ForEach-Object {
     $cf = $_
     $rel = $cf.FullName.Replace((Get-Location).Path + "\", "").Replace("\", "/")
@@ -3168,13 +3177,6 @@ foreach ($door in @('app:[.]checkPin[(]', 'app:KidPassword[.]verify[(]', 'app:di
     if (-not ($credHits | Where-Object { $_ -cmatch "(^|/)$face/src/main/.*$call" })) {
         Fail-Guard "guard 83 finds no code-line call matching $call in $face/src/main, so that door is not being checked by it. Renamed? Update guard 83 in check.sh AND check.ps1."
     }
-}
-$picker = "app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt"
-$pinText = @(Get-Content $picker | Select-String -CaseSensitive -Pattern '(==|!=)\s*[A-Za-z_.]*[.]pin\b|[.]pin\s*(==|!=)\s*([^n\s]|n[^u])' |
-    Where-Object { $_.Line -notmatch '^\s*(//|[*]|/[*])' } |
-    ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
-if ($pinText.Count -gt 0) {
-    Fail-Guard "$picker compares a direction PIN with == or !=: $($pinText -join '; ') - use directionPinMatches(stored, entered), which compares in constant time."
 }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
