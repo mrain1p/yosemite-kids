@@ -224,9 +224,15 @@ class HubKidBoundaryTest {
         setPassword("otter")
         val sibling = seed("Mia", "k2")
         setPassword("badger", sibling)
-        repeat(GuessLock.MAX_FAILURES) {
+        repeat(GuessLock.MAX_FAILURES - 1) {
             assertEquals(409, post("/kid/claim", JSONObject().put("kid", kidId).put("password", "nope").toString()).responseCode)
         }
+        // The miss that shuts the door says so, as the television's picker
+        // does on the same miss: a 409 here let the child type a sixth time.
+        val fifth = post("/kid/claim", JSONObject().put("kid", kidId).put("password", "nope").toString())
+        assertEquals("the fifth miss answers as the closed door it made", 429, fifth.responseCode)
+        assertEquals("60", fifth.getHeaderField("Retry-After"))
+        assertEquals(KidWords.tooManyTries(60), JSONObject(fifth.body()).getString("say"))
         val locked = post("/kid/claim", JSONObject().put("kid", kidId).put("password", "otter").toString())
         assertEquals("the right answer is refused while the lock holds", 429, locked.responseCode)
         assertNotNull(locked.getHeaderField("Retry-After"))
@@ -242,6 +248,33 @@ class HubKidBoundaryTest {
         // And the lock lifts.
         now += GuessLock.FIRST_LOCK_MS + 1
         assertEquals(200, post("/kid/claim", JSONObject().put("kid", kidId).put("password", "otter").toString()).responseCode)
+    }
+
+    @Test
+    fun `names invented off the wire cannot crowd a kid's count out of the lock`() {
+        setPassword("otter")
+        // The route's own bucket is not what this is about: step past it.
+        var inWindow = 0
+        fun claim(kid: String, password: String): Int {
+            if (inWindow == HubKidServer.MAX_CLAIMS_PER_WINDOW) {
+                now += HubKidServer.CLAIM_WINDOW_MS
+                inWindow = 0
+            }
+            inWindow++
+            val c = post("/kid/claim", JSONObject().put("kid", kid).put("password", password).toString())
+            return c.responseCode.also { c.disconnect() }
+        }
+        // The spray FIRST. Keyed by whatever name arrived, sixty-four made-up
+        // names with two misses each made the real kid's first miss the least
+        // evidence in a full map, evicted in the call that recorded it - so
+        // that kid's count never reached five and their door never closed.
+        repeat(GuessLock.MAX_KEYS) { i -> repeat(2) { claim("ghost$i", "nope") } }
+        // A fresh window for the kid's own six, so no clock moves under the lock.
+        now += HubKidServer.CLAIM_WINDOW_MS
+        inWindow = 0
+        repeat(GuessLock.MAX_FAILURES - 1) { assertEquals(409, claim(kidId, "nope")) }
+        assertEquals("the fifth miss closes this kid's door", 429, claim(kidId, "nope"))
+        assertEquals("and the right answer waits behind it", 429, claim(kidId, "otter"))
     }
 
     @Test

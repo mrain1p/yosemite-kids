@@ -124,20 +124,28 @@ class GuessLock(
     }
 
     /**
-     * Ask, check, count — in the one order that is right, so no door can get
+     * Ask, count, check — in the one order that is right, so no door can get
      * it wrong. A closed door answers [Attempt.Wait] without running [check];
      * otherwise [check] runs **outside** the monitor (a PBKDF2 derivation is a
-     * tenth of a second and must not hold every other key's door), and its
-     * answer is counted.
+     * tenth of a second and must not hold every other key's door).
+     *
+     * The try is counted as a miss **before** [check] runs, in the same
+     * monitor as the ask, and a right answer forgets it. Asked and counted
+     * separately, four tries arriving together on the hub's four threads all
+     * found the door open and all ran, the first miss closed it, and the
+     * other three landed at a shut door and were dropped: eight checks a
+     * close instead of five. Reserved first, they share the five.
      */
     fun attempt(key: String, check: () -> Boolean): Attempt {
-        val wait = retryAfterSeconds(key)
-        if (wait > 0) return Attempt.Wait(wait)
+        synchronized(lock) {
+            val wait = retryAfterSeconds(key)
+            if (wait > 0) return Attempt.Wait(wait)
+            failed(key)
+        }
         return if (check()) {
             passed(key)
             Attempt.Open
         } else {
-            failed(key)
             Attempt.Wrong(retryAfterSeconds(key))
         }
     }
@@ -146,10 +154,14 @@ class GuessLock(
     fun snapshot(): Map<String, Entry> = synchronized(lock) { HashMap(entries) }
 
     /**
-     * Bounded, because on the hub a key arrives off the wire and a script
-     * could invent names forever. The least evidence is forgotten first — an
-     * open door with one miss before a door that is closed or escalated — so
-     * spraying made-up names cannot buy a guessed-at kid a fresh count.
+     * Bounded, as a backstop: a caller must not let the wire mint keys. The
+     * least evidence is forgotten first — an open door with one miss before
+     * a door that is closed or escalated — and that order alone does not
+     * protect a real key, because a kid's first miss IS the least evidence:
+     * sixty-four invented names with two misses each would evict it in the
+     * call that recorded it, every time. So the hub keys only a kid who has
+     * a password and puts every other name under one shared key
+     * (`HubKidServer.claim`), and this never fires there.
      */
     private fun trim(t: Long) {
         if (entries.size <= MAX_KEYS) return

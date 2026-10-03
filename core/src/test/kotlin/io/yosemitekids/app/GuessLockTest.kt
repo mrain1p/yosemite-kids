@@ -113,6 +113,39 @@ class GuessLockTest {
     }
 
     @Test
+    fun aTryThatArrivesWhileAnotherIsBeingCheckedSharesTheFive() {
+        // The hub checks on four threads, and a PBKDF2 check is long enough
+        // for a second request to arrive while the first is still running.
+        // A try nested inside another's check is that race with no threads:
+        // asked and counted separately, both found the door open, both ran,
+        // and the inner miss shut the door under the outer one, whose miss
+        // was then dropped - six checks before the close instead of five.
+        val lock = lock()
+        repeat(GuessLock.MAX_FAILURES - 1) { lock.attempt("k") { false } }
+        var checks = 0
+        var inner: GuessLock.Attempt? = null
+        val outer = lock.attempt("k") {
+            checks++
+            inner = lock.attempt("k") { checks++; false }
+            false
+        }
+        assertEquals("the fifth try is the last one checked", 1, checks)
+        assertEquals(GuessLock.Attempt.Wait(60L), inner)
+        assertEquals(GuessLock.Attempt.Wrong(60L), outer)
+    }
+
+    @Test
+    fun aRightAnswerOnTheFifthTryStillOpens() {
+        // The fifth try is counted before it is checked, so it closes the
+        // door first; a right answer must open it, and forget the close.
+        val lock = lock()
+        repeat(GuessLock.MAX_FAILURES - 1) { lock.attempt("k") { false } }
+        assertEquals(GuessLock.Attempt.Open, lock.attempt("k") { true })
+        assertEquals(0L, lock.retryAfterSeconds("k"))
+        assertEquals("and the escalation with it", 60L, closeOnce(lock, "k"))
+    }
+
+    @Test
     fun theStateSurvivesARestartAndADamagedCopyForgivesEveryone() {
         var saved: Map<String, GuessLock.Entry> = emptyMap()
         val lock = lock { saved = it }
@@ -145,8 +178,11 @@ class GuessLockTest {
 
     @Test
     fun inventedNamesCannotBuyAGuessedKidAFreshCount() {
-        // On the hub a key arrives off the wire. The map is bounded, and what
-        // it forgets first is the least evidence: one miss on an open door.
+        // The map is bounded, and what it forgets first is the least
+        // evidence: one miss on an open door. That protects a count that was
+        // there before the spray; one that starts after it is the least
+        // evidence itself, which is why the hub never keys by a name off the
+        // wire (HubKidBoundaryTest sprays first).
         val lock = lock()
         repeat(GuessLock.MAX_FAILURES - 1) { lock.failed("real") }
         repeat(GuessLock.MAX_KEYS * 2) { lock.failed("made-up-$it") }

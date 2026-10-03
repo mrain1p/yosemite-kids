@@ -154,7 +154,9 @@ class HubKidServer(
      * password with, so the browser and the television close one child's
      * door alike. Its own object for the reason [claims] is: never the
      * parents' lockout, never `HubSessions`. In memory: a restart here
-     * needs admin access, so it forgives nobody a child could reach.
+     * needs admin access, so it forgives nobody a child could reach. Keyed
+     * by kids with a password and one shared [NO_PASSWORD_KEY], never by
+     * whatever name a request carries, so the wire cannot fill it.
      */
     private val kidLock = GuessLock(now)
 
@@ -341,17 +343,7 @@ class HubKidServer(
     private fun claim(ex: HttpExchange) {
         if (ex.requestMethod != "POST") return respond(ex, 405, "no")
         if (!sameOrigin(ex)) return respond(ex, 403, "cross-site")
-        if (!claims.allow(now())) {
-            val wait = claims.retryAfterSeconds(now())
-            ex.responseHeaders.add("Retry-After", wait.toString())
-            // `say` for the child, as on every refusal the page draws: the
-            // page used to build its own "Wait N seconds", in a vocabulary the
-            // picker on the television does not share.
-            return respond(
-                ex, 429,
-                JSONObject().put("retryAfter", wait).put("say", io.yosemitekids.app.ui.KidWords.tooManyTries(wait)).toString()
-            )
-        }
+        if (!claims.allow(now())) return tooManyTries(ex, claims.retryAfterSeconds(now()))
         val body = readBody(ex) ?: return respond(ex, 413, "too large")
         val json = runCatching { JSONObject(body) }.getOrNull()
             ?: return respond(ex, 400, JSONObject().put("error", "bad request").toString())
@@ -363,21 +355,28 @@ class HubKidServer(
                 val password = json.optString("password").take(io.yosemitekids.app.data.KidPassword.MAX_LENGTH)
                 val record = runCatching { store.load().profile(kid)?.webPassword }.getOrNull()
                 // A kid with no password and a wrong password are one answer,
-                // and both count as a wrong guess: "this child has no
-                // password" is not something a browser on the LAN gets to
-                // learn one name at a time. The verify sits inside attempt(),
-                // on its line, which is how guard 83 knows it is counted.
-                when (val a = kidLock.attempt(kid) { io.yosemitekids.app.data.KidPassword.verify(record, password) }) {
-                    is GuessLock.Attempt.Wait -> {
-                        ex.responseHeaders.add("Retry-After", a.seconds.toString())
-                        return respond(
-                            ex, 429,
-                            JSONObject().put("retryAfter", a.seconds).put("say", io.yosemitekids.app.ui.KidWords.tooManyTries(a.seconds)).toString()
-                        )
-                    }
+                // and both count as a wrong guess. Only a kid with a password
+                // has a door of their own; every other name - one nobody has,
+                // or a kid without a password - shares one. Keyed by whatever
+                // the wire sent, sixty-four invented names filled GuessLock and
+                // its trim evicted a real kid's first miss in the call that
+                // recorded it, so that kid's door never closed. Which kids have
+                // a password is what /kid/kids already lists, so the shared
+                // door tells the LAN nothing new; and verify(null, ...) is
+                // always false, so closing it shuts no child out. The verify
+                // sits inside attempt(), on its line, which is how guard 83
+                // knows it is counted.
+                val lockKey = if (record != null) kid else NO_PASSWORD_KEY
+                when (val a = kidLock.attempt(lockKey) { io.yosemitekids.app.data.KidPassword.verify(record, password) }) {
+                    is GuessLock.Attempt.Wait -> return tooManyTries(ex, a.seconds)
                     GuessLock.Attempt.Open -> browsers.admit(kid, now())
+                    // The miss that closes the door says so at once, as the
+                    // picker on a television does for the same lock. A 409
+                    // here told the child the password was wrong and let them
+                    // type a sixth time into a door already shut.
                     is GuessLock.Attempt.Wrong ->
-                        Result.failure(ClaimRefused(HubBrowsers.Refusal.WRONG_PASSWORD))
+                        if (a.closedForSeconds > 0) return tooManyTries(ex, a.closedForSeconds)
+                        else Result.failure(ClaimRefused(HubBrowsers.Refusal.WRONG_PASSWORD))
                 }
             }
             else -> return respond(ex, 400, JSONObject().put("error", "no code").toString())
@@ -394,6 +393,21 @@ class HubKidServer(
                 val reason = (it as? ClaimRefused)?.reason ?: HubBrowsers.Refusal.UNKNOWN_CODE
                 respond(ex, 409, JSONObject().put("refused", reason.name).toString())
             }
+        )
+    }
+
+    /**
+     * The claim's one 429, whichever count closed the door: the route's
+     * bucket, a door already shut, or the miss that just shut it. `say` for
+     * the child, as on every refusal the page draws: the page used to build
+     * its own "Wait N seconds", in a vocabulary the picker on the television
+     * does not share.
+     */
+    private fun tooManyTries(ex: HttpExchange, seconds: Long) {
+        ex.responseHeaders.add("Retry-After", seconds.toString())
+        respond(
+            ex, 429,
+            JSONObject().put("retryAfter", seconds).put("say", io.yosemitekids.app.ui.KidWords.tooManyTries(seconds)).toString()
         )
     }
 
@@ -1405,6 +1419,12 @@ class HubKidServer(
          */
         const val MAX_CLAIMS_PER_WINDOW = 10
         const val CLAIM_WINDOW_MS = 60 * 1000L
+
+        /**
+         * The one [kidLock] key every name without a password shares (see
+         * [claim]). A NUL leads it so no profile id can ever equal it.
+         */
+        const val NO_PASSWORD_KEY = "\u0000no-password"
 
         /** How long one kid's one refusal stays quiet after it has been recorded. */
         private const val REFUSAL_QUIET_MS = 10 * 60_000L
