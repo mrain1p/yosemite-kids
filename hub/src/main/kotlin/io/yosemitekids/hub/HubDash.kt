@@ -12,7 +12,8 @@ import io.yosemitekids.app.data.YouTubeRepository
  * that says where each track's segments are. YouTube's progressive DASH
  * streams carry exactly that in their init and index byte ranges, so this
  * writes the manifest by hand: one video adaptation set with every mp4
- * rendition up to the ceiling (dash.js picks by bandwidth), one audio set
+ * rendition up to the lower of [MAX_HEIGHT] and the parent's ceiling for
+ * phones and tablets (dash.js picks by bandwidth), one audio set
  * with the best original-language track, and every BaseURL pointing back at
  * the hub's own proxy (`/kid/media?v=…&s=<itag>`), because the rules on a
  * kid's stream - the per-chunk gate, the block that takes effect mid-video -
@@ -29,9 +30,18 @@ object HubDash {
     /** The `s=` a manifest hands the proxy: the stream's itag, which is how YouTube names a rendition. */
     fun streamParam(itag: Int): String = itag.toString()
 
-    fun mpd(videoId: String, set: YouTubeRepository.DashSet): String {
-        val video = set.video.filter { it.height <= MAX_HEIGHT && it.mimeType == "video/mp4" }
-            .ifEmpty { set.video.filter { it.mimeType == "video/mp4" } }
+    /**
+     * [ceiling] is the parent's for phones and tablets (`Whitelist.qualityPhone`).
+     * It only ever lowers [MAX_HEIGHT], and dash.js still steps below it by
+     * bandwidth, the way `QualityTargets`' Auto steps below a ceiling on the
+     * phone. With nothing at or under the cap, the lowest mp4 rendition:
+     * smaller than asked is the honest miss, never nothing. A filter over the
+     * set already resolved, so a ceiling costs YouTube no request.
+     */
+    fun mpd(videoId: String, set: YouTubeRepository.DashSet, ceiling: Int? = null): String {
+        val cap = minOf(MAX_HEIGHT, ceiling ?: MAX_HEIGHT)
+        val mp4 = set.video.filter { it.mimeType == "video/mp4" }
+        val video = mp4.filter { it.height <= cap }.ifEmpty { listOfNotNull(mp4.minByOrNull { it.height }) }
         val audio = set.audio.filter { it.mimeType == "audio/mp4" }.take(1)
         require(video.isNotEmpty() && audio.isNotEmpty()) { "no mp4 video and audio pair" }
         val sb = StringBuilder()

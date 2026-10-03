@@ -49,6 +49,37 @@ class HubDashTest {
         assertFalse(mpd.contains("""id="139""""))
     }
 
+    /** Video representations only: an audio one carries no height. */
+    private fun videoReps(mpd: String) = Regex("""<Representation [^>]*height="""").findAll(mpd).count()
+
+    @Test
+    fun aParentsCeilingCapsTheManifestBelowTheHubsOwn() {
+        // quality-phone, for a browser drawn for a tablet: a filter over the
+        // renditions already resolved, never a second request.
+        val set = YouTubeRepository.DashSet("A video", 10, listOf(v(137, 1080), v(136, 720), v(135, 480), v(134, 360)), listOf(a(140)))
+        val mpd = HubDash.mpd("aaaaaaaaaaa", set, ceiling = 480)
+        assertTrue(mpd.contains("""id="135""""))
+        assertTrue(mpd.contains("""id="134""""))
+        assertFalse("720p is above the parent's 480p", mpd.contains("""id="136""""))
+        assertFalse(mpd.contains("""id="137""""))
+    }
+
+    @Test
+    fun aCeilingBelowEveryRenditionServesTheLowestNeverNothing() {
+        val set = YouTubeRepository.DashSet("A video", 10, listOf(v(136, 720), v(135, 480)), listOf(a(140)))
+        val mpd = HubDash.mpd("aaaaaaaaaaa", set, ceiling = 360)
+        assertEquals("smaller than asked is the honest miss: one rendition, the lowest", 1, videoReps(mpd))
+        assertTrue(mpd.contains("""id="135""""))
+    }
+
+    @Test
+    fun noCeilingIsTheHubsOwn() {
+        val set = YouTubeRepository.DashSet("A video", 10, listOf(v(271, 1440), v(137, 1080), v(136, 720)), listOf(a(140)))
+        assertEquals(HubDash.mpd("aaaaaaaaaaa", set), HubDash.mpd("aaaaaaaaaaa", set, null))
+        assertFalse("1440p is above the hub's own ceiling", HubDash.mpd("aaaaaaaaaaa", set).contains("""id="271""""))
+        assertEquals("a ceiling above the hub's own changes nothing", HubDash.mpd("aaaaaaaaaaa", set), HubDash.mpd("aaaaaaaaaaa", set, 2160))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun noMp4PairIsRefusedRatherThanServed() {
         HubDash.mpd("aaaaaaaaaaa", YouTubeRepository.DashSet("x", 10, listOf(v(248, 1080, mime = "video/webm")), listOf(a(140))))

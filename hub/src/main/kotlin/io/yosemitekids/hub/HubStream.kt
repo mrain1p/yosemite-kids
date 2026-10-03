@@ -210,13 +210,17 @@ class HubStream(
      * same twenty-minute life as a muxed URL, because the renditions inside
      * it expire with it.
      *
+     * [ceiling] (the parent's for phones and tablets) filters the manifest
+     * only: the set is resolved at HubDash.MAX_HEIGHT and cached per video
+     * whatever it is, so a ceiling never costs a second request.
+     *
      * @throws Unplayable when the video has no mp4 video-and-audio pair a
      *   browser's media source can play; the page then falls back to /media.
      */
-    fun dash(videoId: String): String {
+    fun dash(videoId: String, ceiling: Int? = null): String {
         val set = dashSet(videoId)
         return try {
-            HubDash.mpd(videoId, set)
+            HubDash.mpd(videoId, set, ceiling)
         } catch (e: IllegalArgumentException) {
             throw Unplayable(NO_DASH, e.message.orEmpty())
         }

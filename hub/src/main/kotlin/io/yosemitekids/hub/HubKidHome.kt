@@ -296,21 +296,29 @@ class HubKidHome(
             )
         )
 
-        val recent = watched.entries.sortedByDescending { it.value.lastWatchedAt }
-        val byUrl = videos.associateBy { it.url }
+        // "More like what you watch" is the parent's switch (suggestSimilar).
+        // Off is an EMPTY row, not a missing key: the phone's suggestionsRow
+        // answers emptyList() the same way, the page draws no shelf for an
+        // empty list, and a page reading `suggested` never meets undefined.
+        // An unreadable config shows none - suggestions are the one shelf
+        // nobody asked for.
         out.put(
             "suggested",
-            videosJson(
-                KidHome.suggestions(
-                    watchedTitles = recent.mapNotNull { byUrl[it.key]?.title },
-                    candidates = videos.filter { it.url !in watched }.distinctBy { it.url },
-                    video = { it },
-                    channelAffinity = KidHome.channelAffinity(watched, videos),
-                    limit = KidHome.SUGGEST_ROW_MAX
-                ).map { it to 0f },
-                watched,
-                saved
-            )
+            if (config?.suggestSimilar != true) JSONArray() else {
+                val recent = watched.entries.sortedByDescending { it.value.lastWatchedAt }
+                val byUrl = videos.associateBy { it.url }
+                videosJson(
+                    KidHome.suggestions(
+                        watchedTitles = recent.mapNotNull { byUrl[it.key]?.title },
+                        candidates = videos.filter { it.url !in watched }.distinctBy { it.url },
+                        video = { it },
+                        channelAffinity = KidHome.channelAffinity(watched, videos),
+                        limit = KidHome.SUGGEST_ROW_MAX
+                    ).map { it to 0f },
+                    watched,
+                    saved
+                )
+            }
         )
 
         out.put(

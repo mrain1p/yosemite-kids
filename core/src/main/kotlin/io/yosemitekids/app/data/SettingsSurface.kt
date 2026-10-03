@@ -739,9 +739,9 @@ object SettingsSurface {
                     "playback-suggest", "More like what you watch",
                     sub = "A home row of older videos",
                     kind = ControlKind.TOGGLE, writes = "suggestSimilar", json = "suggest",
-                    honouredBy = listOf(FACE_PHONE, FACE_TV),
-                    honourWhy = "HubKidHome builds the suggested row whatever the switch says. " +
-                        "The phone and the television leave it empty when it is off (ROADMAP 10.4)."
+                    // Off is an empty row on every face: the phone's
+                    // suggestionsRow, and HubKidHome.home's `suggested`.
+                    honouredBy = KID_FACES
                 )
             )),
         SettingsSection("quality", "Video quality", Page.PLAYBACK, "",
@@ -755,17 +755,18 @@ object SettingsSurface {
                     options = PLAYBACK_QUALITIES.map { ControlOption(it, qualityLabel(it)) },
                     honouredBy = listOf(FACE_TV),
                     honourWhy = "A television's ceiling. " +
-                        "Phones and tablets take quality-phone; the browser takes neither yet, " +
-                        "because HubDash offers every mp4 rendition up to its own 1080p."
+                        "Phones and tablets take quality-phone, and so does the browser: it is " +
+                        "drawn for a tablet, and nothing on the hub can tell a television's " +
+                        "browser from one (HubKidServer.dash)."
                 ),
                 SettingsControl(
                     "quality-phone", "On phones & tablets",
                     kind = ControlKind.CHIPS, writes = "qualityPhone",
                     options = PLAYBACK_QUALITIES.map { ControlOption(it, qualityLabel(it)) },
-                    honouredBy = listOf(FACE_PHONE),
-                    honourWhy = "A phone's or tablet's ceiling, not yet the browser's. " +
-                        "Televisions take quality-tv, and HubDash offers every mp4 rendition up " +
-                        "to its own 1080p."
+                    // The browser's HD manifest is capped by it (HubDash.mpd),
+                    // a filter over renditions already resolved.
+                    honouredBy = listOf(FACE_PHONE, FACE_WEB),
+                    honourWhy = "Televisions take their own ceiling, quality-tv."
                 )
             )),
         SettingsSection("listening", "Listening", Page.PLAYBACK, "",

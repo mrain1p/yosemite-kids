@@ -62,27 +62,37 @@ class HubKidHomeTest {
     private lateinit var index: ChannelIndex
     private lateinit var history: HubKidHistory
     private lateinit var policy: HubPolicy
+    private lateinit var lists: HubSavedLists
     private var at = clock
 
+    /**
+     * [more] adds rows to Leo's channel (UC1) for the tests that need a
+     * second video like the first; [config] edits the family document after
+     * it is built, for a parent's switch.
+     */
     private fun setUp(
         limits: Limits = Limits(),
         blocked: Set<String> = emptySet(),
         pins: List<Pin> = emptyList(),
-        colour: Long = PROFILE_COLORS.first()
+        colour: Long = PROFILE_COLORS.first(),
+        more: List<ChannelIndex.IndexedVideo> = emptyList(),
+        config: (Whitelist) -> Whitelist = { it }
     ): HubKidHome {
         dir = tmp.newFolder()
         store = HubStore(dir)
         index = ChannelIndex(File(dir, "search-index"))
         history = HubKidHistory(dir) { at }
         store.edit("test", at) {
-            Whitelist(
-                sources = listOf(science, siblings),
-                blockedVideoIds = blocked,
-                homeZone = "Pacific/Auckland",
-                pins = pins,
-                profiles = listOf(
-                    Profile(id = leo, name = "Leo", colorArgb = colour, limits = limits),
-                    Profile(id = noa, name = "Noa")
+            config(
+                Whitelist(
+                    sources = listOf(science, siblings),
+                    blockedVideoIds = blocked,
+                    homeZone = "Pacific/Auckland",
+                    pins = pins,
+                    profiles = listOf(
+                        Profile(id = leo, name = "Leo", colorArgb = colour, limits = limits),
+                        Profile(id = noa, name = "Noa")
+                    )
                 )
             )
         }
@@ -92,7 +102,7 @@ class HubKidHomeTest {
                 video("mariokart01", "SciShow Kids", 600, "Mario Kart with dinosaurs"),
                 video("volcanoes01", "SciShow Kids", 600, "How volcanoes work"),
                 video("tinyclip001", "SciShow Kids", 20, "A very short clip")
-            ),
+            ) + more,
             complete = true
         )
         index.addVideos(
@@ -106,7 +116,8 @@ class HubKidHomeTest {
             ScreeningStore(File(dir, "screening.json")),
             index
         ) { at }
-        return HubKidHome(policy, store, history, HubSavedLists(dir))
+        lists = HubSavedLists(dir)
+        return HubKidHome(policy, store, history, lists)
     }
 
     private fun video(id: String, channel: String, seconds: Long, title: String) =
@@ -210,6 +221,23 @@ class HubKidHomeTest {
         val mario = (0 until feed.length()).map { feed.getJSONObject(it) }
             .first { it.getString("id") == "mariokart01" }
         assertEquals(0.2, mario.getDouble("progress"), 0.01)
+    }
+
+    @Test
+    fun `the suggested row follows the parent's switch`() {
+        // "More like what you watch" off is an empty row on the phone
+        // (suggestionsRow); the browser's is the same, and the key stays so
+        // the page never meets undefined.
+        val rainbow = listOf(video("mariokart02", "SciShow Kids", 600, "Mario Kart rainbow road"))
+        val on = setUp(more = rainbow, config = { it.copy(suggestSimilar = true) })
+        watch("mariokart01", positionMs = 599_000, durationMs = 600_000)
+        assertTrue(
+            "a title like the one they watched is suggested while the switch is on",
+            "mariokart02" in ids(on.home(leo, null).getJSONArray("suggested"))
+        )
+        val off = setUp(more = rainbow, config = { it.copy(suggestSimilar = false) })
+        watch("mariokart01", positionMs = 599_000, durationMs = 600_000)
+        assertEquals("off is an empty row", 0, off.home(leo, null).getJSONArray("suggested").length())
     }
 
     @Test

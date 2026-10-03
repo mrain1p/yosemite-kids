@@ -477,7 +477,8 @@ download no source holds stays, as a sideloaded file does.
 | Favourites float to the front | yes (`orderChannels`, a required argument) | yes |
 | NEW badge, new count | yes | no, and says why |
 | Playlists | listed live per visit, 24 h cache | from the daily hub pass; empty with no hub |
-| "More like what you watch" switch | honoured | ignored, and declared: the gate prints it with its reason (guard 69) |
+| "More like what you watch" switch | honoured: off is an empty row | honoured: off is an empty `suggested` row (`HubKidHome.home`) |
+| Quality ceiling | `qualityTv` / `qualityPhone` over the connection's pick (`QualityTargets`) | `qualityPhone` caps the HD manifest (`HubDash.mpd`), under dash.js's own pick; `qualityTv` is a television's alone |
 | Suggestions pool | the video caches | whole index (the only place a back catalogue is reachable) |
 | History cap | 60 on the tab, 120 on See all | 60 unfolded in place |
 | Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |

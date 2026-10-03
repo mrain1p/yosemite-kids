@@ -1244,8 +1244,13 @@ class HubKidServer(
             ?: return respond(ex, 400, JSONObject().put("error", "bad video").toString())
         val verdict = policy.mayPlay(browser.kid, videoId, meter.ledgerId(browser.token))
         if (!verdict.allowed) { noteRefusal(browser.kid, verdict); return refused(ex, verdict) }
+        // The parent's ceiling for phones and tablets (quality-phone). A
+        // browser is drawn for a tablet, and nothing here can tell a
+        // television's browser from one. Read per manifest, so a change
+        // reaches the next video at once.
+        val ceiling = runCatching { store.load().qualityPhone }.getOrNull()
         val mpd = try {
-            streams.dash(videoId)
+            streams.dash(videoId, ceiling)
         } catch (e: HubStream.Unplayable) {
             return respond(
                 ex, 502,
