@@ -1408,6 +1408,19 @@ family's rules onto it; a second kid starts with `Limits()` — "No limits set".
   shell cached before this posts no `kids`, which is everyone, as it always
   was; the console spells the chip taps in its own script while the hub
   decides what the answer becomes.
+- **Done: rulings that show what is in force.** The phone's per-kid
+  dialog opened with every kid ticked and wrote `allowedFor + (id to
+  kids)`, so an allow for one kid sat dead behind a family block and a
+  second ruling replaced the first; the console's chips had the same dead
+  allow and were drawn from the raw maps. `VideoRulings` in `:core` is the
+  one rule (exact sets, a kid never both, a family Allow lifts every
+  block, a family block split per kid when only some are allowed), called
+  by the review queue and by `HubWeb.rule` behind `POST /api/rule`, guard
+  87. The dialog opens on what is in force and says the ticks replace it;
+  the console's chips draw `allowFor`/`blockFor` from `/api/state`. Left on
+  purpose: a kid added after a split is not blocked (the format cannot say
+  "everyone but"; both faces say so, `SettingsSurface.RULING_SPLIT_NOTE`);
+  the three keys stay patchable for a cached console shell.
 - **A first run that says what it does.** The invented "Kid" becomes an
   explicit "Add your first kid" card (name, age, colour) on the Settings
   root; a second kid starts with "Same rules as Emma" pre-ticked. The

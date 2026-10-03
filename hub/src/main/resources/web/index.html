@@ -2571,66 +2571,35 @@
   function review() { return state.review || null; }
 
   /**
-   * A ruling for the whole family.
+   * A ruling, posted as the parent's answer and decided on the box.
    *
-   * Allow puts the video in `aiAllowed`, and lifts a hard block only when
-   * this hub is holding one. That condition is not tidiness: `blk` fails
-   * closed in the merge, so a removal counts as a lift precisely because the
-   * copy doing the removing had the block — and sending the key when the id
-   * is not in it would replace a list this page may be a moment behind on.
+   * This page used to do the arithmetic itself, over its copy of the ruling
+   * maps, and patch them back whole. That left a family block standing
+   * under a per-kid allow, so the allow never took effect, and a copy a
+   * moment old lifted whatever a co-parent had blocked since. Now the hub's
+   * `/api/rule` runs `VideoRulings`, the phone's own rule, under the store
+   * lock (guard 87), and this page names no ruling map in code at all.
    */
-  function ruleFamily(id, allow) {
-    var c = cfg();
-    var body = {};
-    if (allow) {
-      body.aiAllowed = (c.aiAllowed || []).filter(function (v) { return v !== id; }).concat([id]);
-      if ((c.blocked || []).indexOf(id) >= 0) {
-        body.blocked = (c.blocked || []).filter(function (v) { return v !== id; });
-      }
-    } else {
-      body.blocked = (c.blocked || []).filter(function (v) { return v !== id; }).concat([id]);
-    }
-    return patch(body);
+  function rule(body) {
+    return api("/api/rule", body).then(function () {
+      flashSaved();
+      return refresh();
+    });
   }
 
-  /** One overlay map, with one kid added to or taken off one video's list. */
-  function overlayWith(key, id, kidId, on) {
-    var map = Object.assign({}, cfg()[key] || {});
-    var next = (map[id] || []).filter(function (k) { return k !== kidId; });
-    if (on) next = next.concat([kidId]);
-    // The key goes away with its last kid: an empty list and no list mean the
-    // same thing to Whitelist.isBlockedFor, and the shorter one is what the
-    // document said before anyone ruled.
-    if (next.length) map[id] = next; else delete map[id];
-    return map;
+  /** Block or Allow for the whole family. A family Allow lifts every block on the video. */
+  function ruleFamily(id, allow) {
+    return rule({ id: id, allow: allow, everyone: true });
   }
 
   /**
-   * The same ruling for one child. "Fine for the older one, not the younger."
-   *
-   * A toggle, because that is how it is drawn. `kidRuleRow` has always set
-   * aria-pressed on these chips so a parent can see what they decided last
-   * time - and pressing a pressed one took the kid out of the list and put
-   * them straight back, so the answer could not be taken back from this page
-   * at all. A parent who blocked the wrong child had to go and edit the
-   * document, or ask someone who could.
-   *
-   * And the two lists are not independent. `isBlockedFor` is a hard rule
-   * while `allowedFor` only feeds the screener, so a kid in both is blocked
-   * while a chip on this page says "fine for". Turning one on therefore
-   * clears the other - exactly what ruleFamily already does with `blocked`
-   * and `aiAllowed`, one row up.
+   * One child's chip: "Fine for the older one, not the younger." A toggle,
+   * because that is how it is drawn, against what is in force: the hub
+   * clears the other kind for that kid, splits a family block when only
+   * some kids are allowed, and treats every kid on as the family answer.
    */
   function ruleForKid(id, kidId, allow) {
-    var key = allow ? "allowedFor" : "blockedFor";
-    var other = allow ? "blockedFor" : "allowedFor";
-    var on = ((cfg()[key] || {})[id] || []).indexOf(kidId) >= 0;
-    var body = {};
-    body[key] = overlayWith(key, id, kidId, !on);
-    if (!on && ((cfg()[other] || {})[id] || []).indexOf(kidId) >= 0) {
-      body[other] = overlayWith(other, id, kidId, false);
-    }
-    return patch(body);
+    return rule({ id: id, allow: allow, kid: kidId });
   }
 
   /**
@@ -2732,6 +2701,12 @@
       var allowFor = kidRuleRow(e, "Allow for", true);
       allowFor.dataset.control = "review-allowed-for";
       li.appendChild(allowFor);
+      // Allowing some kids splits a family block into one per kid left out,
+      // and a kid added later is in none of them: said here in the words the
+      // phone's dialog uses, which the hub sends.
+      if (e.familyBlocked && kids().length >= 2 && review() && review().splitNote) {
+        li.appendChild(el("p", "sub", review().splitNote));
+      }
       var blockFor = kidRuleRow(e, "Block for", false);
       blockFor.dataset.control = "review-blocked-for";
       li.appendChild(blockFor);
@@ -2742,14 +2717,15 @@
   /**
    * One per-kid ruling: "Allow for [Leo] [Mia]".
    *
-   * A chip already ruled this way reads as pressed, so a parent can see what
-   * they decided last time instead of being offered the same answer twice.
+   * A chip reads as pressed when that ruling is in force for that kid, as
+   * the hub works it out through a family block (`allowFor`/`blockFor` on
+   * the item), so a parent sees what holds, not what one map happens to say.
    */
   function kidRuleRow(e, label, allow) {
     var row = el("div", "line");
     row.style.marginTop = "8px";
     row.appendChild(el("div", "sub", label));
-    var held = (cfg()[allow ? "allowedFor" : "blockedFor"] || {})[e.id] || [];
+    var held = (allow ? e.allowFor : e.blockFor) || [];
     kids().forEach(function (k) {
       var b = el("button", "chip", k.name);
       b.setAttribute("aria-pressed", String(held.indexOf(k.id) >= 0));

@@ -3494,6 +3494,46 @@ if (-not (Get-Content "hub/src/main/resources/web/index.html" -Raw).Contains('ap
     Fail-Guard "the console's Add channels card no longer sends who the channels are for (kids: addFor), so a paste lands for every kid."
 }
 
+# 87. A ruling on one video is decided in one place, on every face.
+#     The phone wrote a per-kid ruling by hand, so an allow for one kid sat
+#     behind a family block and a second ruling replaced the first; the
+#     console toggled its own copy of the maps and patched them back whole.
+#     VideoRulings in core is the one rule: the phone's review queue calls
+#     it, and the console posts its answer to /api/rule, where HubWeb runs
+#     it under the store lock. Read on code lines, because a comment naming
+#     the call is not the call.
+#     (a) No code line in app/src/main or hub/src/main/kotlin rewrites a
+#         per-kid ruling map from itself.
+$ruleRoot = (Get-Location).Path + "\"
+$ruleHits = @(Get-ChildItem -Recurse -File -Filter *.kt -Path @("app/src/main", "hub/src/main/kotlin") |
+    Select-String -CaseSensitive -Pattern '(^|[^A-Za-z0-9_])(allowedFor|blockedFor) *= *(allowedFor|blockedFor) *[-+]' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } |
+    ForEach-Object { "$($_.Path.Replace($ruleRoot, '').Replace('\', '/')):$($_.LineNumber): $($_.Line.Trim())" })
+if ($ruleHits.Count -gt 0) {
+    Fail-Guard "a per-kid ruling is rewritten by hand outside VideoRulings, which is how an allow for one kid stayed behind a family block and a second ruling silently replaced the first. Found:`n$($ruleHits -join "`n")"
+}
+#     (b) Both faces rule through VideoRulings.
+$vrSettings = ((Get-Content "app/src/main/java/io/yosemitekids/app/ui/Settings.kt") | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (-not ($vrSettings.Contains("VideoRulings.allow(") -and $vrSettings.Contains("VideoRulings.block("))) {
+    Fail-Guard "the phone's review queue no longer rules through VideoRulings.allow and VideoRulings.block."
+}
+$vrHub = ((Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt") | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (-not $vrHub.Contains("VideoRulings.")) {
+    Fail-Guard "HubWeb no longer rules through VideoRulings: /api/rule and the review items would decide a ruling of their own."
+}
+#     (c) The console decides no ruling: it names no ruling map in code, and
+#         it posts its answer to /api/rule.
+$consoleRule = @(Get-Content "hub/src/main/resources/web/index.html" |
+    Select-String -CaseSensitive -Pattern 'allowedFor|blockedFor' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } |
+    ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($consoleRule.Count -gt 0) {
+    Fail-Guard "the console names allowedFor/blockedFor in code again, so it is deciding a ruling the hub's /api/rule decides. Draw allowFor/blockFor from /api/state instead. Found:`n$($consoleRule -join "`n")"
+}
+if (-not (Get-Content "hub/src/main/resources/web/index.html" -Raw).Contains('api("/api/rule", body)')) {
+    Fail-Guard "the console no longer rules through /api/rule."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

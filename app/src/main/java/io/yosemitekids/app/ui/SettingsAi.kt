@@ -25,7 +25,9 @@ import coil.compose.AsyncImage
 import io.yosemitekids.app.data.LanClient
 import io.yosemitekids.app.data.PairingStore
 import io.yosemitekids.app.data.ScreeningStore
+import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.SourceCache
+import io.yosemitekids.app.data.VideoRulings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -420,6 +422,28 @@ internal fun AiScreeningSection(
 internal enum class ReviewHalf { QUEUE, BLOCKED, BOTH }
 
 /**
+ * The per-kid dialog's first line: what is in force for this kind of ruling,
+ * and that the answer replaces it ([VideoRulings] takes the ticks as the new
+ * set). Null when nothing of that kind is in force - a first ruling has
+ * nothing to replace. Allowing over a family block says what splitting it
+ * costs, in the words the console shows beside its chips.
+ */
+internal fun rulingNote(
+    current: Set<String>,
+    profiles: List<io.yosemitekids.app.data.Profile>,
+    allow: Boolean,
+    familyBlocked: Boolean = false
+): String? {
+    if (allow && familyBlocked && profiles.size >= 2) {
+        return "Right now it is blocked for everyone. ${SettingsSurface.RULING_SPLIT_NOTE}"
+    }
+    val named = profiles.filter { it.id in current }
+    if (named.isEmpty()) return null
+    val who = if (named.size == profiles.size) "everyone" else named.joinToString(", ") { it.name }
+    return "Right now it is ${if (allow) "allowed" else "blocked"} for $who. What you tick replaces that."
+}
+
+/**
  * THE review queue — the one place a held-back video waits for the parent.
  * Served from this device's own verdict store, merged with what each paired
  * device reports as held (live over the LAN, or its last cached stats snapshot
@@ -435,6 +459,8 @@ internal fun AiReviewSection(
     pairingStore: PairingStore,
     /** Already ruled on (parent-blocked or allowed) — dropped from the queue. */
     resolved: Set<String>,
+    /** The rulings in force, so the per-kid dialog opens on what it changes. */
+    rulings: io.yosemitekids.app.data.Rulings,
     /** Second arg: null = everyone (tap); a kid set = long-press per-kid ruling. */
     onAllow: (String, Set<String>?) -> Unit,
     onBlock: (String, Set<String>?) -> Unit,
@@ -445,10 +471,17 @@ internal fun AiReviewSection(
     var perKid by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     perKid?.let { (videoId, isAllow) ->
+        // Opens on what is in force, read through a family block, because the
+        // answer replaces it: a dialog that always opened with every kid
+        // ticked hid the ruling a tap was about to undo.
+        val kidIds = profiles.map { it.id }.toCollection(LinkedHashSet())
+        val current = if (isAllow) VideoRulings.allowedKids(rulings, videoId, kidIds)
+            else VideoRulings.blockedKids(rulings, videoId, kidIds)
         WhoForDialog(
             title = if (isAllow) "Allow for which kids?" else "Block for which kids?",
             profiles = profiles,
-            initialIds = emptySet(),
+            initialIds = current,
+            note = rulingNote(current, profiles, isAllow, familyBlocked = videoId in rulings.blocked),
             confirmLabel = if (isAllow) "Allow" else "Block",
             onDismiss = { perKid = null },
             onConfirm = { forKids ->

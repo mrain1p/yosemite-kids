@@ -14,10 +14,12 @@ import io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
 import io.yosemitekids.app.data.Pin
 import io.yosemitekids.app.data.Pins
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.Rulings
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.SourceDoor
 import io.yosemitekids.app.data.SourceKind
+import io.yosemitekids.app.data.VideoRulings
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistParser
 import org.json.JSONArray
@@ -88,19 +90,19 @@ object HubWeb {
      * `ai` is here but its key never is — see [scrubPatch].
      *
      * `aiAllowed`, `blockedFor` and `allowedFor` are the review queue's three
-     * rulings, and they are patchable where `grants` is not. The difference is
-     * what a *missing* entry means. A grant left out of a save is expiry, which
-     * the stamper tombstones for the whole fleet, and grants come and go every
-     * day — so a browser holding a copy from a minute ago would routinely
-     * revoke a co-parent's tap. A ruling is a deliberate answer to a card the
-     * parent is looking at, made against a queue the page fetched moments
-     * before, and the page re-reads the whole config after every save. The
-     * exposure that remains is the same one `entries`, `profiles` and `blocked`
-     * have carried since the first patch route: two parents ruling in the same
-     * few seconds, one of whom loses. Worth naming, because the directions
-     * differ — dropping an `aiAllowed` or `allowedFor` entry hides a video
-     * again, which is the safe way to fail, while dropping a `blockedFor` entry
-     * lifts a block for one kid, which is not.
+     * rulings, and they stay patchable for one reason: a console shell the
+     * service worker cached before [rule] existed still patches them, and a
+     * key taken away would turn its buttons into 400s until it refreshed. The
+     * console's own page no longer sends them. It rules through
+     * `POST /api/rule`, which decides the answer here by `VideoRulings` under
+     * the store lock (guard 87), because a whole-map patch from a page a
+     * moment behind is exactly how a co-parent's per-kid block was lifted:
+     * dropping an `aiAllowed` or `allowedFor` entry hides a video again,
+     * which is the safe way to fail, while dropping a `blockedFor` entry
+     * lifts a block for one kid, which is not. They differ from `grants`,
+     * which is not patchable at all, in what a *missing* entry means: a grant
+     * left out of a save is expiry, tombstoned for the whole fleet, and
+     * grants come and go every day.
      *
      * `home` is the pinned hero's container, and the editor that writes it
      * lives on the Listing page (`listing-pins`). Safe as a whole-object
@@ -447,14 +449,20 @@ object HubWeb {
         return JSONObject()
             .put("rulesVersion", rules)
             .put("screened", runCatching { screening.screenedCount(rules) }.getOrDefault(0))
-            .put("queue", flaggedJson(queue.take(MAX_REVIEW_SHOWN)))
+            .put("queue", flaggedJson(queue.take(MAX_REVIEW_SHOWN), config))
             .put("queueTotal", queue.size)
-            .put("blocked", flaggedJson(blocked.take(MAX_REVIEW_SHOWN)))
+            .put("blocked", flaggedJson(blocked.take(MAX_REVIEW_SHOWN), config))
             .put("blockedTotal", blocked.size)
+            // What allowing some kids over a family block costs, in the words
+            // the phone's dialog uses; the page shows it beside the chips of
+            // an item marked `familyBlocked`.
+            .put("splitNote", SettingsSurface.RULING_SPLIT_NOTE)
     }
 
-    private fun flaggedJson(entries: List<Pair<String, ScreeningStore.Entry>>): JSONArray =
+    private fun flaggedJson(entries: List<Pair<String, ScreeningStore.Entry>>, config: Whitelist): JSONArray =
         JSONArray().also { arr ->
+            val r = Rulings.of(config)
+            val kids = config.profiles.map { it.id }.toCollection(LinkedHashSet())
             entries.forEach { (id, e) ->
                 arr.put(
                     JSONObject()
@@ -464,6 +472,12 @@ object HubWeb {
                         .put("thumb", e.thumb ?: "")
                         .put("why", e.reason)
                         .put("at", e.at)
+                        // What is in force per kid, read through a family
+                        // block, which the raw maps cannot say: the chips draw
+                        // these rather than deciding them (guard 87).
+                        .put("allowFor", JSONArray(VideoRulings.allowedKids(r, id, kids).toList()))
+                        .put("blockFor", JSONArray(VideoRulings.blockedKids(r, id, kids).toList()))
+                        .put("familyBlocked", id in r.blocked)
                         // Per-kid verdicts, so a card can say "held for Dave ·
                         // fine for Katy" in the phone's own words instead of
                         // asking for one answer on behalf of every child.
@@ -922,6 +936,62 @@ object HubWeb {
             )
         }
         return Granted.OK
+    }
+
+    // --- rulings on one video ---------------------------------------------
+
+    /** What a ruling did, so the page can say why it did nothing. */
+    enum class Ruled { OK, BAD_ID, BAD_KID }
+
+    /**
+     * A YouTube video id's characters, bounded. An id lands in the
+     * fingerprint and is a merge key (`blk|<id>`, `for|<id>|<kid>`), so a
+     * stray delimiter there is two documents hashing alike.
+     */
+    private val VIDEO_ID = Regex("[A-Za-z0-9_-]{1,64}")
+
+    /**
+     * The console's ruling on one video: the family buttons ([everyone]) or
+     * one kid's chip ([kid], a toggle, because that is how the chip is drawn).
+     *
+     * Decided here, by `VideoRulings`, against the rulings as the lock holds
+     * them - the phone's review queue calls the same functions (guard 87). It
+     * used to be the page's own arithmetic over a copy of the maps, posted
+     * back whole: it left a family block standing under a per-kid allow, so
+     * the allow never took effect, and a copy a moment old lifted whatever a
+     * co-parent had blocked since.
+     *
+     * A kid who is not in the family is refused rather than ruled for: a
+     * ruling filed under a gone id would be dropped by the stamper's scrub
+     * anyway, and the page should hear that nothing happened.
+     */
+    fun rule(
+        store: HubStore,
+        who: String,
+        now: Long,
+        videoId: String,
+        allow: Boolean,
+        everyone: Boolean,
+        kid: String?
+    ): Ruled {
+        if (!VIDEO_ID.matches(videoId)) return Ruled.BAD_ID
+        if (!everyone && kid.isNullOrEmpty()) return Ruled.BAD_KID
+        var outcome = Ruled.OK
+        store.edit(who, now) { current ->
+            val kids = current.profiles.map { it.id }.toCollection(LinkedHashSet())
+            val r = Rulings.of(current)
+            val next = when {
+                everyone -> if (allow) VideoRulings.allow(r, videoId, null, kids)
+                    else VideoRulings.block(r, videoId, null, kids)
+                kid == null || kid !in kids -> {
+                    outcome = Ruled.BAD_KID
+                    r
+                }
+                else -> VideoRulings.toggle(r, videoId, kid, allow, kids)
+            }
+            next.applyTo(current)
+        }
+        return outcome
     }
 
     /**

@@ -850,6 +850,22 @@ class HubServer(
                     .put("why", outcome.name)
             }
 
+            // A ruling on one video, decided here by VideoRulings rather than
+            // patched in as whole maps by a page that may be a moment behind
+            // (guard 87). Always 200 with a reason, like /api/grant.
+            "/api/rule" -> mutate(ex) { body ->
+                val outcome = HubWeb.rule(
+                    store, WHO, now(),
+                    body.optString("id"),
+                    body.optBoolean("allow", false),
+                    body.optBoolean("everyone", false),
+                    body.optString("kid").ifEmpty { null }
+                )
+                JSONObject()
+                    .put("ruled", outcome == HubWeb.Ruled.OK)
+                    .put("why", outcome.name)
+            }
+
             /**
              * The AI key: set it, replace it, or clear it with a blank.
              *

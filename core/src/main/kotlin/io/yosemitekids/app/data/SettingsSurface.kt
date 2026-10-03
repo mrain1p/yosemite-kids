@@ -228,6 +228,16 @@ object SettingsSurface {
     const val KID_REMOVAL_NOTE =
         "Channels only they could see stay hidden, under Reserved, until you pick who gets them."
 
+    /**
+     * What allowing some kids a video the family blocked does, said by the
+     * phone's "Allow for which kids?" dialog and beside the console's chips
+     * (sent in `/api/state`): `VideoRulings.allow` turns the block into one
+     * per kid left out, and the document cannot name a kid not yet added.
+     */
+    const val RULING_SPLIT_NOTE =
+        "Allow it for only some kids and it stays blocked for each of the others, " +
+            "but not for a kid you add later. Screening still checks it for them."
+
     val sections: List<SettingsSection> = listOf(
 
         // --- Kids ---------------------------------------------------------

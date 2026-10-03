@@ -321,6 +321,8 @@ fun WhoForDialog(
     profiles: List<Profile>,
     initialIds: Set<String>,
     confirmLabel: String = "OK",
+    /** What is in force now and what the answer does to it; the review queue's rulings say it. */
+    note: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (Set<String>) -> Unit
 ) {
@@ -334,6 +336,14 @@ fun WhoForDialog(
             // Reachable from a hold in the screening log, so the tail of that
             // hold must not tick a kid on the way in.
             Column(modifier = Modifier.ignoreSelectUntilRelease()) {
+                if (note != null) {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
                 profiles.forEach { profile ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

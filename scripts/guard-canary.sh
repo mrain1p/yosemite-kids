@@ -703,6 +703,14 @@ canary 86 "$HUBWEB" \
   "outside SourceDoor.withAdded" \
   'sed -i "s/sources = SourceDoor[.]withAdded(current[.]sources, parsed[.]sources, audience),/sources = current.sources + parsed.sources,/" "$HUBWEB"'
 
+# One place for a ruling: the console reading a ruling map again, the first
+# step back to the page deciding a ruling over its own copy and patching it
+# whole, which is how a per-kid allow sat dead behind a family block.
+canary 87 "$CONSOLE" \
+  "the console reading a ruling map and deciding for itself" \
+  "deciding a ruling" \
+  'sed -i "s/  function review() { return state[.]review || null; }/  function review() { var held = cfg().blockedFor; return state.review || null; }/" "$CONSOLE"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

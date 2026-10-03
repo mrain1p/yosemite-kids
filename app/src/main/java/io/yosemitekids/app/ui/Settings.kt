@@ -41,6 +41,7 @@ import io.yosemitekids.app.data.PairingWindow
 import io.yosemitekids.app.data.SettingsStore
 import io.yosemitekids.app.data.SourceCache
 import io.yosemitekids.app.data.SourceDoor
+import io.yosemitekids.app.data.VideoRulings
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.data.CHANNEL_LAYOUT_POPULAR
@@ -881,6 +882,18 @@ private fun AdminScreen(
         entries = next
         newIds = newIds + added
     }
+    // The review queue's rulings, as the one value VideoRulings decides over
+    // (guard 87): a tap or the per-kid dialog hands its answer there and the
+    // four sets come back together, so a per-kid allow can no longer sit
+    // behind a family block that wins.
+    fun rulings() = io.yosemitekids.app.data.Rulings(blocked, aiAllowed, blockedFor, allowedFor)
+    fun rule(r: io.yosemitekids.app.data.Rulings) {
+        blocked = r.blocked
+        aiAllowed = r.allowed
+        blockedFor = r.blockedFor
+        allowedFor = r.allowedFor
+    }
+    val kidIds = profiles.map { it.id }.toCollection(LinkedHashSet())
     // Whether the AI connection actually answers, for the row that leads to
     // it. Nothing on disk records this — the one real signal is the /models
     // call the form makes — so the row makes the same call, only while the
@@ -958,14 +971,9 @@ private fun AdminScreen(
                 profiles = profiles,
                 pairingStore = pairingStore,
                 resolved = blocked + aiAllowed + blockedFor.keys + allowedFor.keys,
-                onAllow = { id, forKids ->
-                    if (forKids == null) aiAllowed = aiAllowed + id
-                    else allowedFor = allowedFor + (id to forKids)
-                },
-                onBlock = { id, forKids ->
-                    if (forKids == null) blocked = blocked + id
-                    else blockedFor = blockedFor + (id to forKids)
-                },
+                rulings = rulings(),
+                onAllow = { id, forKids -> rule(VideoRulings.allow(rulings(), id, forKids, kidIds)) },
+                onBlock = { id, forKids -> rule(VideoRulings.block(rulings(), id, forKids, kidIds)) },
                 show = ReviewHalf.QUEUE
             )
         }
@@ -980,14 +988,11 @@ private fun AdminScreen(
                     profiles = profiles,
                     pairingStore = pairingStore,
                     resolved = emptySet(),
-                    onAllow = { id, forKids ->
-                        if (forKids == null) { blocked = blocked - id; aiAllowed = aiAllowed + id }
-                        else allowedFor = allowedFor + (id to forKids)
-                    },
-                    onBlock = { id, forKids ->
-                        if (forKids == null) blocked = blocked + id
-                        else blockedFor = blockedFor + (id to forKids)
-                    },
+                    rulings = rulings(),
+                    // A family Allow lifts the parent's own block too: no
+                    // special case here, VideoRulings.allow(null) does it.
+                    onAllow = { id, forKids -> rule(VideoRulings.allow(rulings(), id, forKids, kidIds)) },
+                    onBlock = { id, forKids -> rule(VideoRulings.block(rulings(), id, forKids, kidIds)) },
                     show = ReviewHalf.BLOCKED
                 )
             }

@@ -392,6 +392,25 @@ allows, family-wide or per kid (`for|`, `afor|` units; a block fails PRESENT);
 hero (`home.pin|kid|source`) and home rows (`home.row`). Family-wide only:
 `channelOrder`, `channelLayout`, `pageSize`, `showVideoAge`, `suggestSimilar`.
 
+**A ruling on one video is decided in one place.** `VideoRulings` in `:core`
+turns an answer into the four sets (`blocked`, `aiAllowed`, `blockedFor`,
+`allowedFor`), and both faces call it (guard 87): the phone's review queue
+and blocked pile, and the hub's `POST /api/rule`, which the console's
+buttons and chips post to and which decides under the store lock rather
+than taking a page's copy of the maps back whole. An answer is the exact
+set for that kind of ruling, so it replaces what was in force and one kid's
+ruling can be taken back; a kid is never both blocked and allowed for one
+video; a family Allow lifts every block on it, per kid ones included; a
+family Block keeps the per-kid blocks. Allowing some kids a video the
+family blocked turns the block into one per kid left out — the format
+cannot say "everyone but Leo" — so a kid added later is not blocked and
+screening judges it for them; both faces say so in `SettingsSurface`'s
+words. The phone's long-press dialog opens on what is in force and says
+that the ticks replace it; the console's chips are drawn from `allowFor` /
+`blockFor` on each review item, worked out through a family block. The
+three keys stay in `HubWeb.PATCHABLE` only for a console shell cached
+before the route.
+
 **The filters are one function; the corpus is a parameter.** Which sources:
 `visibleTo(kid)`, joined to tiles by URL (`KidReach.tilesFor`). Which rows:
 `KidFilter` in `:crawl` — the parent's blocks (family-wide and the kid's own,
@@ -630,6 +649,7 @@ this is the table nobody had.
 | --- | --- | --- | --- |
 | A removed channel, kid, card, row, grant or device assignment | **absent** | asserting presence against a tombstone needs proof | `ConfigMerge.safeState` |
 | A lifted block (family or per kid) | **present** | lifting needs proof of having *seen* the block; a re-block from a phone that never saw the lift is honoured | `ConfigMerge.safeState`, `decide` |
+| A video the family blocked, allowed for some kids | **closed** for every kid who exists and was left out (the block becomes one per kid); **screened**, not blocked, for a kid added later or a device that resolves to no kid | the format cannot name "everyone but these"; the alternative was an allow that never took effect. Both faces say so before the answer | `VideoRulings.allow`, `SettingsSurface.RULING_SPLIT_NOTE` |
 | A verdict missing on a shelf | **closed** (hidden) | not yet proven safe | `Screening.isVisible` |
 | A deep check that cannot finish at play time | **open** (plays once, caches nothing) unless `reviewIncompleteChecks` | the child is not punished for an outage | `DeepCheck` |
 | Autoplay, "More from" and Similar in the player | **closed**, as on every shelf | the rows run `KidFilter` over this kid's channels only; the deep check still runs at the press, and only that fails open. The browser's autoplay draws from `catalogueFor`, the same filter | `KidFilter`, `PlayerActivity.channelCandidates` / `loadSimilar`, `HubKidHome.nextAfter` |

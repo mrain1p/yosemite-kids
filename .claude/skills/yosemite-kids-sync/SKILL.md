@@ -201,6 +201,17 @@ saw the unblock is honoured rather than discarded. For a channel or a kid it
 inverts: absence is safe, so asserting presence against a tombstone is what
 needs proof.
 
+**Per-video rulings are minted only by `VideoRulings`** in `:core` (guard
+87), on the phone's review queue and behind the hub's `POST /api/rule`. It
+keeps `for` and `afor` disjoint per (video, kid), so a chip never says
+"fine for" while a block wins, and it turns a family block into per-kid
+blocks when only some kids are allowed: a `blk` lift, which the stamper
+records with its proof because the face doing it holds the block, plus new
+`for` units for the kids left out. No new unit and no ConfigMerge change;
+an older peer reads all of it. A kid added later is in none of those `for`
+units, which is the conversion's stated cost, not a bug to "fix" with a
+negative list (that would be a format change).
+
 ## 4. Adding a field to the config
 
 1. Pick a merge unit, or add one to the table above.

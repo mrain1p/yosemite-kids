@@ -344,6 +344,14 @@ AI held back, the ones it blocked, and Allow or Block for the family or for one
 child at a time. A ruling made here is an ordinary config edit — it reaches
 every device on its next sync, the same way a channel or a bedtime does.
 
+The per-child chips show what is in force, so a video the whole family has
+blocked shows every child under *Block for*. Pressing a pressed chip takes
+that child back off. The hub works out what your press means by the rule
+the phone uses, so the two never disagree. Allowing one child a video the
+family blocked keeps it blocked for each of the others by name. A child you
+add later is not on that list, so for them it is up to screening, and the
+card says so.
+
 The hub can show this because it holds verdicts now. Every phone pushes what it
 has screened to every peer it is paired with on every sweep, the hub included,
 and a verdict entry carries the video's title, its channel, a thumbnail and the

@@ -3139,6 +3139,38 @@ grep -qF "SourceDoor.withAdded(" <<<"$hub_add" ||
 grep -qF 'api("/api/channels", { add: v, kids: addFor })' hub/src/main/resources/web/index.html ||
   guard_fail "the console's Add channels card no longer sends who the channels are for (kids: addFor), so a paste lands for every kid."
 
+# 87. A ruling on one video is decided in one place, on every face.
+#     The phone wrote allowedFor + (id to kids) by hand, so an allow for one
+#     kid sat behind a family block that isBlockedFor reads first and never
+#     took effect, and a second ruling silently replaced the first. The
+#     console toggled its own copy of the maps with the same dead allow and
+#     patched them back whole, which lifts a co-parent's block from a page a
+#     moment behind. VideoRulings in core is now the one rule: the phone's
+#     review queue calls it, and the console posts its answer to /api/rule,
+#     where HubWeb runs it under the store lock. Read on code lines, because
+#     a comment naming the call is not the call.
+#     (a) No code line in app/src/main or hub/src/main/kotlin rewrites a
+#         per-kid ruling map from itself.
+rule_hits=$(grep -rnE '(^|[^A-Za-z0-9_])(allowedFor|blockedFor) *= *(allowedFor|blockedFor) *[-+]' --include=*.kt app/src/main hub/src/main/kotlin 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$rule_hits" ] ||
+  guard_fail "a per-kid ruling is rewritten by hand outside VideoRulings, which is how an allow for one kid stayed behind a family block and a second ruling silently replaced the first. Found:
+$rule_hits"
+#     (b) Both faces rule through VideoRulings.
+vr_settings=$(grep -vE '^[[:space:]]*(//|[*]|/[*])' app/src/main/java/io/yosemitekids/app/ui/Settings.kt || true)
+grep -qF "VideoRulings.allow(" <<<"$vr_settings" && grep -qF "VideoRulings.block(" <<<"$vr_settings" ||
+  guard_fail "the phone's review queue no longer rules through VideoRulings.allow and VideoRulings.block."
+vr_hub=$(grep -vE '^[[:space:]]*(//|[*]|/[*])' hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt || true)
+grep -qF "VideoRulings." <<<"$vr_hub" ||
+  guard_fail "HubWeb no longer rules through VideoRulings: /api/rule and the review items would decide a ruling of their own."
+#     (c) The console decides no ruling: it names no ruling map in code, and
+#         it posts its answer to /api/rule.
+console_rule=$(grep -nE 'allowedFor|blockedFor' hub/src/main/resources/web/index.html | grep -vE '^[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$console_rule" ] ||
+  guard_fail "the console names allowedFor/blockedFor in code again, so it is deciding a ruling the hub's /api/rule decides. Draw allowFor/blockFor from /api/state instead. Found:
+$console_rule"
+grep -qF 'api("/api/rule", body)' hub/src/main/resources/web/index.html ||
+  guard_fail "the console no longer rules through /api/rule."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 
