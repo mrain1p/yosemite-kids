@@ -119,6 +119,17 @@ class YouTubeRepository {
         private val playbackCache = PlaybackCache()
 
         /**
+         * Whether a first page is the source's whole list ([UploadsPage.whole]).
+         * A playlist's first page carries a continuation whenever there is more.
+         * A channel's Videos tab sometimes does not - the quirk
+         * [IndexCrawler.FULL_PAGE] names - so there a missing continuation
+         * counts only on a short page. Read as whole, a full first page would
+         * cut a channel a kid had scrolled through back to thirty rows.
+         */
+        internal fun wholeFirstPage(channelTab: Boolean, nextPage: Page?, rows: Int): Boolean =
+            nextPage == null && (!channelTab || rows < IndexCrawler.FULL_PAGE)
+
+        /**
          * Delay before each retry, chosen by failure class; empty = permanent, fail fast.
          * ContentNotAvailable covers geo-blocked, paid, private, age-restricted and
          * terminated-account errors — retrying those only wastes a fetch lane and delays
@@ -255,7 +266,14 @@ class YouTubeRepository {
          * newest video. Null for a playlist and for a page past the first.
          */
         val avatarUrl: String? = null,
-        val bannerUrl: String? = null
+        val bannerUrl: String? = null,
+        /**
+         * This first page is the source's whole list ([wholeFirstPage]), so
+         * anything a cache holds beyond it has left the source - a video a
+         * parent took out of a whitelisted playlist, say. False for a page
+         * past the first, and whenever it cannot be told.
+         */
+        val whole: Boolean = false
     )
 
     suspend fun source(entry: WhitelistEntry, background: Boolean = false): Source =
@@ -305,7 +323,8 @@ class YouTubeRepository {
                         return@withContext UploadsPage(
                             videos = pl.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() },
                             handle = FeedHandle.Playlist(url),
-                            nextPage = pl.nextPage
+                            nextPage = pl.nextPage,
+                            whole = wholeFirstPage(false, pl.nextPage, pl.relatedItems.size)
                         )
                     }
                     val tab = memoized("t:${source.id}", channelTabCache, limiter, "uploads of ${source.id}") {
@@ -316,7 +335,10 @@ class YouTubeRepository {
                         handle = FeedHandle.ChannelTab(videosTab),
                         nextPage = tab.nextPage,
                         avatarUrl = info.avatars.pick(QualityTargets.avatarMinWidth),
-                        bannerUrl = info.banners.pick(BANNER_MIN_WIDTH)
+                        bannerUrl = info.banners.pick(BANNER_MIN_WIDTH),
+                        // Counted before the filter: a full quirk page that is
+                        // half Shorts is still a full page.
+                        whole = wholeFirstPage(true, tab.nextPage, tab.relatedItems.size)
                     )
                 }
                 SourceKind.PLAYLIST -> {
@@ -324,7 +346,8 @@ class YouTubeRepository {
                     UploadsPage(
                         videos = info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() },
                         handle = FeedHandle.Playlist(source.url),
-                        nextPage = info.nextPage
+                        nextPage = info.nextPage,
+                        whole = wholeFirstPage(false, info.nextPage, info.relatedItems.size)
                     )
                 }
             }

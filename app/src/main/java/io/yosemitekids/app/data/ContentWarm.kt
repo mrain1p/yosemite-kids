@@ -76,8 +76,8 @@ object ContentWarm {
      * costs two fetches — its info and its Videos tab — because the
      * extractor's memo lives in one process and this may be a fresh one.
      * Intersected with the live config: a channel a parent removed must not
-     * keep being fetched. Each page is merged into the cache, never written
-     * over it.
+     * keep being fetched. Each page is merged into the cache, and replaces it
+     * only when it is the source's whole list ([VideoCache.mergePage1]).
      */
     suspend fun run(
         context: Context,
@@ -107,14 +107,20 @@ object ContentWarm {
                 },
                 // One channel failing must not end the run — a region-blocked
                 // channel would otherwise stop every channel after it from
-                // ever refreshing. Two in a row, or a bot wall, does.
-                onFailure = { s, e -> Diag.w("warm ${s.id} failed", e) }
+                // ever refreshing. Two in a row, or a bot wall, does; and
+                // stamped like a gone one, a channel that fails every time
+                // waits out the window instead of leading every walk into
+                // that stop.
+                onFailure = { s, e ->
+                    cache.touch(s.id)
+                    Diag.w("warm ${s.id} failed", e)
+                }
             ) { source ->
-                val videos = yt.uploadsPage(source, background = true).videos
-                if (videos.isEmpty()) {
+                val page = yt.uploadsPage(source, background = true)
+                if (page.videos.isEmpty()) {
                     cache.touch(source.id)
                 } else {
-                    cache.mergePage1(source.id, videos)
+                    cache.mergePage1(source.id, page)
                     warmed++
                 }
             }

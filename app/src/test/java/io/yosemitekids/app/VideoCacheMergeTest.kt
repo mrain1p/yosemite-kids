@@ -3,6 +3,7 @@ package io.yosemitekids.app
 import io.yosemitekids.app.data.Video
 import io.yosemitekids.app.data.VideoCache
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -12,7 +13,9 @@ import org.junit.Test
  * scrolled four hundred videos into went back to thirty at the next refresh,
  * and every shelf drawn from the caches - Surprise, suggestions, Keep
  * watching - shrank under the child. The merge is now the only way page 1 is
- * written; these pin what it keeps and what it lets go.
+ * written; these pin what it keeps and what it lets go. Whether a page is
+ * the whole list is decided in `:crawl` (`YouTubeRepository.wholeFirstPage`,
+ * pinned in `IndexCompletenessTest`).
  */
 class VideoCacheMergeTest {
 
@@ -86,6 +89,36 @@ class VideoCacheMergeTest {
     fun `an empty page changes nothing`() {
         val existing = videos("e", 50)
         assertEquals(existing, VideoCache.mergePage1(emptyList(), existing))
+    }
+
+    // A playlist of up to a hundred comes back whole in one page, and then
+    // the merge's guesses about what lies past page 1 have nothing to guess
+    // at. Merged instead, a video a parent took out of a whitelisted playlist
+    // stayed in the cache for good, playable from the playlist, the feed and
+    // Surprise.
+
+    @Test
+    fun `the whole list without its last row lets that row go`() {
+        val existing = ('a'..'z').map { video(it.toString()) }
+        val page = existing.dropLast(1)
+        assertEquals(ids(existing).dropLast(1), ids(VideoCache.mergePage1(page, existing, whole = true)))
+        assertEquals("merged, the removed row stayed", ids(existing), ids(VideoCache.mergePage1(page, existing)))
+    }
+
+    @Test
+    fun `the whole list with one row out and one appended lets the removed row go`() {
+        val existing = ('a'..'z').map { video(it.toString()) }
+        val page = existing.filterNot { it.url.substringAfter("v=") == "x" } + video("w2")
+        val merged = VideoCache.mergePage1(page, existing, whole = true)
+        assertEquals(ids(page), ids(merged))
+        assertEquals("w2", ids(merged).last())
+        assertTrue("merged, an uncached last row kept everything", "x" in ids(VideoCache.mergePage1(page, existing)))
+    }
+
+    @Test
+    fun `the whole list still drops nothing for an empty fetch`() {
+        val existing = videos("e", 50)
+        assertEquals(existing, VideoCache.mergePage1(emptyList(), existing, whole = true))
     }
 
     @Test

@@ -2,6 +2,7 @@ package io.yosemitekids.app
 
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.IndexCrawler
+import io.yosemitekids.app.data.YouTubeRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -123,5 +124,24 @@ class IndexCompletenessTest {
         // count against the fresh crawl.
         index.addVideos("s", vids("a"), complete = false)
         assertFalse(IndexCrawler.recordParkedProbe(index, "s"))
+    }
+
+    /**
+     * The same quirk, read by the device's video cache: a first page it calls
+     * the whole list replaces what is cached. So a channel tab's full first
+     * page with no continuation must not count - that would cut a channel a
+     * kid had scrolled through back to thirty rows at every warm - while a
+     * playlist's first page, which carries its continuation whenever there is
+     * more, may.
+     */
+    @Test
+    fun `a first page is the whole list only when nothing says there is more`() {
+        val more = org.schabi.newpipe.extractor.Page("https://example.invalid/next")
+        val full = IndexCrawler.FULL_PAGE
+        assertTrue("a short channel page with no continuation", YouTubeRepository.wholeFirstPage(true, null, full - 1))
+        assertFalse("a full channel page with no continuation is the quirk", YouTubeRepository.wholeFirstPage(true, null, full))
+        assertTrue("a playlist of a hundred with no continuation", YouTubeRepository.wholeFirstPage(false, null, 100))
+        assertFalse(YouTubeRepository.wholeFirstPage(true, more, 3))
+        assertFalse(YouTubeRepository.wholeFirstPage(false, more, 100))
     }
 }

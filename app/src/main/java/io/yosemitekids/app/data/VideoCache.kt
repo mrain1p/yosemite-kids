@@ -15,7 +15,8 @@ import java.util.concurrent.ConcurrentHashMap
  * per change, across every VideoCache instance in the process.
  *
  * Two writes and only two. A fresh page 1 MERGES ([mergePage1]): new
- * uploads on top, the browsed tail kept, up to [MAX_ROWS]. Scrolled depth
+ * uploads on top, the browsed tail kept, up to [MAX_ROWS] - unless page 1
+ * is the source's whole list, when it replaces what was there. Scrolled depth
  * REPLACES ([saveBrowsed]), because it is page 1 plus everything below it
  * already. [touch] stamps an attempt without changing a row. There used to
  * be one plain save, and both warm paths called it with page 1 alone, so
@@ -58,11 +59,18 @@ class VideoCache(context: Context) {
      * home's walk and a kid opening it - and a read-merge-write that
      * interleaves loses one of them. An empty page changes nothing: it is
      * not a channel that emptied, it is a fetch that brought nothing back.
+     *
+     * Takes the fetched page and not its rows, so no caller can drop what it
+     * says about the rest of the list: a page that is the whole list
+     * ([YouTubeRepository.UploadsPage.whole]) replaces the cache. Merged
+     * instead, a video a parent took out of a whitelisted playlist stayed in
+     * the cache for good - on the playlist screen, the home feed and Surprise,
+     * and playable - because the merge keeps every row it cannot prove left.
      */
-    fun mergePage1(sourceId: String, page: List<Video>): List<Video> =
+    fun mergePage1(sourceId: String, page: YouTubeRepository.UploadsPage): List<Video> =
         synchronized(lockFor(sourceId)) {
-            if (page.isEmpty()) return@synchronized load(sourceId)
-            VideoCache.mergePage1(page, load(sourceId)).also { write(sourceId, it) }
+            if (page.videos.isEmpty()) return@synchronized load(sourceId)
+            VideoCache.mergePage1(page.videos, load(sourceId), whole = page.whole).also { write(sourceId, it) }
         }
 
     /** Everything a kid has scrolled through, page 1 included: replaces the cache, up to [MAX_ROWS]. */
@@ -132,9 +140,19 @@ class VideoCache(context: Context) {
          * row is not cached at all keeps everything: a channel that uploaded
          * more than a page since the last look has a gap, not a removal. The
          * page's copy of a row wins, so a title or a count moves on.
+         *
+         * Every one of those rules guesses at what lies past page 1. When
+         * [whole] says nothing does, there is nothing to guess: the page is
+         * the list.
          */
-        internal fun mergePage1(page: List<Video>, existing: List<Video>, cap: Int = MAX_ROWS): List<Video> {
+        internal fun mergePage1(
+            page: List<Video>,
+            existing: List<Video>,
+            cap: Int = MAX_ROWS,
+            whole: Boolean = false
+        ): List<Video> {
             if (page.isEmpty()) return existing.take(cap)
+            if (whole) return page.distinctBy { it.url }.take(cap)
             val urls = page.mapTo(HashSet()) { it.url }
             val cut = existing.indexOfFirst { it.url == page.last().url }
             val pulled = if (cut < 0) 0 else existing.take(cut + 1).count { it.url !in urls }

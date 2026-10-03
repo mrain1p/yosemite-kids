@@ -69,9 +69,10 @@ object WarmPace {
      * Which channels to ask for: those whose page 1 is at least the window
      * old, stalest first, at most [perRun]. [ageMillis] answers
      * [Long.MAX_VALUE] for a channel with nothing cached, so a just-added
-     * channel leads; a channel that failed keeps ageing and is retried first
-     * next walk, so nothing needs a counter that could drift out of step
-     * with the channel list. The sort is stable, so ties keep list order.
+     * channel leads. The age is the only state, so nothing needs a counter
+     * that could drift out of step with the channel list - which is why a
+     * caller stamps every unit it tried, failed ones included (see [walk]).
+     * The sort is stable, so ties keep list order.
      */
     fun pick(
         sources: List<Source>,
@@ -96,15 +97,21 @@ object WarmPace {
      *
      * A unit that throws is sorted. YouTube's own "gone" (a deleted, private
      * or terminated source: [IndexCrawlRun.goneReason]) goes to [onGone] and
-     * the walk carries on; the caller stamps the attempt so a dead channel
-     * waits out the window instead of leading every walk. Anything else goes
-     * to [onFailure], and a bot wall, or [STOP_AFTER_FAILURES] in a row, ends
-     * the walk there. Cancellation is not a failure and is rethrown.
+     * the walk carries on. Anything else goes to [onFailure], and a bot wall,
+     * or [STOP_AFTER_FAILURES] in a row, ends the walk there. Cancellation is
+     * not a failure and is rethrown.
+     *
+     * The caller stamps the attempt in both, so the unit waits out the window
+     * like one that answered. A failure left unstamped kept ageing, so two
+     * channels that fail every time (a parse error, not "gone") became the
+     * two stalest, led every walk, and stopped it - and no other channel's
+     * page was warmed again, by the home or by the worker. Stamped, an outage
+     * costs at most two channels a walk a window's wait.
      */
     suspend fun <T> walk(
         items: List<T>,
         onGone: suspend (T, String) -> Unit = { _, _ -> },
-        onFailure: (T, Throwable) -> Unit = { _, _ -> },
+        onFailure: suspend (T, Throwable) -> Unit = { _, _ -> },
         delayMs: Long = DELAY_MS,
         unit: suspend (T) -> Unit
     ): Walked {

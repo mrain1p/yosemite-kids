@@ -313,14 +313,14 @@ path, and is incomplete there:
 | `ConfigSyncWorker` | every device | 15 min — WorkManager's floor, not a chosen number; Doze stretches it | config reconcile, and on a merge every kid's enforcer mirror (`applyArrived`); master election (parents, never while degraded); index pull from a hub; ledger trade |
 | in-app sweep | any device with the UI up — not role-gated | 5 min while `uiActive`, on any screen | the same reconcile with `onChanged = refresh()`, a redraw (the merge has already rewritten the mirror); on Home, a refresh as well; re-anchors the time pill |
 | launch / return to Home | device | `refreshIfIdle` (Home only), first composition | config reload → every kid's mirror; foreground warm; screening kick; one update check per process |
-| `POST /sync-now` | a device, nudged by the hub | after any console edit that moved the fingerprint; 10 s per caller | reconcile with no redraw; a merge still rewrites every kid's mirror (`applyArrived`) |
+| `POST /sync-now` | a device, nudged by the hub | after any console edit that moved the fingerprint; 10 s per caller | reconcile with no `onChanged`; a merge still rewrites every kid's mirror (`applyArrived`), and redraws through `ConfigEvents` if a screen is up |
 | `POST /config` | a device, pushed by a phone | on a phone's save, +2 retries at 20 s | merge → `applyArrived` → every kid's mirror; `onConfigChanged` → refresh, if a screen is up |
 | `POST /grant` | a device, from a phone | the tap | immediate lift; the config copy arrives later and dedups by id (guard 21) |
 | `IndexCrawlWorker` | device, master only | 15 min; stands aside while something plays | 60 pages, 4 s apart (`CrawlPacingTest`, guard 72) |
 | `HubCrawl` | hub, master only | 60 s after boot, then 15 min after each run **ends**; stands aside while any browser beat is under 2 min old; pause file; backoff to 6 h | index pages, then the playlist pass (12 fetches) |
 | `HubMaster` | hub | 15 min | claim or heartbeat the master slot — only while *armed* (a device pulled within 24 h) and after `youtube.com/robots.txt` answers from the box |
-| `ContentWarmWorker` | device | 6 h, unmetered, battery not low | page 1 of up to 12 channels whose cached page is at least 2 h old, stalest first, 4 s apart (`WarmPace`); merged into the cache, never truncating it; no screening, no harvest |
-| foreground warm | device | after every refresh, one walk per device at a time (`ContentWarm.walking`, shared with the worker) | tiles with no name or picture resolved 4 s apart; then page 1 of up to 12 channels at least 2 h old (10 min on a pull), never-fetched first, 4 s apart, each walked tile refreshed for free; merged (`VideoCache.mergePage1`); screening; page-1 harvest into the index. A refresh with every page inside the window asks YouTube nothing (`CrawlPacingTest`, guard 72). A channel a parent just added goes first, in the interactive lane, up to 12 a refresh |
+| `ContentWarmWorker` | device | 6 h, unmetered, battery not low | page 1 of up to 12 channels whose cached page is at least 2 h old, stalest first, 4 s apart (`WarmPace`); a channel that fails is stamped like one that answered, so it waits out the window instead of leading every walk; merged into the cache, never truncating it, unless page 1 is the source's whole list (`UploadsPage.whole`), when it replaces it; no screening, no harvest |
+| foreground warm | device | after every refresh; the page-1 walk is one per device at a time (`ContentWarm.walking`, shared with the worker); bare-tile resolution and a newcomer's `warmNew` run outside that lock, alongside each other and the walk, each 4 s apart | tiles with no name or picture resolved 4 s apart, each tried at most once per 2 h; then page 1 of up to 12 channels at least 2 h old (10 min on a pull), never-fetched first, 4 s apart, each walked tile refreshed for free, a failure stamped as the worker stamps one; merged (`VideoCache.mergePage1`, replacing on a whole list); screening; page-1 harvest into the index. A refresh with every page inside the window and no tile due a retry asks YouTube nothing (`CrawlPacingTest`, guard 72). A channel a parent just added is fetched at once, alongside the tile pass, in the interactive lane, up to 12 a refresh |
 | player tick | device | 5 s while playing | progress; `NowPlaying`; `SessionGuard.tick` at the channel's drain rate; countdown; 5/1-minute warnings |
 | browser beat | hub | 20 s while playing — `BEAT_MS` in `kid.html` (`HubKidServer.BEAT_SECONDS` is read by nothing) | ledger credit for the gap the hub observed (≤ 2 min); the countdown. The *stop* comes from the next 2 MB chunk's gate, not the beat |
 | console poll | browser | 20 s while visible and nothing is being typed | `/api/state` |
@@ -344,9 +344,14 @@ For a 50-channel family, a cold launch is 24 extractor fetches (12 channels
 4 s apart, an info and a Videos tab each) where it was 100 back to back; a
 launch with every page under 2 h old is 0 where it was 100; a TV parked on
 Home is about 50 an hour where it was 400–600. The price is bounded
-staleness: while Home is up, a channel's cached page 1 can be up to 2 h plus
-5 minutes per 12 channels old (about 2 h 25 min for 50). With the app closed
-it is the worker's, unchanged. A channel a kid opens is always fetched live.
+staleness: while Home is up, the cached page 1 of a channel that answers can
+be up to 2 h plus 5 minutes per 12 channels old (about 2 h 25 min for 50). A
+fetch that fails is stamped as if it had answered, so a channel that keeps
+failing waits out the window instead of leading every walk into the
+two-failure stop — which, unstamped, left every other channel unwarmed for
+good. The cost is that an outage pushes each channel it reached (two a walk)
+one window further back. With the app closed it is the worker's, which stamps
+the same way. A channel a kid opens is always fetched live.
 
 ---
 

@@ -813,8 +813,8 @@ class MainViewModel(
             val source = Source(playlistId, "https://www.youtube.com/playlist?list=$playlistId", name, null, SourceKind.PLAYLIST)
             val page = runCatching { yt.uploadsPage(source, background = true) }
                 .onFailure { Diag.w("home row for playlist $playlistId failed", it) }
-                .getOrNull()?.videos.orEmpty()
-            if (page.isEmpty()) return@launch
+                .getOrNull()
+            if (page == null || page.videos.isEmpty()) return@launch
             withContext(Dispatchers.IO) { videoCache.mergePage1(playlistId, page) }
             publishChannels(sources)
         }
@@ -1080,6 +1080,18 @@ class MainViewModel(
     private var tileByUrl: Map<String, Source> = emptyMap()
 
     /**
+     * When [warmPass] last asked for each bare tile, by URL. Nothing else
+     * records a tile attempt, so a source that never resolves with a picture
+     * - a terminated channel, a playlist YouTube serves with no thumbnail -
+     * was asked for again on every refresh, every five minutes while Home is
+     * up, inside the window that keeps every page quiet. In memory on
+     * purpose: a new process costs such a source one more fetch, and a stamp
+     * on disk would outlive the source_cache it guards. Main-thread only,
+     * like [tileByUrl].
+     */
+    private val tileTriedAt = HashMap<String, Long>()
+
+    /**
      * The whitelist those tiles belong to — the latest refresh's. A walk can
      * outlive the refresh that started it, and settling the list it started
      * with would bring back a channel a parent has since removed.
@@ -1309,11 +1321,12 @@ class MainViewModel(
             settleTiles()
             // The real name and picture first; the videos follow.
             publishChannels(sources)
-            val videos = yt.uploadsPage(resolved).videos
+            val page = yt.uploadsPage(resolved)
+            val videos = page.videos
             if (videos.isEmpty()) {
                 withContext(Dispatchers.IO) { videoCache.touch(resolved.id) }
             } else {
-                withContext(Dispatchers.IO) { videoCache.mergePage1(resolved.id, videos) }
+                withContext(Dispatchers.IO) { videoCache.mergePage1(resolved.id, page) }
                 prefetchThumbs(videos.mapNotNull { it.thumbnailUrl })
                 kickScreening(videos)
                 crawler?.harvestPage1(resolved, videos)
@@ -1333,9 +1346,12 @@ class MainViewModel(
      *
      * First the tiles with nothing to show — no row, or no picture — resolved
      * one at a time, [WarmPace.DELAY_MS] apart: one fetch per channel per
-     * device, ever, and never waiting on the cap, because a bare tile is the
-     * worst thing a home can show. The background lane unless this device has
-     * no tiles at all, when they are all a child can see.
+     * device once it resolves with a picture, and never waiting on the cap,
+     * because a bare tile is the worst thing a home can show. A source that
+     * never gets one (gone, failing, a playlist with no thumbnail) is asked
+     * again only after [WarmPace.FRESH_MS] ([tileTriedAt]), not on every
+     * refresh. The background lane unless this device has no tiles at all,
+     * when they are all a child can see.
      *
      * Then one walk of page 1 ([warmCaches]), under [ContentWarm.walking] so
      * only one walk runs per device whichever kid's home or worker started
@@ -1348,12 +1364,19 @@ class MainViewModel(
         if (warmPassRunning) return
         warmPassRunning = true
         try {
-            val bare = list.sources.filter { it.url !in skip && ContentWarm.needsTile(tileByUrl[it.url]) }
+            val now = System.currentTimeMillis()
+            val bare = list.sources.filter {
+                it.url !in skip && ContentWarm.needsTile(tileByUrl[it.url]) &&
+                    now - (tileTriedAt[it.url] ?: 0L) >= WarmPace.FRESH_MS
+            }
             WarmPace.walk(
                 bare,
                 onGone = { e, why -> android.util.Log.i("YosemiteKids", "source ${e.id}: $why") },
                 onFailure = { e, t -> Diag.w("source ${e.id} failed", t) }
             ) { entry ->
+                // Before the fetch, so a throw is stamped as well as a tile
+                // that comes back with no picture.
+                tileTriedAt[entry.url] = System.currentTimeMillis()
                 rememberTile(yt.source(entry, background = !firstRun))
                 settleTiles()
                 publishChannels(sources)
@@ -1391,7 +1414,8 @@ class MainViewModel(
      * extractor's ten-minute memo hands the page the same channel info — and
      * it is what keeps a walked channel's name, art and blurb current now that
      * the refresh no longer resolves every tile. The page is merged into the
-     * cache, never written over it.
+     * cache, and replaces it only when it is the source's whole list
+     * ([VideoCache.mergePage1]).
      */
     private suspend fun warmCaches(userAsked: Boolean, skip: Set<String>): Boolean {
         val list = tileList ?: return false
@@ -1406,7 +1430,13 @@ class MainViewModel(
                 withContext(Dispatchers.IO) { videoCache.touch(s.id) }
                 android.util.Log.i("YosemiteKids", "warm ${s.id}: $why")
             },
-            onFailure = { s, e -> Diag.w("warm ${s.id} failed", e) }
+            // Stamped like a gone one: unstamped, a channel that fails every
+            // time stays the stalest, leads every walk, and two of them stop
+            // it before any other channel is reached.
+            onFailure = { s, e ->
+                withContext(Dispatchers.IO) { videoCache.touch(s.id) }
+                Diag.w("warm ${s.id} failed", e)
+            }
         ) { source ->
             val entry = entryByUrl[source.url]
             // Settled as it lands, not at the end: a refresh mid-walk repaints
@@ -1416,14 +1446,15 @@ class MainViewModel(
             } else {
                 source
             }
-            val videos = yt.uploadsPage(fresh, background = true).videos
+            val page = yt.uploadsPage(fresh, background = true)
+            val videos = page.videos
             if (videos.isEmpty()) {
                 // Stamped, so an empty channel waits out the window rather
                 // than leading every walk.
                 withContext(Dispatchers.IO) { videoCache.touch(fresh.id) }
                 return@walk
             }
-            withContext(Dispatchers.IO) { videoCache.mergePage1(fresh.id, videos) }
+            withContext(Dispatchers.IO) { videoCache.mergePage1(fresh.id, page) }
             prefetchThumbs(videos.mapNotNull { it.thumbnailUrl })
             kickScreening(videos)
             // Page-1 delta into the search index — zero extra requests, and
@@ -1811,7 +1842,7 @@ class MainViewModel(
                 // a revisit keeps its scroll depth instead of snapping back to 30.
                 // The same merge every page-1 write goes through, so what the
                 // kid sees here is what the cache now holds.
-                rawVideos = withContext(Dispatchers.IO) { videoCache.mergePage1(source.id, page.videos) }
+                rawVideos = withContext(Dispatchers.IO) { videoCache.mergePage1(source.id, page) }
                 feedHandle = page.handle
                 uploadsNextPage = page.nextPage
                 rawVideos.firstOrNull()?.let { usage.setLastSeenLatest(source.id, it) }
@@ -1906,10 +1937,10 @@ class MainViewModel(
             if (videos.isEmpty()) {
                 val page = runCatching { yt.uploadsPage(playlist, background = true) }
                     .onFailure { Diag.w("playlist row $id failed", it) }
-                    .getOrNull()?.videos.orEmpty()
-                if (page.isEmpty()) continue
+                    .getOrNull()
+                if (page == null || page.videos.isEmpty()) continue
                 withContext(Dispatchers.IO) { videoCache.mergePage1(id, page) }
-                videos = page
+                videos = page.videos
             }
             val items = withContext(Dispatchers.IO) {
                 videos.asSequence()
@@ -2019,11 +2050,9 @@ class MainViewModel(
         // within a minute anyway.
         runCatching {
             channels.shuffled(kotlin.random.Random(surpriseSeed)).take(SURPRISE_LIVE_MAX).flatMap { source ->
-                runCatching { yt.uploadsPage(source, background = true).videos }
-                    .getOrDefault(emptyList())
-                    .also {
-                        if (it.isNotEmpty()) withContext(Dispatchers.IO) { videoCache.mergePage1(source.id, it) }
-                    }
+                runCatching { yt.uploadsPage(source, background = true) }.getOrNull()
+                    ?.also { if (it.videos.isNotEmpty()) withContext(Dispatchers.IO) { videoCache.mergePage1(source.id, it) } }
+                    ?.videos.orEmpty()
             }
         }
             .onSuccess { pool ->

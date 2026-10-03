@@ -92,12 +92,32 @@ class WarmPaceTest {
     }
 
     @Test
-    fun `a failed channel is retried first next walk`() {
-        // A failed fetch writes nothing, so that channel keeps its age while
-        // the rest are refreshed to zero. Ordering by age is the retry.
-        val all = listOf(source("ok1"), source("failed"), source("ok2"))
-        val afterAWalk = ages("ok1" to 0L, "failed" to 3 * hours, "ok2" to 0L)
-        assertEquals(listOf("failed"), WarmPace.pick(all, afterAWalk, perRun = 1).map { it.id })
+    fun `two channels that always fail do not stall every walk`() = runBlocking {
+        // Both warm paths stamp a failed unit as they stamp a gone one. Left
+        // unstamped, two channels that fail every time (a parse error, not
+        // "gone") became the two stalest, led every walk and stopped it at
+        // two failures in a row, and no other channel was warmed again. This
+        // drives pick and walk the way the callers do, a sweep five minutes
+        // apart, and asks that every channel that answers is reached.
+        val all = (1..6).map { source("c$it") }
+        val broken = setOf("c1", "c2")
+        val stampedAt = all.associate { it.id to Long.MIN_VALUE / 2 }.toMutableMap()
+        var clock = 0L
+        val reached = mutableSetOf<String>()
+        repeat(4) {
+            val picked = WarmPace.pick(all, { s -> clock - stampedAt.getValue(s.id) }, perRun = 3)
+            WarmPace.walk(
+                picked,
+                onFailure = { s, _ -> stampedAt[s.id] = clock },
+                delayMs = 0
+            ) { s ->
+                if (s.id in broken) throw RuntimeException("parse error")
+                stampedAt[s.id] = clock
+                reached += s.id
+            }
+            clock += WarmPace.FRESH_MS + 5 * 60_000L
+        }
+        assertEquals(all.map { it.id }.toSet() - broken, reached)
     }
 
     @Test
