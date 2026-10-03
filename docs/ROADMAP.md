@@ -1414,8 +1414,16 @@ index per request and per 2 MB chunk (`ChannelIndex.loadSource` has no memo;
   no Robolectric (the guard holds the routing, pure tests the pieces);
   `warmNew` outside the walk lock, so a child's newcomer never waits; and
   per-refresh freshness, which is now bounded instead (up to 2 h plus 5
-  minutes per 12 channels while Home is up; a channel a kid opens is always
-  fetched live). **Follow-up:** build the Videos tab straight from the UC id
+  minutes per 12 channels while Home is up, for a channel that answers; a
+  channel a kid opens is always fetched live). Review fixes (4ce17ed,
+  a294c37): a failed unit is stamped like a gone one, so two channels that
+  always fail no longer stop every walk; a bare tile is tried at most once per
+  `FRESH_MS`; `mergePage1` takes the page and replaces the cache when it is
+  the whole list (`UploadsPage.whole`), so a playlist's removals reach the
+  device; guard 72 checks `ContentWarm.run` and `warmCaches` each for `pick`
+  and `walk`. Left: a pace passed to `pick` or `walk` positionally, which
+  guard 72 cannot tell from an ordinary argument without a parser.
+  **Follow-up:** build the Videos tab straight from the UC id
   and skip `channelInfo`, which would halve every walk's fetches; it touches
   extractor-sensitive code (Topic channels, non-UC ids, upstream bumps), so it
   belongs in a change of its own.
@@ -1638,12 +1646,28 @@ backup. `HubStore.merge` and `commit` take the caller's clock, with a
 coalesce test, and `/health` and `/api/state` read a stamp-keyed `configOk`
 without the store lock.
 
+Review fixes (98f2c33, 4bfe304, a294c37, 85bc9d9). The hub keys `GuessLock`
+only by a kid with a password and puts every other name under one shared
+key: keyed by whatever name arrived, sixty-four invented names made `trim`
+evict a real kid's first miss in the call that recorded it, so that door
+never closed. `attempt` counts a try before it checks it, so tries arriving
+together share the five, and the miss that closes a door answers the hub's
+429, as the picker does on the same miss. A device's push over an
+unreadable `config.json` keeps the bytes as `config.json.unreadable` too;
+the banner and the docs say a restore there can let a raised limit or a
+lifted block come back, and that with no readable version it is written as
+the backup itself. Guard 83 has a floor: each door's call must still be
+found, so a rename cannot take one out of its sight.
+
 Deliberately left: `GET /api/backup` on a degraded hub still answers 500,
 because it parses the damaged bytes, and what a backup should carry is
 10.13's ground; the picker and PIN-gate wiring has no JVM test, since `:app`
 has no Robolectric (`GuessLockTest` holds the arithmetic, guard 83 the
-wiring); and an escalation is forgotten only on a right answer, never by
-time, as the hub's always was.
+wiring); an escalation is forgotten only on a right answer, never by
+time, as the hub's always was; and a restore over an unreadable file still
+mints only where the backup differs from the stand-in, because minting the
+rest would claim to come after edits this hub never saw (the console says
+what that lets come back).
 
 ### 10.15 Text that now says the wrong thing
 
