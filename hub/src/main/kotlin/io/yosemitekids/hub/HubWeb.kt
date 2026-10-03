@@ -160,7 +160,14 @@ object HubWeb {
          * side of local midnight, was reading a bonus for a different day than
          * the one the hub was enforcing.
          */
-        policy: HubPolicy? = null
+        policy: HubPolicy? = null,
+        /**
+         * `YOSEMITE_KIDS_ADMIN_TOKEN` is set, so the recovery token is the
+         * pinned one and the console must not offer to mint another: the
+         * pinned value overrides any stored token, so a minted one could
+         * never sign in.
+         */
+        recoveryPinned: Boolean = false
     ): String {
         val config = runCatching { store.load() }.getOrElse { Whitelist(emptyList(), emptySet()) }
         // Keyless, and explicitly so. `config` comes off the hub's own disk,
@@ -248,12 +255,20 @@ object HubWeb {
                     // assignment that would be filed nowhere.
                     .put("known", it.deviceId != null)
                     .put("idConflict", it.idConflict)
+                    // "parent" or "device": what the approver filed it as, which
+                    // decides whether it is handed the AI key. A parent's phone
+                    // enrolled before Kind existed reads "device" here, and the
+                    // page says how to fix it.
+                    .put("kind", it.kind.name.lowercase())
             )
         }
 
         val pending = JSONArray()
+        // Who is knocking, and since when; never the code. The page lists them
+        // read-only - a code is approved by the joining phone, where the admin
+        // secret is typed - and has no use for half an enrolment credential.
         tokens.pending(now).forEach {
-            pending.put(JSONObject().put("code", it.code).put("name", it.name).put("createdAt", it.createdAt))
+            pending.put(JSONObject().put("name", it.name).put("createdAt", it.createdAt))
         }
 
         // Claimed browsers, by the short reference the page revokes with —
@@ -389,6 +404,7 @@ object HubWeb {
                     .put("holdsKey", store.holdsKey())
                     .put("keyTail", store.keyTail())
                     .put("deviceCount", tokens.devices().size)
+                    .put("recoveryPinned", recoveryPinned)
                     // Where the kid app is on this origin, for the card that
                     // tells a parent what to open on the tablet. A path, not
                     // a port: one address for the whole hub.
@@ -1374,8 +1390,7 @@ object HubWeb {
         // Exactly one, or nothing. Two devices sharing a prefix is astronomically
         // unlikely and revoking the wrong one is not recoverable from here.
         if (match.size != 1) return false
-        tokens.revoke(match.single().token)
-        return true
+        return tokens.revoke(match.single().token)
     }
 
 

@@ -135,8 +135,44 @@ class HubTokensTest {
     fun revokingRemovesAccess() {
         val t = tokens()
         val token = t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()
-        t.revoke(token)
+        assertTrue(t.revoke(token))
         assertFalse(t.isEnrolled(token))
+        assertFalse("nothing left to remove", t.revoke(token))
+    }
+
+    @Test
+    fun `revokeSelf removes that enrolment and nothing else`() {
+        val t = tokens()
+        val a = t.approve(t.startEnrolment("Mum's phone", T)!!, T).getOrThrow()
+        val b = t.approve(t.startEnrolment("Living Room TV", T)!!, T).getOrThrow()
+        assertTrue(t.revokeSelf(a))
+        assertEquals(listOf(b), t.devices().map { it.token })
+        assertFalse("a replay removes nothing", t.revokeSelf(a))
+        assertFalse("no credential, no removal", t.revokeSelf(null))
+        assertEquals(listOf(b), t.devices().map { it.token })
+    }
+
+    @Test
+    fun `a device calling from one address is seen to the hour without a write per call`() {
+        val dir = tmp.newFolder()
+        val t = HubTokens(dir)
+        val token = t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()
+        val file = File(dir, "devices.json")
+        t.noteSeen(token, "10.0.0.5", 8765, PairingToken(TV), T)
+        assertEquals(T, t.devices().single().lastSeenAt)
+
+        // Half an hour later, same address: the console's "last here" can be
+        // an hour stale, and devices.json is not rewritten on every sync.
+        val bytes = file.readBytes()
+        t.noteSeen(token, "10.0.0.5", 8765, PairingToken(TV), T + 30 * 60 * 1000L)
+        assertEquals(T, t.devices().single().lastSeenAt)
+        assertTrue("no write within the hour", bytes.contentEquals(file.readBytes()))
+
+        // It used to stay at T for as long as the address held, so a TV on a
+        // DHCP reservation read "last here three weeks ago" and counted as quiet.
+        val later = T + 61 * 60 * 1000L
+        t.noteSeen(token, "10.0.0.5", 8765, PairingToken(TV), later)
+        assertEquals(later, t.devices().single().lastSeenAt)
     }
 
     @Test
@@ -383,5 +419,15 @@ class HubTokensTest {
         )
         // And the stored one is not also accepted while the environment names another.
         assertEquals(HubTokens.Secret.NO, t.verifyAdminSecret(stored, "from-the-compose-file"))
+    }
+
+    @Test
+    fun `the first password under a pinned token mints nothing`() {
+        // A token minted here could never sign in while the environment
+        // overrides it, so showing it once would hand over a dead credential.
+        val t = tokens()
+        val stored = t.adminToken(null)
+        assertNull(t.setPassword("from-the-compose-file", "a good password", T, "from-the-compose-file").getOrThrow())
+        assertEquals("the stored token is left as it was", HubTokens.Secret.RECOVERY, t.verifyAdminSecret(stored, null))
     }
 }

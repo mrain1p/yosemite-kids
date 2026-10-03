@@ -40,6 +40,12 @@ class HubTokens(dataDir: File) {
         val enrolledAt: Long,
         val host: String? = null,
         val port: Int = 0,
+        /**
+         * When this hub last heard from it, to the hour: re-dated on an
+         * address change and otherwise at most once per
+         * [SEEN_WRITE_INTERVAL_MS] ([noteSeen]). The console's "last here"
+         * and its "quiet" count read this.
+         */
         val lastSeenAt: Long = 0L,
         /** When it last asked this hub for the search index. See [armed]. */
         val pulledAt: Long = 0L,
@@ -130,6 +136,15 @@ class HubTokens(dataDir: File) {
         const val PULL_WRITE_INTERVAL_MS = 60 * 60 * 1000L
 
         /**
+         * How often a device calling from the same address is re-dated. The
+         * console asks "when was it last here" and "has it gone quiet for a
+         * week", and an hour answers both; a write per sync would rewrite
+         * devices.json on a schedule for the life of the hub. The interval
+         * [HubBrowsers.SEEN_WRITE_INTERVAL_MS] keeps for a kid's browser.
+         */
+        const val SEEN_WRITE_INTERVAL_MS = 60 * 60 * 1000L
+
+        /**
          * No vowels and no look-alikes: someone is reading this off a TV across
          * a room and typing it on a phone. Removing O/0 and I/1/L costs four
          * characters of alphabet and saves every mistyped code.
@@ -202,8 +217,11 @@ class HubTokens(dataDir: File) {
      * Each fact is recorded independently: a device whose own LAN server has
      * not bound sends no port, and must still be able to say who it is.
      *
-     * Written only when something actually moved. Every sync would otherwise
-     * rewrite devices.json on a fixed schedule for the life of the hub.
+     * Written only when something actually moved, or when [Device.lastSeenAt]
+     * is an hour stale. It used to be re-dated only on an address change, so
+     * a television on a DHCP reservation that synced every few minutes read
+     * "last here three weeks ago" on the console and counted as quiet. Every
+     * sync writing would rewrite devices.json on a schedule instead.
      */
     fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long) {
         synchronized(lock) {
@@ -217,6 +235,9 @@ class HubTokens(dataDir: File) {
                     (d.optString("host") != host || d.optInt("port") != port)
                 ) {
                     d.put("host", host).put("port", port).put("lastSeenAt", now)
+                    moved = true
+                } else if (now - d.optLong("lastSeenAt") >= SEEN_WRITE_INTERVAL_MS) {
+                    d.put("lastSeenAt", now)
                     moved = true
                 }
                 if (deviceId != null) {
@@ -488,6 +509,12 @@ class HubTokens(dataDir: File) {
      * so leaving it live would make the password decoration. Later changes
      * rotate nothing: silently invalidating a token a parent wrote down is
      * itself a lockout.
+     *
+     * With [envToken] pinned (`YOSEMITE_KIDS_ADMIN_TOKEN`) the first set
+     * rotates nothing either and returns null. The pinned value overrides any
+     * stored token in [verifyAdminSecret], so a minted one could never sign
+     * in, and showing it once would hand the parent a credential that does
+     * not work. The pinned one lives in the compose file, not in the log.
      */
     fun setPassword(current: String?, next: String, now: Long, envToken: String?): Result<String?> {
         if (verifyAdminSecret(current, envToken) == Secret.NO) {
@@ -495,11 +522,12 @@ class HubTokens(dataDir: File) {
         }
         val record = runCatching { HubPassword.record(next, now) }
             .getOrElse { return Result.failure(it) }
+        val pinned = !envToken.isNullOrBlank()
         return synchronized(lock) {
             val root = read()
             val first = root.optJSONObject("password") == null
             root.put("password", record)
-            val rotated = if (first) mintAdminToken().also { root.put("admin", it) } else null
+            val rotated = if (first && !pinned) mintAdminToken().also { root.put("admin", it) } else null
             write(root)
             Result.success(rotated)
         }
@@ -517,17 +545,34 @@ class HubTokens(dataDir: File) {
     private fun mintAdminToken(): String =
         (1..24).map { "0123456789abcdef"[rng.nextInt(16)] }.joinToString("")
 
-    fun revoke(token: EnrolmentToken) = synchronized(lock) {
+    /**
+     * Remove this enrolment. True when a row was removed; the file is
+     * written only then, so a replay or an unknown token costs no write.
+     * The console's Remove, behind a session ([HubWeb.revokeDevice]).
+     */
+    fun revoke(token: EnrolmentToken): Boolean = synchronized(lock) {
         val root = read()
-        val arr = root.optJSONArray("devices") ?: return
+        val arr = root.optJSONArray("devices") ?: return false
         val kept = JSONArray()
         for (i in 0 until arr.length()) {
             val d = arr.optJSONObject(i) ?: continue
             if (d.optString("token") != token.value) kept.put(d)
         }
+        if (kept.length() == arr.length()) return false
         root.put("devices", kept)
         write(root)
+        true
     }
+
+    /**
+     * A device taking itself off this hub (`POST /unenrol`). [token] is
+     * always the request's own `X-Token`, the one the route just
+     * authenticated: presenting it proves exactly the right to give it up,
+     * which is why this needs no admin secret. Removing anyone else is the
+     * console's Remove ([revoke], behind a session), never this; guard 90
+     * holds the route to one call, with the caller's own credential.
+     */
+    fun revokeSelf(token: EnrolmentToken?): Boolean = if (token == null) false else revoke(token)
 }
 
 class EnrolmentRefused(val reason: HubTokens.Refusal) : Exception(reason.name)

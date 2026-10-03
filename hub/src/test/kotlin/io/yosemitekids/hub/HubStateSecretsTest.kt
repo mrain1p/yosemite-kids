@@ -144,7 +144,12 @@ class HubStateSecretsTest {
             deviceToken.value to "a device's pairing token, as a deviceProfiles key",
             pausedTv.value to "a frozen screen's pairing token, as a devicePaused key",
             w.deviceSecret.value to "an enrolled device's enrolment token, its credential at this hub",
-            w.cookie to "the cookie a child's browser watches with"
+            w.cookie to "the cookie a child's browser watches with",
+            // Half an enrolment credential. It was shown once, for a console
+            // Approve that minted a token no device ever collected; a code is
+            // approved by the joining phone now, and the page lists who asked
+            // by name alone.
+            w.pendingCode to "a pending enrolment code"
         ).forEach { (secret, what) ->
             assertFalse(
                 "/api/state hands the browser $what",
@@ -152,13 +157,6 @@ class HubStateSecretsTest {
             )
         }
 
-        // The one secret that IS shown, and must be: a pending enrolment code
-        // exists to be read off this page and typed into a television. Stated
-        // here so the next person to widen the sweep does not "fix" it.
-        assertTrue(
-            "a pending code is what a parent reads out; it must still be here",
-            seen.contains(w.pendingCode)
-        )
         // And the blocks really were populated - otherwise the sweep above
         // proves nothing about them.
         assertTrue(reply.getJSONArray("devices").length() > 0)

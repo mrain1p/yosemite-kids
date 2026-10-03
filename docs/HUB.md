@@ -194,7 +194,7 @@ Yosemite Kids hub listening on 8765, data in /data
 Devices enrolled: 0
 Admin token: <24 hex characters>
 No password set yet. Open this hub in a browser and set one — the token above is what claims it.
-Nothing paired yet. Approve a device code to pair the first one.
+Nothing enrolled yet. On a phone, add this hub under App, hub & backup.
 ```
 
 Once a password is set the fourth line becomes `Admin token: not shown, because
@@ -253,7 +253,10 @@ enrolment tokens and never see this one.
 1. The **recovery token** you saved. It is exempt from the lockout below, and
    it both signs in and changes the password.
 2. `YOSEMITE_KIDS_ADMIN_TOKEN` in `docker-compose.yml`, if you pinned one. It
-   always works and overrides the stored token.
+   always works and overrides the stored token. With it pinned, the first
+   password and "Mint a new recovery token" mint nothing, because a minted
+   token could never sign in past the pinned one, and the console says so. If
+   you later remove it, mint a new recovery token from the console.
 3. Set `YOSEMITE_KIDS_PRINT_ADMIN_TOKEN=1` and restart, if no password had been
    set when the current token was minted — a first set rotates it, so the value
    in an old log is dead.
@@ -285,7 +288,8 @@ should still be well under a second.
 Open `http://<host>:8765/` in a browser on the same network and sign in with
 your hub password — or, before you have set one, the admin token from the log.
 From there you can manage channels and blocked videos, rule on the videos the
-AI is holding back, approve or remove devices, give a kid bonus minutes or turn
+AI is holding back, see and remove devices (each with its kind and when it last
+called, to the hour), give a kid bonus minutes or turn
 watching off until midnight, set or change the password, and see what the hub
 holds.
 
@@ -577,7 +581,10 @@ instead of spending an attempt per television.
 To pin the token instead of reading it from the log each time, set
 `YOSEMITE_KIDS_ADMIN_TOKEN` in `docker-compose.yml`. That value always works,
 password or no password, which makes it the way back in if the password is
-forgotten.
+forgotten. It is then the recovery token: setting the first password shows no
+new one, and the console offers none to mint, because the pinned value
+overrides anything the hub could store. If you later remove it, mint a new
+recovery token from the console; the password keeps working throughout.
 
 ## The search index
 

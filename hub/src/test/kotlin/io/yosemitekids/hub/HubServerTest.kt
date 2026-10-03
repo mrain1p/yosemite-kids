@@ -732,14 +732,136 @@ class HubServerTest {
 
     @Test
     fun theFirstPasswordRotatesTheRecoveryTokenAndShowsItOnce() {
+        // Unpinned, which is the only case a rotation can mean anything: this
+        // class's own server is built with ADMIN as YOSEMITE_KIDS_ADMIN_TOKEN,
+        // and a token minted under a pinned one could never sign in.
+        val dir = tmp.newFolder("unpinned")
+        val own = HubTokens(dir)
+        val fromLog = own.adminToken(null)
+        val unpinned = HubServer(HubStore(dir), own, 0, null, index = ChannelIndex(File(dir, "search-index"))) { T }
+        val pinnedPort = port
+        port = unpinned.start()
+        try {
+            val (code, body, _) = setPassword(fromLog, "a good password")
+            assertEquals(200, code)
+            val json = JSONObject(body)
+            val rotated = json.getString("recovery")
+            assertNotEquals(fromLog, rotated)
+            assertFalse("nothing is pinned here", json.has("pinned"))
+            assertEquals("the token shown once signs in", 200, post("/login", JSONObject().put("secret", rotated).toString()).first)
+            assertEquals("the one in the log no longer does", 401, post("/login", JSONObject().put("secret", fromLog).toString()).first)
+            // A later change rotates nothing: silently invalidating a token a
+            // parent wrote down is itself a lockout.
+            val second = JSONObject(setPassword("a good password", "another password").second)
+            assertTrue(second.isNull("recovery"))
+        } finally {
+            unpinned.stop()
+            port = pinnedPort
+        }
+    }
+
+    @Test
+    fun aPinnedRecoveryTokenIsNeverReplacedByOneThatCannotSignIn() {
+        // YOSEMITE_KIDS_ADMIN_TOKEN overrides any stored token, so a token
+        // rotated under it was shown once and never worked. Now nothing is
+        // minted and the reply says why.
         val (code, body, _) = setPassword(ADMIN, "a good password")
         assertEquals(200, code)
-        val rotated = JSONObject(body).getString("recovery")
-        assertNotEquals(ADMIN, rotated)
-        // A later change rotates nothing: silently invalidating a token a
-        // parent wrote down is itself a lockout.
-        val second = JSONObject(setPassword("a good password", "another password").second)
-        assertTrue(second.isNull("recovery"))
+        val json = JSONObject(body)
+        assertTrue(json.isNull("recovery"))
+        assertTrue(json.getBoolean("pinned"))
+
+        val (refused, why, _) = post("/recovery", JSONObject().put("current", "a good password").toString())
+        assertEquals(409, refused)
+        assertEquals("pinned", JSONObject(why).getString("error"))
+        assertEquals("the pinned token still signs in", 200, post("/login", JSONObject().put("secret", ADMIN).toString()).first)
+    }
+
+    // --- a device taking itself off ---------------------------------------
+
+    /**
+     * POST /unenrol the way LanClient sends it. Content-Type explicitly:
+     * HttpURLConnection's default is form-urlencoded, which the route refuses
+     * as a browser's no-preflight shape.
+     */
+    private fun unenrol(token: String?, body: String = "{}", type: String = "application/json"): Pair<Int, String> {
+        val c = URL("http://127.0.0.1:$port/unenrol").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        token?.let { c.setRequestProperty("X-Token", it) }
+        c.setRequestProperty("Content-Type", type)
+        c.doOutput = true
+        c.outputStream.use { it.write(body.toByteArray()) }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+        c.disconnect()
+        return code to text
+    }
+
+    @Test
+    fun unenrolRevokesExactlyTheCallerAndAReplayIsRefused() {
+        val a = enrolled("Mum's phone")
+        val b = enrolled("Living Room TV")
+        val (code, body) = unenrol(a)
+        assertEquals(200, code)
+        assertTrue(JSONObject(body).getBoolean("left"))
+        assertFalse(tokens.isEnrolled(EnrolmentToken(a)))
+        assertTrue("a sibling is untouched", tokens.isEnrolled(EnrolmentToken(b)))
+        assertEquals("the token is gone, so a replay proves nothing", 401, unenrol(a).first)
+    }
+
+    @Test
+    fun unenrolIgnoresABodyNamingAnotherDevice() {
+        val a = enrolled("Mum's phone")
+        val b = enrolled("Living Room TV")
+        assertEquals(200, unenrol(a, JSONObject().put("token", b).toString()).first)
+        assertTrue("the body names nobody", tokens.isEnrolled(EnrolmentToken(b)))
+        assertFalse("the caller is the one who left", tokens.isEnrolled(EnrolmentToken(a)))
+    }
+
+    @Test
+    fun unenrolRefusesABrowserAndAPlainPost() {
+        val a = enrolled("Mum's phone")
+        // Through the raw socket: HttpURLConnection drops Origin silently, and
+        // this test would then pass for the wrong reason.
+        val fromAPage = listOf("Host: 127.0.0.1:$port", "Origin: http://evil.example", "X-Token: $a")
+        assertEquals(403, raw("POST /unenrol HTTP/1.1", fromAPage, "{}"))
+        assertTrue(tokens.isEnrolled(EnrolmentToken(a)))
+        assertEquals(403, unenrol(a, type = "text/plain").first)
+        assertTrue(tokens.isEnrolled(EnrolmentToken(a)))
+    }
+
+    @Test
+    fun unenrolWithNoTokenTouchesNothing() {
+        val a = enrolled("Mum's phone")
+        val b = enrolled("Living Room TV")
+        assertEquals(401, unenrol(null).first)
+        assertEquals(405, call("/unenrol", token = a).first)
+        assertTrue(tokens.isEnrolled(EnrolmentToken(a)))
+        assertTrue(tokens.isEnrolled(EnrolmentToken(b)))
+    }
+
+    @Test
+    fun aDeviceThatLeavesIsNamedInTheDeviceLog() {
+        val a = enrolled("Dad's phone")
+        assertEquals(200, unenrol(a).first)
+        val state = JSONObject(get("/api/state", null, mapOf(HubServer.SESSION_HEADER to session(ADMIN))).second)
+        val reports = state.getJSONArray("reports")
+        val left = (0 until reports.length()).map { reports.getJSONObject(it) }
+            .firstOrNull { it.getString("level") == "left" }
+        assertTrue("a 'left' line in $reports", left != null)
+        assertEquals("Dad's phone", left!!.getString("who"))
+        assertEquals("took itself off this hub", left.getString("msg"))
+    }
+
+    @Test
+    fun statusSaysWhichKindOfEnrolmentTheCallerHolds() {
+        val code = JSONObject(call("/enrol", "POST", body = JSONObject().put("name", "Mum's phone").toString()).second)
+            .getString("code")
+        val parent = JSONObject(callAdmin("/approve", JSONObject().put("code", code).put("kind", "parent").toString()).second)
+            .getString("token")
+        assertEquals("parent", JSONObject(call("/status", token = parent).second).getString("enrolledAs"))
+        // What every older phone sends, and what a code typed on the console meant.
+        assertEquals("device", JSONObject(call("/status", token = enrolled()).second).getString("enrolledAs"))
     }
 
     @Test
@@ -845,8 +967,8 @@ class HubServerTest {
     fun approveAndPendingRefuseABrowserOnAnotherSite() {
         // The same refusal /login, /password and /recovery already make: a
         // page on another site must not spend an admin secret a browser is
-        // holding. The real callers are unaffected — the GUI approves through
-        // /api/devices, and the phone sends no Origin.
+        // holding. The real caller is unaffected: the phone sends no Origin,
+        // and the console approves nothing at all.
         val cross = listOf(
             "Host: 127.0.0.1:$port",
             "Origin: http://evil.example",

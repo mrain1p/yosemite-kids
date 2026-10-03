@@ -278,6 +278,13 @@ class HubServer(
         // reaches this box. Printed to the container log and kept for the
         // console; it stops nothing and changes nothing. See [HubReports].
         s.createContext("/report") { ex -> guarded(ex) { report(ex) } }
+        // A device taking itself off this hub, with the token it gives up.
+        // Not "/leave": the JDK matches contexts by string prefix, so that
+        // would also answer "/leave-hub", which must stay a DEVICE_ONLY 404.
+        // Hub-only, so guard 22 and guard 29 (which walk LanServer's routes)
+        // never see it; guard 90(a) reads this one-line shape and the
+        // handler it names.
+        s.createContext("/unenrol") { ex -> guarded(ex) { unenrol(ex) } }
         // Video bytes are NOT here. `/kid/media` is a kid route
         // ([HubKidServer]), answering only to the kid cookie, because the
         // thing that plays video is a child's browser and nothing a parent's
@@ -365,6 +372,12 @@ class HubServer(
                 .put("hubVersion", HubBuild.VERSION)
                 .put("holdsKey", shared)
                 .apply { if (shared) put("hashWithKey", store.fingerprintWithKey()) }
+                // What this caller's own enrolment was filed as: "parent" or
+                // "device". A parent's phone enrolled before Kind existed reads
+                // as a device and is never handed the key, and until now no
+                // face could say so. Absent rather than JSONObject.NULL, which
+                // optString would read back as the word "null".
+                .apply { tokens.kindOf(enrolmentOf(ex))?.let { put("enrolledAs", it.name.lowercase()) } }
                 .toString()
         )
     }
@@ -527,6 +540,41 @@ class HubServer(
             entries = json.optJSONArray("entries")
         )
         respond(ex, 200, JSONObject().put("kept", kept).toString())
+    }
+
+    /**
+     * `POST /unenrol {}` — a device taking itself off this hub: a phone's
+     * Disconnect, or a television told `/leave-hub`.
+     *
+     * The only enrolment it can remove is the one whose token it presents
+     * ([HubTokens.revokeSelf]), never one named in the body. No admin
+     * secret, because presenting the token proves exactly the right to give
+     * it up; removing anyone else is the console's Remove, behind a session.
+     * JSON-only and Origin-free like a device's `/sync-now`, so a page in a
+     * browser cannot end a device's access with a no-preflight POST. A
+     * replay is [authorised]'s 401: the token is gone.
+     *
+     * Named in the Device log, because a parent who finds a phone missing
+     * from the console should be able to read that it left by itself.
+     */
+    private fun unenrol(ex: HttpExchange) {
+        if (ex.requestMethod != "POST") return respond(ex, 405, "no")
+        if (ex.requestHeaders.getFirst("Origin") != null ||
+            ex.requestHeaders.getFirst("Content-Type")?.lowercase()?.startsWith("application/json") != true
+        ) return respond(ex, 403, JSONObject().put("error", "forbidden").toString())
+        if (!authorised(ex)) return
+        val name = tokens.nameOf(enrolmentOf(ex)) ?: "a device"
+        tokens.revokeSelf(enrolmentOf(ex))
+        reports.record(
+            from = "device",
+            who = name,
+            kind = null,
+            version = null,
+            entries = org.json.JSONArray().put(
+                JSONObject().put("at", now()).put("level", "left").put("msg", "took itself off this hub")
+            )
+        )
+        respond(ex, 200, JSONObject().put("left", true).toString())
     }
 
     /**
@@ -744,7 +792,8 @@ class HubServer(
                 ex, 200,
                 HubWeb.state(
                     store, tokens, dataDir, now(), index, screening, master, crawl, startedAt,
-                    browsers = browsers, reports = reports, policy = policy
+                    browsers = browsers, reports = reports, policy = policy,
+                    recoveryPinned = !envAdminToken.isNullOrBlank()
                 )
             )
 
@@ -950,18 +999,14 @@ class HubServer(
             }
 
             "/api/devices" -> mutate(ex) { body ->
+                // No approve arm, on purpose. A code is approved where the
+                // admin secret is typed, by the phone that is joining
+                // (HubEnrolment.mint runs /enrol and then /approve itself), and
+                // no device ever polls for a code someone else approved, so a
+                // token minted here was handed to nobody and its row read "has
+                // not synced yet" for ever. Guard 90(e) keeps it out, so an
+                // older cached console posting one gets a 400, not an orphan.
                 when {
-                    body.has("approve") -> tokens.approve(body.getString("approve"), now()).fold(
-                        // The token goes to the device showing the code, never
-                        // to this page: the page is administering, not joining.
-                        onSuccess = { JSONObject().put("approved", true) },
-                        onFailure = {
-                            JSONObject().put("approved", false).put(
-                                "refused",
-                                (it as? EnrolmentRefused)?.reason?.name ?: "UNKNOWN_CODE"
-                            )
-                        }
-                    )
                     body.has("revoke") -> JSONObject()
                         .put("revoked", HubWeb.revokeDevice(tokens, body.getString("revoke")))
                     body.has("pause") -> {
@@ -1268,7 +1313,11 @@ class HubServer(
                 sessions.closeAll(except = sessionOf(ex))
                 respond(
                     ex, 200,
-                    JSONObject().put("ok", true).put("recovery", rotated ?: JSONObject.NULL).toString()
+                    JSONObject().put("ok", true).put("recovery", rotated ?: JSONObject.NULL)
+                        // Why there is no token to show: the pinned one is the
+                        // recovery token, and it is in the compose file.
+                        .apply { if (!envAdminToken.isNullOrBlank()) put("pinned", true) }
+                        .toString()
                 )
             },
             onFailure = {
@@ -1278,13 +1327,23 @@ class HubServer(
         )
     }
 
-    /** A fresh recovery token on demand, behind the same gate and throttle. */
+    /**
+     * A fresh recovery token on demand, behind the same gate and throttle.
+     *
+     * Refused with 409 `pinned` while `YOSEMITE_KIDS_ADMIN_TOKEN` is set: the
+     * pinned value overrides any stored one, so a minted token could never
+     * sign in. 409 rather than a 200 with no token, so an older cached
+     * console says "the hub said no" instead of showing "undefined".
+     */
     private fun recovery(ex: HttpExchange) {
         if (ex.requestMethod != "POST") return respond(ex, 405, "no")
         if (!sameOrigin(ex)) return respond(ex, 403, "cross-site")
         val body = readBody(ex) ?: return respond(ex, 413, "too large")
         val current = runCatching { JSONObject(body).optString("current") }.getOrNull()?.ifEmpty { null }
         adminGate(ex, current) ?: return
+        if (!envAdminToken.isNullOrBlank()) {
+            return respond(ex, 409, JSONObject().put("error", "pinned").toString())
+        }
         respond(ex, 200, JSONObject().put("token", tokens.rotateRecoveryToken()).toString())
     }
 

@@ -309,7 +309,7 @@
   <h2 id="revealTitle">Save your recovery token</h2>
   <p class="hint" id="revealHint"></p>
   <code class="secret" id="revealValue"></code>
-  <label class="row">
+  <label class="row" id="revealSavedRow">
     <div class="grow"><div class="name">I have saved this</div>
       <div class="sub">It is not shown again.</div></div>
     <input type="checkbox" class="switch" id="revealSaved">
@@ -663,17 +663,31 @@
    * The step is deliberate rather than decorative: this is the only time this
    * value exists anywhere a parent can read it, and a card that vanished on
    * the next render would take the recovery token with it.
+   *
+   * With no value there is nothing to save, so the card only says its piece:
+   * that is the pinned case, where the recovery token lives in the compose
+   * file and the hub has minted nothing to show.
    */
   function revealOnce(title, hint, value, then) {
     hideAll();
     $("revealTitle").textContent = title;
     $("revealHint").textContent = hint;
-    $("revealValue").textContent = value;
+    $("revealValue").textContent = value || "";
+    $("revealValue").hidden = !value;
+    $("revealSavedRow").hidden = !value;
     $("revealSaved").checked = false;
-    $("revealGo").disabled = true;
+    $("revealGo").disabled = !!value;
     revealThen = then;
     $("reveal").hidden = false;
   }
+
+  /**
+   * Why there is no recovery token to show or mint: YOSEMITE_KIDS_ADMIN_TOKEN
+   * is set, and the hub obeys it over any token it could store, so a minted
+   * one could never sign in. Said in one place for the three places it shows.
+   */
+  var PINNED_RECOVERY = "This hub's recovery token is the one set in YOSEMITE_KIDS_ADMIN_TOKEN. " +
+    "It keeps working; change it in the compose file.";
 
   function signIn() {
     var btn = $("signin");
@@ -718,6 +732,11 @@
             // a form with no explanation.
             err.textContent = "The password is set. " + secretRefusal(signIn);
             showLogin();
+            return;
+          }
+          if (res.body.pinned) {
+            revealOnce("Your recovery token is pinned", PINNED_RECOVERY, null,
+              function () { refresh().then(showApp); });
             return;
           }
           if (!recovery) return refresh().then(showApp);
@@ -1520,17 +1539,19 @@
   function statusTiles() {
     var wrap = el("div", "tiles");
     var enrolled = state.devices.length;
-    var waiting = state.pending.length;
+    // A code asking to join is not a thing to do here: the phone that asked
+    // approves it itself where the password is typed, so the tile counts only
+    // what a parent can act on. lastSeenAt is honest to the hour now
+    // (HubTokens.noteSeen), so "quiet" means a week without a call.
     var quiet = state.devices.filter(function (d) {
       return !d.lastSeenAt || Date.now() - d.lastSeenAt > 7 * 24 * 60 * 60 * 1000;
     }).length;
     wrap.appendChild(tile(
       "Devices",
       enrolled === 0 ? "Nothing enrolled"
-        : waiting > 0 ? waiting + " waiting to join"
         : quiet > 0 ? quiet + " of " + enrolled + " quiet"
         : enrolled + " in touch",
-      enrolled === 0 || waiting > 0 || quiet > 0 ? "amber" : "good",
+      enrolled === 0 || quiet > 0 ? "amber" : "good",
       "#/devices"
     ));
     var ai = cfg().ai || {};
@@ -1610,7 +1631,7 @@
     var waiting = state.pending.length;
     if (!enrolled && !waiting) return "Nothing enrolled yet";
     return enrolled + " enrolled" +
-      (waiting ? " · " + waiting + " waiting" : "");
+      (waiting ? " · " + waiting + " asked to join" : "");
   }
 
   function hubLine() {
@@ -2820,22 +2841,24 @@
   function devicesList() {
     var out = document.createDocumentFragment();
 
-    // Only when there is something to approve. An always-present "Nothing
-    // waiting" card is a card a parent learns to scroll past, and this is the
-    // one thing on the page that needs an answer today.
+    // Read-only, and only when something asked. There is no Approve: a code
+    // is approved by the phone that is joining, where this hub's password is
+    // typed, and a token minted from this page was handed to no device. The
+    // list still says who is knocking - a mistyped password, or something on
+    // the network nobody recognises - which is worth a parent's glance.
     if (state.pending.length) {
-      var p = card("Waiting to join", "A device showing a code is asking to be added. Approving one is what lets it sync.");
+      var p = card("Asked to join",
+        "Codes asked for in the last ten minutes. A phone joins by itself when its parent types this hub's " +
+        "password, so these never finished: a mistyped password, or something on your network you do not " +
+        "recognise. They expire on their own.");
       var pul = el("ul", "rows");
       state.pending.forEach(function (x) {
         var li = el("li");
         var line = el("div", "line");
         var box = el("div", "grow");
         box.appendChild(el("div", "name", x.name));
-        box.appendChild(el("div", "sub", "Code " + x.code));
+        box.appendChild(el("div", "sub", "asked " + changeAge(x.createdAt)));
         line.appendChild(box);
-        line.appendChild(button("Approve", "primary", function () {
-          return api("/api/devices", { approve: x.code }).then(refresh);
-        }));
         li.appendChild(line);
         pul.appendChild(li);
       });
@@ -3023,9 +3046,9 @@
     return c;
   }
 
-  /** A device's row: who it is for, and when the hub last heard from it. */
+  /** A device's row: what it is, who it is for, and when the hub last heard from it. */
   function deviceLine(dev) {
-    var parts = [];
+    var parts = [dev.kind === "parent" ? "Parent's phone" : "Kid's device"];
     var kid = dev.kid ? kidById(dev.kid) : null;
     if (kid) parts.push("For " + kid.name);
     if (dev.idConflict) parts.push("two devices under one enrolment");
@@ -3053,7 +3076,11 @@
 
     var c = card(null, null);
     var dl = el("dl", "kv");
+    var parent = dev.kind === "parent";
     var facts = [
+      ["Kind", parent
+        ? "A parent's phone. The hub hands it the AI key."
+        : "A kid's device. The hub never hands it the AI key; a parent's phone filed this way rejoins from its own Settings."],
       ["Enrolment", dev.ref],
       ["Joined", new Date(dev.enrolledAt).toLocaleDateString()],
       ["Last here", dev.lastSeenAt ? new Date(dev.lastSeenAt).toLocaleString() : "never"],
@@ -3162,7 +3189,8 @@
     var danger = card(null, null);
     var line = el("div", "line");
     line.appendChild(el("div", "sub grow",
-      "Removing it stops it syncing with this hub. It keeps whatever settings it already has."));
+      "Removing it stops it syncing with this hub. It keeps whatever settings it already has." +
+      (parent ? " The phone then shows that the hub no longer knows it, and can rejoin." : "")));
     line.appendChild(button("Remove", "quiet", function () {
       if (!window.confirm("Stop " + dev.name + " syncing with this hub?")) return Promise.resolve();
       return api("/api/devices", { revoke: dev.ref }).then(function () {
@@ -3329,10 +3357,16 @@
           [cur, next, again].forEach(function (f) { f.input.value = ""; });
           flashSaved();
           var recovery = res.body.recovery;
+          var pinned = first && res.body.pinned;
           // No /api/state round trip: a password is not part of the family's
           // settings and nothing on any other page moved. What did move is
           // whether this hub is claimed, which is what the re-render is for.
           return loadSetup().then(function () {
+            if (pinned) {
+              render();
+              revealOnce("Your recovery token is pinned", PINNED_RECOVERY, null, showApp);
+              return;
+            }
             if (recovery) {
               render();
               revealOnce(
@@ -3354,7 +3388,15 @@
     c.appendChild(row);
     c.appendChild(err);
 
-    if (!first) {
+    if (!first && state.hub && state.hub.recoveryPinned) {
+      // Nothing to mint: the hub obeys the pinned token over any it stores.
+      var pinnedRec = el("div");
+      pinnedRec.style.marginTop = "16px";
+      pinnedRec.appendChild(el("div", "name", "Recovery token"));
+      pinnedRec.appendChild(el("div", "sub",
+        "The way back in if the password is forgotten. " + PINNED_RECOVERY));
+      c.appendChild(pinnedRec);
+    } else if (!first) {
       var rec = el("div");
       rec.style.marginTop = "16px";
       rec.appendChild(el("div", "name", "Recovery token"));
@@ -3371,6 +3413,8 @@
         recErr.textContent = "";
         return postSecret("/recovery", { current: recCur.input.value })
           .then(function (res) {
+            // Pinned since this page last asked: say why, not "the hub said no".
+            if (res.status === 409 && res.body.error === "pinned") { recErr.textContent = PINNED_RECOVERY; return; }
             if (!res.ok) { recErr.textContent = secretRefusal(res); return; }
             recCur.input.value = "";
             revealOnce(

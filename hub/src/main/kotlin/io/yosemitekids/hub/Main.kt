@@ -104,7 +104,7 @@ fun main() {
         )
     }
     if (tokens.devices().isEmpty()) {
-        println("Nothing paired yet. Approve a device code to pair the first one.")
+        println("Nothing enrolled yet. On a phone, add this hub under App, hub & backup.")
     }
 
     // Compose sends SIGTERM on `down`. Without this the container is killed

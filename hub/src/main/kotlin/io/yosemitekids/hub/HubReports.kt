@@ -37,7 +37,7 @@ class HubReports(private val now: () -> Long = { System.currentTimeMillis() }) {
         /** tv / phone / tablet / browser, or blank. */
         val kind: String,
         val version: String,
-        /** warn / error / crash / page. */
+        /** warn / error / crash / page, or "left": the hub's own line for a device that took itself off (`POST /unenrol`). */
         val level: String,
         val message: String
     ) {

@@ -14,6 +14,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -282,16 +283,37 @@ class HubWebTest {
     }
 
     @Test
-    fun aDeviceCanBeApprovedAndThenRevokedFromTheBrowser() {
+    fun theConsoleCannotApproveACodeButCanRemoveADevice() {
         val session = signIn()!!
         val code = tokens.startEnrolment("A phone", clock)!!
 
-        assertEquals(200, post("/api/devices", JSONObject().put("approve", code).toString(), session).first)
-        assertEquals(1, tokens.devices().size)
+        // A token minted here would be handed to no device: the phone that
+        // asked approves its own code where the password is typed. An older
+        // cached console still posting one gets a refusal, not an orphan row.
+        assertNotEquals(200, post("/api/devices", JSONObject().put("approve", code).toString(), session).first)
+        assertTrue(tokens.devices().isEmpty())
 
+        tokens.approve(code, clock)
         val ref = HubWeb.deviceRef(tokens.devices().single().token)
         assertEquals(200, post("/api/devices", JSONObject().put("revoke", ref).toString(), session).first)
         assertTrue(tokens.devices().isEmpty())
+    }
+
+    @Test
+    fun stateSaysEachEnrolmentsKindAndThatTheRecoveryTokenIsPinned() {
+        val session = signIn()!!
+        tokens.approve(tokens.startEnrolment("Mum's phone", clock)!!, clock, HubTokens.Kind.PARENT)
+        tokens.approve(tokens.startEnrolment("Living Room TV", clock)!!, clock)
+        tokens.startEnrolment("Something knocking", clock)
+
+        val state = JSONObject(call("/api/state", session).second)
+        val kinds = state.getJSONArray("devices").let { a -> (0 until a.length()).associate { a.getJSONObject(it).getString("name") to a.getJSONObject(it).getString("kind") } }
+        assertEquals(mapOf("Mum's phone" to "parent", "Living Room TV" to "device"), kinds)
+        // This server is built with an environment token, so it is pinned.
+        assertTrue(state.getJSONObject("hub").getBoolean("recoveryPinned"))
+        val pending = state.getJSONArray("pending").getJSONObject(0)
+        assertEquals("Something knocking", pending.getString("name"))
+        assertFalse("the page lists who asked, never half a credential", pending.has("code"))
     }
 
     // --- parity ----------------------------------------------------------
