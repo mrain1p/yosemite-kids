@@ -219,6 +219,10 @@ core/src/main/kotlin/io/yosemitekids/app/data/     the pure rules: no disk, no c
 │                       the phone's store and the hub's per-kid list both call it
 ├── Grants.kt / KidChoices.kt / Profile.kt / TimeWindows.kt / Tsv.kt
 ├── MasterElection.kt / MasterToken.kt   Who builds the search index (clock passed in)
+├── Identities.kt       PairingToken, EnrolmentToken, HubSelfToken: three
+│                       32-character tokens as three types, so the seams where
+│                       they meet cannot take one for another. Plain strings on
+│                       the wire (guard 88)
 ├── Budget.kt           How many ms a kid's rules allow in a day. Three lines of
 │                       arithmetic, shared because two faces now answer it
 ├── ScreenTime.kt       The one screen-time engine: pause, windows, the sitting
