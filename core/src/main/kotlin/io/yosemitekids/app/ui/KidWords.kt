@@ -38,15 +38,27 @@ object KidWords {
      * The fallback matters as much as the cases: a build that meets a reason
      * code from a newer hub must say *something* a child can read, not a code
      * name and not a blank box.
+     *
+     * [windowLabel] and [reopensAt] are what `ScreenTime.Decision` knows
+     * about a window or a break — the window's name, and the clock time it
+     * lifts, already spelled by [clock] in the household's convention. Both
+     * enforcers pass the same three arguments, so "It's bedtime — you can
+     * watch again at 7:00am" is one sentence on the television and in the
+     * browser, chosen here, with its fallback chosen here too.
      */
-    fun refusal(reason: String): String = when (reason) {
+    fun refusal(reason: String, windowLabel: String? = null, reopensAt: String? = null): String = when (reason) {
         "paused" -> "A grown-up paused watching for today. See you tomorrow 💛"
         // The open-ended pause says nothing about when, because nothing knows:
         // it ends when a grown-up turns it back on. Promising tomorrow would
         // be the app telling a child something it cannot know, which is the
         // one thing a refusal on a child's screen must never do.
         "paused-open" -> "A grown-up paused watching. Ask them about it 💛"
-        "window" -> "It is not watching time right now."
+        // With no window named (an older hub's reply, a caller that knows
+        // only the code), the plain sentence rather than a guessed name.
+        "window" -> if (windowLabel != null) windowBlocked(windowLabel, reopensAt) else "It is not watching time right now."
+        // A break is a wait a child can sit out, so it says when it ends
+        // whenever anything knows; the fallback is for one that does not.
+        "break" -> reopensAt?.let(::breakUntil) ?: "Time for a break ⏰"
         "out-of-time" -> "That is all the watching for today 🌟"
         "blocked" -> "A grown-up chose to hide this one."
         "not-for-this-kid" -> "This one is not on your list."
@@ -91,6 +103,68 @@ object KidWords {
      * between being interrupted and being finished.
      */
     fun breakStarting(): String = "Time for a break. Great watching 🎉"
+
+    /**
+     * A window's name as a child reads it: what the parent typed, or "Quiet
+     * time" for a window they left unnamed — a blank pill, or a sentence
+     * with a hole where the name goes, is worse than a gentle general word.
+     */
+    fun windowLabel(label: String): String = label.trim().ifEmpty { "Quiet time" }
+
+    /**
+     * A window that blocks watching, and when it lifts.
+     *
+     * Names the window and says the time, because "when can I watch again"
+     * is the question a blocked child actually has, and the reopening answers
+     * it even when the label ("School hours") would not. [reopensAt] is the
+     * end of the whole chain of windows, never this one's own end — school
+     * ending where homework begins is one wait. Null when nothing knows when,
+     * and then the sentence promises nothing.
+     *
+     * The label is lowered in the root locale: a hub serving Turkish and
+     * English browsers from one JVM must not dot an "I" differently for one
+     * of them.
+     */
+    fun windowBlocked(label: String, reopensAt: String?): String {
+        val name = windowLabel(label)
+        val emoji = if (name.equals("bedtime", ignoreCase = true)) "🌙" else "⏰"
+        val lower = name.lowercase(java.util.Locale.ROOT)
+        return if (reopensAt == null) "It's $lower right now $emoji"
+        else "It's $lower — you can watch again at $reopensAt $emoji"
+    }
+
+    /**
+     * A minute-of-day the way the household reads its clocks, for every
+     * sentence and label a child reads that names a time. [h24] is the
+     * household's convention: a device's `DateFormat.is24HourFormat`, the
+     * browser's language on the hub.
+     *
+     * Lowercase am/pm and no space, the You tab's spelling: these sit in an
+     * 11 sp mono micro-label as well as in sentences, and capitals shout. The
+     * meridiem is kept because half past three and half past eight in the
+     * morning are exactly the confusion an early reader must be spared. One
+     * spelling, so a kid never sees "20:00" in one place and "8:00pm" in
+     * another, or "7:00 PM" on a banner over a "7:00pm" pill.
+     */
+    fun clock(minuteOfDay: Int, h24: Boolean): String {
+        val m = ((minuteOfDay % 1440) + 1440) % 1440
+        val h = m / 60
+        val mm = (m % 60).toString().padStart(2, '0')
+        if (h24) return "$h:$mm"
+        val hour12 = when (h % 12) { 0 -> 12; else -> h % 12 }
+        return "$hour12:$mm${if (h < 12) "am" else "pm"}"
+    }
+
+    /**
+     * A window's stretch, as its pill says it.
+     *
+     * A window that crosses midnight names only its start: "Bedtime
+     * 8:00pm–7:00am" is a sentence, and what a child needs off that pill is
+     * the moment the television stops.
+     */
+    fun windowSpan(startMin: Int, endMin: Int, h24: Boolean): String =
+        if (endMin <= startMin) clock(startMin, h24)
+        else "${clock(startMin, h24)}–${clock(endMin, h24)}"
 
     /**
      * Too many wrong tries at a child's own code or password, and how long

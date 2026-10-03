@@ -70,36 +70,6 @@ private const val ROW_PREVIEW = 12
 // ---------------------------------------------------------------------------
 
 /**
- * A minute-of-day the way the household reads its clocks — the same choice
- * `SessionGuard.timeOf` makes for the block messages, so a kid never sees
- * "20:00" in one place and "8:00pm" in the other.
- *
- * Lowercase am/pm because these sit in a mono micro-label at 11 sp, where
- * capitals shout. The design draws school as a bare "8:30–3:30"; the
- * meridiem is kept because half past three and half past eight in the morning
- * are exactly the confusion this row must not create for an early reader.
- */
-internal fun clockLabel(minuteOfDay: Int, use24h: Boolean): String {
-    val m = ((minuteOfDay % 1440) + 1440) % 1440
-    val h = m / 60
-    val mm = (m % 60).toString().padStart(2, '0')
-    if (use24h) return "$h:$mm"
-    val hour12 = when (h % 12) { 0 -> 12; else -> h % 12 }
-    return "$hour12:$mm${if (h < 12) "am" else "pm"}"
-}
-
-/**
- * A window's stretch, as the pill says it.
- *
- * A window that crosses midnight names only its start: "Bedtime 8:00pm–7:00am"
- * is a sentence, and what a child needs off that pill is the moment the
- * television stops.
- */
-internal fun windowRangeLabel(startMin: Int, endMin: Int, use24h: Boolean): String =
-    if (endMin <= startMin) clockLabel(startMin, use24h)
-    else "${clockLabel(startMin, use24h)}–${clockLabel(endMin, use24h)}"
-
-/**
  * The card's own mono line: what the card is, and — when a budget exists —
  * how much of today has gone. Null budget means the parent set no daily
  * limit, and the card says nothing about minutes rather than inventing a
@@ -449,8 +419,10 @@ private fun TimeWindowPill(window: TimeWindow, index: Int, use24h: Boolean, form
                 .background(dot, CircleShape)
         )
         Spacer(Modifier.width(8.dp))
+        // Both from KidWords: the name and the clock the bedtime sentence
+        // says on every face, so the pill and the banner cannot disagree.
         Text(
-            window.label.trim().ifEmpty { "Quiet time" },
+            KidWords.windowLabel(window.label),
             maxLines = 1,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontSize = if (formFactor.isTv) tvTypeUnits(16f) else 13.sp,
@@ -459,7 +431,7 @@ private fun TimeWindowPill(window: TimeWindow, index: Int, use24h: Boolean, form
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            windowRangeLabel(window.startMin, window.endMin, use24h),
+            KidWords.windowSpan(window.startMin, window.endMin, use24h),
             maxLines = 1,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = monoLabelStyle(formFactor).copy(

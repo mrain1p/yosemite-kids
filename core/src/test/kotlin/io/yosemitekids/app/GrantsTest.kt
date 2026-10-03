@@ -88,6 +88,40 @@ class GrantsTest {
             .forEach { assertNull("\"$it\" is not a day", FamilyDay.dayNumber(it)) }
     }
 
+    // --- the window pass ----------------------------------------------------
+    //
+    // A grant during a blocked window waives that window, and the parent's
+    // stats report the minutes as a plain sum — so the pass has to sum too.
+    // Moved from :app's WindowPassTest when the fold moved to :core, where the
+    // hub folds the same way from the tap.
+
+    @Test
+    fun `grants inside a window stack instead of overlapping`() {
+        val now = 1_000_000L
+        val first = Grants.extendPass(0L, now, 15)
+        val second = Grants.extendPass(first, now + 10_000L, 15)
+        assertEquals(now + 15 * 60_000L, first)
+        assertEquals(now + 30 * 60_000L, second)
+    }
+
+    @Test
+    fun `a lapsed pass counts from now`() {
+        val now = 5_000_000L
+        assertEquals(now + 15 * 60_000L, Grants.extendPass(now - 60 * 60_000L, now, 15))
+    }
+
+    @Test
+    fun `the hub's pass folds today's grants from the tap, in tap order`() {
+        val min = 60_000L
+        fun tap(id: String, at: Long) = Grant(id = id, kidId = "k1", date = "2026-09-05", minutes = 15, at = at)
+        // Given out of order, as a merge may hand them over: the fold sorts by
+        // the tap, so the second grant stacks onto the first.
+        assertEquals(T + 30 * min, Grants.passUntil(listOf(tap("aaaa0002", T + 5 * min), tap("aaaa0001", T))))
+        // A pass long lapsed before the next tap buys nothing for the gap.
+        assertEquals(T + 15 * min, Grants.passUntil(listOf(tap("aaaa0001", T - 60 * min), tap("aaaa0002", T))))
+        assertEquals(0L, Grants.passUntil(emptyList()))
+    }
+
     // --- the wire ---------------------------------------------------------
 
     @Test

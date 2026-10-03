@@ -241,14 +241,15 @@ private fun RuleRow(
  *
  * It printed a bare 24-hour "19:30" to a parent on a phone whose own clock
  * says 7:30 PM — the owner's words were "use AM and PM, not 17:00". The
- * household's convention already existed one file away: `SessionGuard.timeOf`
- * formats the block messages with `h:mm a` behind `DateFormat.is24HourFormat`,
- * so a bedtime announced to a child as "7:30 PM" was being set on a screen
- * that called it 19:30. One rule now, and the device decides which.
+ * household's convention already existed: `DateFormat.is24HourFormat`
+ * decides the clock a child's bedtime sentence names, so a bedtime announced
+ * as "7:30pm" was being set on a screen that called it 19:30. One rule now,
+ * and the device decides which.
  *
- * Uppercase with a space, matching `timeOf`. The kid page's own
- * [clockLabel] stays lowercase and unspaced on purpose: it draws into an
- * 11 sp mono micro-label where capitals shout.
+ * Uppercase with a space, the way a phone's own settings write a time, for a
+ * parent. Everything a child reads goes through [KidWords.clock] instead,
+ * lowercase and unspaced on purpose: it draws into an 11 sp mono micro-label
+ * as well as the sentences, where capitals shout.
  */
 internal fun formatMinuteOfDay(minOfDay: Int, use24h: Boolean): String {
     val m = ((minOfDay % 1440) + 1440) % 1440

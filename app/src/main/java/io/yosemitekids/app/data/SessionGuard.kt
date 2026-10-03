@@ -2,83 +2,7 @@ package io.yosemitekids.app.data
 
 import android.content.Context
 import io.yosemitekids.app.ui.KidWords
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-
-/**
- * Which rule a remaining figure belongs to — and therefore which clock it
- * counts down on.
- *
- * This distinction is the whole reason the app's chrome can show a *live*
- * number without asking [SessionGuard] again every second. Budget and
- * sitting remainders have already been divided by the source's drain rate by
- * the time they leave [SessionGuard.remainingAll], so they fall one
- * millisecond per millisecond **of playback** and not at all while nothing is
- * playing. A blocked window is a stretch of the clock on the wall: bedtime
- * arrives whether the kid is watching, paused, or reading the You page — and
- * paused is exactly when a kid is most likely to be looking at the number.
- */
-enum class LimitKind {
-    /**
-     * Today's budget: [Budget.dayMs] (the daily limit or sittings × length,
-     * whichever is smaller), plus grants.
-     */
-    BUDGET,
-    /** The sitting cap before a break is forced. */
-    SITTING,
-    /** A blocked window (bedtime, school hours) closing in. */
-    WINDOW,
-    /** A parent's timeout: nothing is left, and nothing will give it back today. */
-    PAUSED;
-
-    /**
-     * True when this number falls on the wall clock rather than on playback.
-     *
-     * An exhaustive `when` on purpose: adding a kind and forgetting to say
-     * which clock it runs on would silently freeze it in the chrome, which is
-     * the failure this whole type exists to prevent. This way it does not
-     * compile.
-     */
-    val onWallClock: Boolean
-        get() = when (this) {
-            WINDOW, PAUSED -> true
-            BUDGET, SITTING -> false
-        }
-}
-
-/** One rule's wall-clock milliseconds left, and the clock it counts on. */
-data class Remaining(val ms: Long, val kind: LimitKind)
-
-/**
- * What the chrome should be showing [sinceMs] after [reads] were taken, of
- * which [playedMs] was spent actually playing. Null when no rule applies —
- * and null means the pill is **hidden**, never a placeholder.
- *
- * Pure, and deliberately so: it is the one piece of this that runs every
- * second, and it has to be provable without a device. Re-reading
- * [SessionGuard.remainingAll] at 1 Hz instead is not merely wasteful — it
- * calls `rolloverIfNewDay()`, which *writes* to preferences.
- *
- * Every candidate is carried, not just the binding one, and each is aged on
- * its own clock before the minimum is taken. Ageing only the binding
- * candidate would be wrong in the ordinary case: with twelve budget-minutes
- * left and bedtime thirteen minutes away the budget binds, but three minutes
- * of staring at the You page later bedtime is ten away and the budget is
- * still twelve. The switch between them happens here, between reads.
- */
-fun interpolateRemainingMs(reads: List<Remaining>, sinceMs: Long, playedMs: Long = 0L): Long? {
-    if (reads.isEmpty()) return null
-    // Clamped rather than trusted: a wall clock that steps backwards must not
-    // hand the kid time back, and no more of an interval can be spent playing
-    // than the interval itself lasted.
-    val since = sinceMs.coerceAtLeast(0L)
-    val played = playedMs.coerceIn(0L, since)
-    return reads.minOf { r ->
-        (r.ms - if (r.kind.onWallClock) since else played).coerceAtLeast(0L)
-    }
-}
 
 /**
  * This device's rules for one kid: the family's, the kid's own, and whether
@@ -140,16 +64,6 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         /** Which of the two a kid reads, from the one question :core answers. */
         internal fun pausedMessage(l: Limits): String =
             if (l.pausedIndefinitely) PAUSED_OPEN_MESSAGE else PAUSED_MESSAGE
-
-        /**
-         * Where a window pass ends after another grant of [minutes]. Grants
-         * stack: a second 15 during bedtime buys 30, matching the daily bonus
-         * (a plain sum in [bonusMs]) and what the parent's stats then report.
-         * A lapsed pass counts from now, not from when it ended — nothing is
-         * owed for the time in between.
-         */
-        fun extendPass(existingUntil: Long, now: Long, minutes: Int): Long =
-            maxOf(existingUntil, now) + minutes * 60_000L
 
         /**
          * The day's allowance in ms, [Budget.dayMs]: the daily limit or
@@ -530,7 +444,8 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
      * pass runs from now, not from the tap — a TV that wakes ten minutes
      * after "20 more minutes" still gives the kid twenty, which is what the
      * parent meant — and a second grant inside the window stacks onto the
-     * first rather than overlapping it (see [extendPass]).
+     * first rather than overlapping it (see [Grants.extendPass], the fold the
+     * hub runs from the tap instead).
      */
     private fun lift(minutes: Int) {
         val now = System.currentTimeMillis()
@@ -539,7 +454,7 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
             .putLong("sittingWatchedMs", 0)
             .putLong(
                 "windowPassUntil",
-                extendPass(prefs.getLong("windowPassUntil", 0), now, minutes)
+                Grants.extendPass(prefs.getLong("windowPassUntil", 0), now, minutes)
             )
             .apply()
     }
@@ -1016,23 +931,22 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
             cal.get(Calendar.DAY_OF_WEEK),
             cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         )
-        val label = w.label.trim().ifEmpty { "Quiet time" }
-        val emoji = if (label.equals("bedtime", ignoreCase = true)) "🌙" else "⏰"
         // Overlapping windows chain, so the time comes from the chain, not from
         // this window's own end — otherwise we'd promise a reopening that the
-        // very next window immediately takes back.
-        return if (mins == null) "It's ${label.lowercase(Locale.getDefault())} right now $emoji"
-        else "It's ${label.lowercase(Locale.getDefault())} — " +
-            "you can watch again at ${timeOf(System.currentTimeMillis() + mins * 60_000L)} $emoji"
+        // very next window immediately takes back. The sentence is KidWords':
+        // this spelled its own two for a season, past guard 51's pattern.
+        return KidWords.refusal("window", w.label, mins?.let { timeOf(System.currentTimeMillis() + it * 60_000L) })
     }
 
     /**
      * The household's own clock convention: a 24-hour home reads "19:30", not
-     * "7:30 PM" — the kid is learning to read the clock on the wall, and this
-     * should match it.
+     * "7:30pm" — the kid is learning to read the clock on the wall, and this
+     * should match it. Spelled by [KidWords.clock], as the You tab's pills
+     * are, so a banner and the pill under it name one time one way.
      */
-    private fun timeOf(epochMs: Long): String {
-        val pattern = if (android.text.format.DateFormat.is24HourFormat(appContext)) "H:mm" else "h:mm a"
-        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(epochMs))
-    }
+    private fun timeOf(epochMs: Long): String =
+        KidWords.clock(
+            ScreenTime.weekAt(epochMs, java.time.ZoneId.systemDefault()).minuteOfDay,
+            android.text.format.DateFormat.is24HourFormat(appContext)
+        )
 }

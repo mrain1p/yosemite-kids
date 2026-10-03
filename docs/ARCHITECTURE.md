@@ -220,6 +220,9 @@ core/src/main/kotlin/io/yosemitekids/app/data/     the pure rules: no disk, no c
 ├── MasterElection.kt / MasterToken.kt   Who builds the search index (clock passed in)
 ├── Budget.kt           How many ms a kid's rules allow in a day. Three lines of
 │                       arithmetic, shared because two faces now answer it
+├── ScreenTime.kt       The screen-time rules as one engine: pause, windows, the
+│                       sitting and its break, the day. Pure, clock passed in;
+│                       ROADMAP 10.2 moves both enforcers onto it
 ├── HomeRows.kt         One row of a kid's home as the parent arranged it; the
 │                       shelves themselves are HOME_SHELVES in ui/
 ├── Pins.kt             The pinned hero's ranks: withRow is the ONLY place a

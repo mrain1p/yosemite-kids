@@ -35,7 +35,9 @@ function Fail-Guard($message) {
 # sense - and see guard 44, which counts merge()'s parameters, because a
 # `today: String` argument would sail straight past the match below while
 # being precisely the clock this rule exists to keep out.
-foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger")) {
+# ScreenTime joins them because it decides for a device and for a container
+# with no zone of its own, so the instant and the week arrive as parameters.
+foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger", "ScreenTime")) {
     $src = Get-Content "core\src\main\kotlin\io\yosemitekids\app\data\$clockless.kt" -Raw
     if ($src -match "currentTimeMillis|Instant\.now|System\.nanoTime") {
         Fail-Guard "$clockless.kt reads a clock. Take the time as a parameter (see ConfigStamp.stamped)."
@@ -1722,15 +1724,21 @@ $guardText = Get-Content $guardSrc -Raw
 if (-not $guardText.Contains("KidWords.")) {
     Fail-Guard "$guardSrc no longer renders any refusal through KidWords; guard 51 is blind, and the phone is free to invent its own words again."
 }
-#     The tell is a sentence rather than a call: kid-facing copy in this file
-#     is a quoted string ending in a full stop, an exclamation or an emoji.
-#     Format strings for a clock (timeOf) and the debug lines are not that.
-$ownWords = @(Get-Content $guardSrc |
-    Select-String -CaseSensitive -Pattern '(return|=) "[A-Z][^"]{14,}"' |
-    Where-Object { $_.Line -notmatch 'KidWords|Log\.|Diag\.|println' } |
-    ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
-if ($ownWords.Count -gt 0) {
-    Fail-Guard "$guardSrc writes its own kid-facing sentences:`n$($ownWords -join "`n")`nPut the words in KidWords (core/.../ui/KidWords.kt) and call it. One rule, one sentence, three faces - which is what that file's KDoc already promises and what nothing was holding it to."
+#     The tell is a sentence rather than a call: kid-facing copy is a quoted
+#     string that starts with a capital - after `return`, `=`, `else`, or the
+#     `)` that closes an `if` - and runs on. The debug lines are not that.
+#     The last two shapes are new: SessionGuard.windowMessage spelled bedtime
+#     as `return if (...) "It's ..." else "It's ..."` for a season, and a
+#     pattern that knew only `return "` and `= "` read straight past it.
+#     ScreenTime decides and never speaks, so it is held to the same rule.
+foreach ($wordsSrc in @($guardSrc, "core/src/main/kotlin/io/yosemitekids/app/data/ScreenTime.kt")) {
+    $ownWords = @(Get-Content $wordsSrc |
+        Select-String -CaseSensitive -Pattern '(return|=|else|\)) "[A-Z][^"]{14,}"' |
+        Where-Object { $_.Line -notmatch 'KidWords|Log\.|Diag\.|println' } |
+        ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+    if ($ownWords.Count -gt 0) {
+        Fail-Guard "$wordsSrc writes its own kid-facing sentences:`n$($ownWords -join "`n")`nPut the words in KidWords (core/.../ui/KidWords.kt) and call it. One rule, one sentence, three faces - which is what that file's KDoc already promises and what nothing was holding it to."
+    }
 }
 
 # 52. A channel's own words reach a child with every way out already gone.

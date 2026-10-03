@@ -70,6 +70,33 @@ object Grants {
     /** Whether a grant dated [date] belongs to a day before [today]. */
     fun expired(date: String, today: String): Boolean = date < today
 
+    /**
+     * Where a window pass ends after another grant of [minutes] heard at
+     * [now]. Grants stack: a second 15 during bedtime buys 30, matching the
+     * daily bonus (a plain sum in `Budget.bonusMs`) and what the parent's
+     * stats then report. A lapsed pass counts from now, not from when it
+     * ended — nothing is owed for the time in between.
+     */
+    fun extendPass(existingUntil: Long, now: Long, minutes: Int): Long =
+        maxOf(existingUntil, now) + minutes * 60_000L
+
+    /**
+     * The window pass today's grants add up to, folded in tap order from each
+     * tap's own [Grant.at]; 0 when there are none.
+     *
+     * The same fold a device runs, from a different start. A device starts
+     * each pass when *it* hears the grant (`SessionGuard.lift`): a television
+     * that wakes ten minutes after "20 more minutes" still gives twenty, which
+     * is what the parent meant, and an older phone's id-less grant never
+     * reaches the config at all — so a device keeps its own copy. The hub
+     * never sleeps, so the tap is when it heard; and folding from the tap
+     * means a hub that restarts mid-evening does not re-open tonight's bedtime
+     * for every grant made today. No clock here (guard 43): the instants are
+     * the grants' own.
+     */
+    fun passUntil(grantsToday: List<Grant>): Long =
+        grantsToday.sortedBy { it.at }.fold(0L) { until, g -> extendPass(until, g.at, g.minutes) }
+
     /** Who a grant is for, in the family's words — for the change log and the diff. */
     fun whose(grant: Grant, profiles: List<Profile>): String =
         grant.kidId?.let { id -> profiles.firstOrNull { it.id == id }?.name ?: "a kid" } ?: "everyone"

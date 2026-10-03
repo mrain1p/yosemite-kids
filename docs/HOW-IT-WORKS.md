@@ -513,7 +513,7 @@ family, kid and per-device pauses to the latest (on `:app` always through
 | Minimum video length | a listing filter only; a saved list, queue or download can still play a short one | a **play refusal** — the browser is stricter here |
 | Which day it is | the device's own zone | `homeZone`, required for any window or budget; stamped only by a **phone** settings save, never settable, never from the console — so a console-only family that sets a bedtime turns every browser into "Something is not set up" with no switch to fix it |
 | Stop latency | 5 s | the next 2 MB chunk |
-| Sentences | `KidWords`, plus `SessionGuard.windowMessage`'s own two sentences and `KidNotices` — whose pause notices are `KidWords`' own, through `SessionGuard.pausedMessage` | `KidWords` only — "It's bedtime, you can watch again at 7:00 🌙" on the TV is "It is not watching time right now." on the tablet |
+| Sentences | `KidWords`, the bedtime one through `KidWords.refusal(reason, windowLabel, reopensAt)` and its times through `KidWords.clock`, and `KidNotices` — whose pause notices are `KidWords`' own, through `SessionGuard.pausedMessage` | `KidWords` only — "It's bedtime — you can watch again at 7:00am 🌙" on the TV is "It is not watching time right now." on the tablet |
 
 The minute of watching has four homes: `limits{sfx}.dailyWatchedMs`
 (milliseconds, the live figure), this device's own cell in `files/usage.json`

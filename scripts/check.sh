@@ -41,7 +41,9 @@ q='"'
 # sense - and see guard 44, which counts merge()'s parameters, because a
 # `today: String` argument would sail straight past the grep below while
 # being precisely the clock this rule exists to keep out.
-for clockless in Budget ConfigMerge MasterElection UsageLedger; do
+# ScreenTime joins them because it decides for a device and for a container
+# with no zone of its own, so the instant and the week arrive as parameters.
+for clockless in Budget ConfigMerge MasterElection UsageLedger ScreenTime; do
   if grep -qE "currentTimeMillis|Instant\.now|System\.nanoTime" \
       "core/src/main/kotlin/io/yosemitekids/app/data/$clockless.kt"; then
     guard_fail "$clockless.kt reads a clock. Take the time as a parameter (see ConfigStamp.stamped)."
@@ -1513,14 +1515,20 @@ guardsrc=app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt
   guard_fail "$guardsrc is gone; guard 51 is blind. It is what the phone and the television refuse with."
 grep -qF "KidWords." "$guardsrc" ||
   guard_fail "$guardsrc no longer renders any refusal through KidWords; guard 51 is blind, and the phone is free to invent its own words again."
-#     The tell is a sentence rather than a call: kid-facing copy in this file
-#     is a quoted string ending in a full stop, an exclamation or an emoji.
-#     Format strings for a clock (timeOf) and the debug lines are not that.
-own_words=$(grep -nE '(return|=) "[A-Z][^"]{14,}"' "$guardsrc" | grep -vE "KidWords|Log\.|Diag\.|println" || true)
-[ -z "$own_words" ] ||
-  guard_fail "$guardsrc writes its own kid-facing sentences:
+#     The tell is a sentence rather than a call: kid-facing copy is a quoted
+#     string that starts with a capital - after `return`, `=`, `else`, or the
+#     `)` that closes an `if` - and runs on. The debug lines are not that.
+#     The last two shapes are new: SessionGuard.windowMessage spelled bedtime
+#     as `return if (...) "It's ..." else "It's ..."` for a season, and a
+#     pattern that knew only `return "` and `= "` read straight past it.
+#     ScreenTime decides and never speaks, so it is held to the same rule.
+for words_src in "$guardsrc" core/src/main/kotlin/io/yosemitekids/app/data/ScreenTime.kt; do
+  own_words=$(grep -nE '(return|=|else|\)) "[A-Z][^"]{14,}"' "$words_src" | grep -vE "KidWords|Log\.|Diag\.|println" || true)
+  [ -z "$own_words" ] ||
+    guard_fail "$words_src writes its own kid-facing sentences:
 $own_words
 Put the words in KidWords (core/.../ui/KidWords.kt) and call it. One rule, one sentence, three faces - which is what that file's KDoc already promises and what nothing was holding it to."
+done
 
 # 52. A channel's own words reach a child with every way out already gone.
 #     A YouTube channel description is a paragraph followed by a list of
