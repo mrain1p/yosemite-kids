@@ -564,6 +564,17 @@ data class Whitelist(
         return profileId != null && profileId in blockedFor[videoId].orEmpty()
     }
 
+    /**
+     * Parent blocks that apply to this kid, family-wide and their own, as one
+     * set: what `KidFilter` tests every row against. The per-kid map is
+     * folded here, once per config, so a shelf asks a membership question per
+     * video instead of walking [blockedFor] per video. Mirrors [allowedIdsFor];
+     * agrees with [isBlockedFor] for every id and kid (KidFilterTest).
+     */
+    fun blockedIdsFor(profileId: String?): Set<String> =
+        if (profileId == null) blockedVideoIds
+        else blockedVideoIds + blockedFor.filterValues { profileId in it }.keys
+
     /** Parent allow-overrides that apply to this kid (feeds the screener). */
     fun allowedIdsFor(profileId: String?): Set<String> =
         if (profileId == null) aiAllowedVideoIds

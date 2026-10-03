@@ -375,13 +375,18 @@ allows, family-wide or per kid (`for|`, `afor|` units; a block fails PRESENT);
 hero (`home.pin|kid|source`) and home rows (`home.row`). Family-wide only:
 `channelOrder`, `channelLayout`, `pageSize`, `showVideoAge`, `suggestSimilar`.
 
-**The five filters are one function; the corpus is a parameter.** In order:
-`visibleTo(kid)` → `isBlockedFor` → `minVideoMinutes` → `Screening.isVisible`
-(fail-closed: no verdict means hidden) → `visibleSources` (phone only: a
-channel whose every *cached* video failed is dropped). Phone and TV apply them
-to `VideoCache` — each channel's newest page merged over what was browsed, up
+**The filters are one function; the corpus is a parameter.** Which sources:
+`visibleTo(kid)`, joined to tiles by URL (`KidReach.tilesFor`). Which rows:
+`KidFilter` in `:crawl` — the parent's blocks (family-wide and the kid's own,
+`Whitelist.blockedIdsFor`), the minimum length, and `Screening.isVisible`
+(fail-closed: no verdict means hidden). Every phone and TV shelf, both player
+rows (autoplay / "More from", and Similar), the parent's home rows, search,
+and the hub's `HubPolicy.catalogueFor` and `mayPlay` call it, and guard 46
+fails a row rule spelled anywhere else. The phone then drops a channel whose
+every *cached* video failed (`visibleSources`). Phone and TV apply them to
+`VideoCache` — each channel's newest page merged over what was browsed, up
 to 500 rows (`VideoCache.mergePage1`; nothing writes a page 1 any other way). The browser
-applies the same predicates to `ChannelIndex` through `HubPolicy.catalogueFor`
+applies the same filter to `ChannelIndex` through `HubPolicy.catalogueFor`
 — the whole crawled back catalogue. Same rules, different data, different
 shelves; `KidSurface` records the honest differences and the gate prints them.
 
@@ -556,7 +561,7 @@ this is the table nobody had.
 | A lifted block (family or per kid) | **present** | lifting needs proof of having *seen* the block; a re-block from a phone that never saw the lift is honoured | `ConfigMerge.safeState`, `decide` |
 | A verdict missing on a shelf | **closed** (hidden) | not yet proven safe | `Screening.isVisible` |
 | A deep check that cannot finish at play time | **open** (plays once, caches nothing) unless `reviewIncompleteChecks` | the child is not punished for an outage | `DeepCheck` |
-| Autoplay and "More from channel" rows | **open** to title-blocked rows | the two player rows skip the screener the shelves apply — a defect, not a decision | `PlayerActivity.channelCandidates` |
+| Autoplay, "More from" and Similar in the player | **closed**, as on every shelf | the rows run `KidFilter` over this kid's channels only; the deep check still runs at the press, and only that fails open | `KidFilter`, `PlayerActivity.channelCandidates` / `loadSimilar` |
 | An enrolment `kind` an old or new build does not recognise | **DEVICE** (no API key) | failing open hands a credential to a television | `HubTokens` |
 | The hub's clock half with no `homeZone` | **closed** | thirteen hours wrong is worse than a refusal | `HubPolicy` |
 | A pause on a hub with no zone | checked anyway | an instant needs no calendar | `ScreenTime.decide` |
@@ -673,8 +678,7 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   asleep; three 32-hex identities typed as `String`. → §10.3
 - Three answers to a deleted kid and the fail-open one wins; one stamp for a
   channel's restriction and its cosmetics; four add paths never ask who a
-  channel is for; the filter triple copy-pasted fourteen times and wrong in
-  two. → §10.4
+  channel is for. → §10.4
 - The hub-mastered index freezes at `complete`; the browser sees only what a
   phone screened. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber

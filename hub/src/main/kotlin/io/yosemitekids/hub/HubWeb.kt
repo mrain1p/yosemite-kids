@@ -1089,8 +1089,12 @@ object HubWeb {
     fun unblock(store: HubStore, who: String, now: Long, videoId: String): Boolean {
         var found = false
         store.edit(who, now) { current ->
-            found = videoId in current.blockedVideoIds
-            current.copy(blockedVideoIds = current.blockedVideoIds - videoId)
+            // A set difference rather than a membership test: this is an
+            // edit, and the one row rule (KidFilter, guard 46) is the only
+            // reader that asks "is it blocked".
+            val left = current.blockedVideoIds - videoId
+            found = left.size != current.blockedVideoIds.size
+            current.copy(blockedVideoIds = left)
         }
         return found
     }

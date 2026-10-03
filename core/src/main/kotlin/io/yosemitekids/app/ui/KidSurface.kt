@@ -243,7 +243,7 @@ object KidSurface {
             title = "Home",
             kind = SurfaceKind.SCREEN,
             screen = "Home",
-            rules = listOf("homeSections", "resolvePins", "KidHome.keepWatching", "KidHome.history", "KidHome.suggestions", "KidHome.interleave"),
+            rules = listOf("homeSections", "resolvePins", "KidHome.keepWatching", "KidHome.history", "KidHome.suggestions", "KidHome.interleave", "KidFilter"),
             route = "/home",
             webReady = true,
             tvWhy = "Same shelves, same order (homeSections), drawn as a LazyColumn with the feed " +
@@ -256,7 +256,7 @@ object KidSurface {
             title = "Channel",
             kind = SurfaceKind.SCREEN,
             screen = "ChannelVideos",
-            rules = listOf("SafeText.forKids"),
+            rules = listOf("SafeText.forKids", "KidFilter"),
             route = "/channel",
             webReady = true
         ),
@@ -266,7 +266,7 @@ object KidSurface {
             emptyText = "Nothing found. Try another word.",
             kind = SurfaceKind.SCREEN,
             screen = "SearchResults",
-            rules = listOf("SearchRank.rank", "SearchRank.terms"),
+            rules = listOf("SearchRank.rank", "SearchRank.terms", "KidFilter"),
             route = "/search",
             webReady = true
         ),
@@ -422,7 +422,7 @@ object KidSurface {
             kind = SurfaceKind.SCREEN,
             screen = "Surprise",
             route = "/surprise",
-            rules = listOf("surpriseMix"),
+            rules = listOf("surpriseMix", "KidFilter"),
             webReady = true,
             why = "Seeded on both faces now. :app called a bare shuffled(), which cannot agree between two faces by construction."
         ),

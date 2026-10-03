@@ -1508,6 +1508,65 @@ $scrApp = @(Get-ChildItem -Recurse -Include *.kt -Path app/src/main | ForEach-Ob
 if ($scrApp.Count -gt 0) {
     Fail-Guard "a visibility predicate in :app that is not a one-line delegation to Screening in :crawl. Two copies of this rule do not throw - they let a video the television hides appear on a tablet. Found: $($scrApp -join '; ')"
 }
+#     (b) And every row asks it through ONE door. Blocks, the minimum length
+#         and screening were spelled out seventeen times in MainViewModel and
+#         once more in the hub, and the player's two rows tested the blocks
+#         alone - so a video the title screen had BLOCKED could autoplay
+#         whenever the provider was down and the deep check failed open.
+#         KidFilter in :crawl is that door: every shelf, both player rows,
+#         the home rows, search and the hub's catalogue.
+$kidFilter = "crawl/src/main/kotlin/io/yosemitekids/app/data/KidFilter.kt"
+if (-not (Test-Path $kidFilter)) {
+    Fail-Guard "$kidFilter is gone; guard 46(b) is blind. Every row a child is shown is judged there."
+}
+$kidFilterSrc = Get-Content $kidFilter -Raw
+foreach ($decl in @("fun passes(", "fun refusal(", "Screening.isVisible(")) {
+    if (-not $kidFilterSrc.Contains($decl)) {
+        Fail-Guard "$kidFilter no longer has '$decl'. KidFilter is blocks, the length rule AND screening; a filter without the third is the autoplay defect this guard was extended for."
+    }
+}
+#     (c) Nothing outside it spells a row rule. A membership test against
+#         the block list, a length test or a per-kid fold of blockedFor in
+#         :app, :crawl or the hub is a second KidFilter, and the copy is the
+#         one that drifts. An edit of the list is a set difference, never a
+#         membership test.
+$rowRulePattern = '(^|[^A-Za-z0-9_])!?in [A-Za-z0-9_.?]*blockedVideoIds([^A-Za-z0-9_]|$)|blockedVideoIds\.contains\(|tooShort\(|durationSeconds !?in 1 until|blockedFor\.(any|filter|filterValues|get)\b|blockedFor\['
+$rowRules = @(Get-ChildItem -Recurse -Include *.kt -Path app/src/main, crawl/src/main, hub/src/main/kotlin |
+    Where-Object { $_.Name -ne "KidFilter.kt" } | ForEach-Object {
+        $ruleFile = $_
+        Get-Content $ruleFile.FullName |
+            Select-String -CaseSensitive -Pattern $rowRulePattern |
+            Where-Object { $_.Line -notmatch '^\s*(//|\*)' } |
+            ForEach-Object { "$($ruleFile.Name):$($_.LineNumber): $($_.Line.Trim())" }
+    })
+if ($rowRules.Count -gt 0) {
+    Fail-Guard "a row rule spelled outside KidFilter. Blocks, the minimum length and screening are one decision with one home, or the shelf and the player disagree about what a child may see. Found: $($rowRules -join '; ')"
+}
+#     (d) And nothing judges a kid's row with half of it. isBlockedFor is the
+#         config's own question and stays in :core, but a kid-facing filter
+#         built on it instead of KidFilter is exactly what the player's two
+#         rows were. The one caller allowed is MainActivity's cast handler,
+#         and only that one: a parent sending a video lifts screening by
+#         sending it, and the player's deep check still runs at the press.
+$halfFilter = @(Get-ChildItem -Recurse -Include *.kt -Path app/src/main, crawl/src/main, hub/src/main/kotlin |
+    Where-Object { $_.Name -ne "MainActivity.kt" } | ForEach-Object {
+        $halfFile = $_
+        Get-Content $halfFile.FullName |
+            Select-String -CaseSensitive -SimpleMatch -Pattern 'isBlockedFor(' |
+            Where-Object { $_.Line -notmatch '^\s*(//|\*)' } |
+            ForEach-Object { "$($halfFile.Name):$($_.LineNumber): $($_.Line.Trim())" }
+    })
+if ($halfFilter.Count -gt 0) {
+    Fail-Guard "decides what a kid sees without KidFilter: isBlockedFor answers only the block half, and a row filtered by it alone skips the length rule and screening. Use KidFilter.passes. Found: $($halfFilter -join '; ')"
+}
+#     (e) The three files that judge rows still go through it. A file that
+#         stops naming KidFilter has stopped filtering, or filters by hand.
+foreach ($judge in @("app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt", "app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt")) {
+    $named = @(Get-Content $judge | Where-Object { $_ -notmatch '^\s*(//|\*)' -and $_.Contains("KidFilter") })
+    if ($named.Count -eq 0) {
+        Fail-Guard "$judge no longer names KidFilter. It draws or answers rows a child sees, and KidFilter is the one filter they all run."
+    }
+}
 
 # 47. One home, one shelf model.
 #     The shelves, the saved order, the pinned hero and the opening focus are

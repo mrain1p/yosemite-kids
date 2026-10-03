@@ -279,6 +279,7 @@ BACKUP=app/src/main/res/xml/backup_rules.xml
 CONFIGSYNC=app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt
 GUARD=app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt
 VM=app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt
+PLAYER=app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt
 WARM=app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt
 PICKER=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
 SETTINGSUI=app/src/main/java/io/yosemitekids/app/ui/Settings.kt
@@ -332,6 +333,22 @@ canary 41 "$HUBSRV" \
   "a console reply that carries no security headers" \
   "of them call securityHeaders(ex)" \
   'sed -i "0,/securityHeaders(ex)/s//securityHeadersCanary(ex)/" "$HUBSRV"'
+
+# The defect guard 46(d) was extended for, put back: autoplay's candidates
+# filtered by the block half alone. `filter.passes(v)` is channelCandidates'
+# and nobody else's (Similar's reads `filter.passes(it)`), so only that line
+# changes.
+canary 46 "$PLAYER" \
+  "autoplay filtered by blocks alone, the way it was before KidFilter" \
+  "decides what a kid sees without KidFilter" \
+  'sed -i "s/filter.passes(v)/familyConfig?.isBlockedFor(v.videoId, gateProfileId) != true/" "$PLAYER"'
+
+# And clause (c): the length rule spelled out in the ViewModel again. A fun,
+# not a property, so guard 12's "every property above the init" stays quiet.
+canary 46 "$VM" \
+  "the length rule spelled out again in the ViewModel" \
+  "a row rule spelled outside KidFilter" \
+  'sed -i "/private fun kidFilter(): KidFilter/i\    private fun canaryShort(v: Video) = v.durationSeconds in 1 until 60L" "$VM"'
 
 
 # SessionGuard asks ScreenTime for the week now and has no isWeekend of its

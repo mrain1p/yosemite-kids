@@ -279,6 +279,10 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 ├── Screening.kt        "May this child see this video?" — the one predicate,
 │                       beside the verdicts it reads, so the app and the hub
 │                       answer with the same function (guard 46)
+├── KidFilter.kt        The one row rule — the parent's blocks, the minimum
+│                       length, screening — that every shelf, both player rows,
+│                       search and the hub's catalogue run (guard 46); and
+│                       KidReach, which of the family's tiles a kid can reach
 ├── SearchRank.kt / SearchOrder.kt   How good a hit is for this child, and the
 │                       orders the results screen can honestly offer, with their
 │                       words (label); "Newest" since the index kept its dates
@@ -569,7 +573,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change the kid's sort/filter chips or their defaults | `HomeState.orderChannels` / `filterVideos` (pure), `KidPrefs` (per-kid persistence), `MainViewModel.setChannelSort` / `setHomeFilter` / `setChannelFilter`; chips in `HomeScreens.kt` (`ChannelSortChips`, `VideoFilterChips`) and `HomeShelves.kt` (`FeedControlRow`) |
 | Add, reorder or restyle a home shelf | `core/.../ui/HomeSections.kt` (the id, the catalogue and its title in `homeShelfTitle` — one list, so a browser home gets the shelf too), then its branch in `HomeShelves.kt` `drawShelves`, its branch in `kid.html`, and its count in `HomeShelfCounts.kt` — guard 33 fails if you do only one, guard 47 if the model comes back into `:app`. A parent's arrangement is `Whitelist.homeRows` (one `HomeRow` per shelf per home, edited only through `HomeRows.withOrder`, guard 70), read by every face through `homeRowsFor`; the editors are `cardRows` in the console and the phone's Listing page Sizes are `homeMetrics`; the hero is `PinnedHeroCarousel` (phone) / `PinnedHeroRow` (TV) |
 | Change what the pinned hero shows | Read: `Whitelist.pinsFor` → `MainViewModel.pinnedUrls` / `pinnedRow` → `resolvePins` in `:core` (fail-closed, generic over `PinnableSource` so the hub can call it, `core/src/test/HomeSectionsTest`). Write: `Pins.withRow` in `:core` — the only place a rank is minted, the cap applied or an invisible source refused (`PinsEditorTest`, guard 42) — reached from `SettingsPins.kt` on the phone and `cardPins()` in the hub's `index.html`, both declared as `listing-pins` in `SettingsSurface` |
-| Change what a kid is allowed to see | `Screening.isVisible` / `needsScreening` in `:crawl` — the one predicate, so the app and the hub agree (`ScreeningVisibilityTest`, guard 46). `:app`'s `Screener` owns only the mutable state, the batching and the retries |
+| Change what a kid is allowed to see | `KidFilter` in `:crawl` — the parent's blocks (`Whitelist.blockedIdsFor`), the minimum length and `Screening.isVisible`, the one row rule every shelf, both player rows, search and the hub's `catalogueFor`/`mayPlay` run (`KidFilterTest`, guard 46); which channels is `visibleTo`, joined to tiles by `KidReach.tilesFor`. `Screening.isVisible` / `needsScreening` is the verdict half (`ScreeningVisibilityTest`); `:app`'s `Screener` owns only the mutable state, the batching and the retries |
 | Change the You tab | `YouScreen.kt`, `MainViewModel.youShelves` / `openYou` |
 | Change the television's rail (a stop, its widths, the time card) | `TvNavRail.kt` (`RailStop`, `railStopFor`, the two widths — `TvNavRailTest` pins what still fits beside them), wired in `YosemiteScreen.kt` (`railShown`, the asymmetric gutter, the page's focus group). Guard 35 holds the focus-modifier order the collapse depends on |
 | Change what "More like what you watch" suggests | `HomeState.suggestionsFor` / `titleKeywords` (pure — `SuggestionsTest` covers it), fed by `MainViewModel.suggestionsRow`, switched by `Whitelist.suggestSimilar` |

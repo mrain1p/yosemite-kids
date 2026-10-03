@@ -121,15 +121,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // own rules: a video blocked for the kid on screen stays blocked no
         // matter who asks, and the AI's holds are the parent's to lift on the
         // phone — which is exactly what sending it from there means, so the
-        // deep check still runs in the player like any other press.
+        // deep check still runs in the player like any other press. Blocks
+        // only, then, by design: the one kid-facing isBlockedFor that is not
+        // KidFilter, and guard 46(d)'s one named exemption.
         RemotePlayerControl.playHandler = handler@{ req ->
             val videoId = io.yosemitekids.app.data.SponsorBlock.videoIdOf(req.url)
                 ?: return@handler false
             val cfg = ConfigStore(appContext).load()
             val kid = kidHere(cfg)
-            val blocked = videoId in cfg.blockedVideoIds ||
-                cfg.blockedFor.any { (id, kids) -> id == videoId && kid in kids }
-            if (blocked) return@handler false
+            if (cfg.isBlockedFor(videoId, kid)) return@handler false
             // Android 10+ drops an activity start from a process with no visible
             // window, silently. Refuse instead, so the phone says "open Yosemite Kids
             // on the TV first" rather than "playing".

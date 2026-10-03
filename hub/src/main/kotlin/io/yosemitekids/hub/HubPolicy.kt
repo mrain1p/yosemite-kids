@@ -4,11 +4,10 @@ import io.yosemitekids.app.data.Budget
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.FamilyDay
 import io.yosemitekids.app.data.Grants
+import io.yosemitekids.app.data.KidFilter
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Remaining
 import io.yosemitekids.app.data.ScreenTime
-import io.yosemitekids.app.data.Screening
-import io.yosemitekids.app.data.ScreeningRules
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
@@ -25,13 +24,15 @@ import io.yosemitekids.app.data.WhitelistEntry
  * to compute would be a rule with two implementations, and the one a child's
  * browser runs is the one nobody can inspect.
  *
- * **Not one rule here is new.** Blocks are `Whitelist.isBlockedFor`, per-kid
- * visibility is `WhitelistEntry.visibleTo`, parent overrides are
- * `Whitelist.allowedIdsFor`, screening is `Screening.isVisible` in `:crawl`
- * (guard 46), and the minutes are the ledger's. Every clock rule — the pause,
- * the windows with their skips, the sitting and its break, the day's budget
- * (guard 50) — is `ScreenTime.decide` in `:core`, the engine a television
- * runs (guard 84). The sitting it is decided over is this browser's own, kept
+ * **Not one rule here is new.** Per-kid visibility is
+ * `WhitelistEntry.visibleTo`; a row is `KidFilter` in `:crawl` — the parent's
+ * blocks, the minimum length and `Screening.isVisible`, with the overrides of
+ * `Whitelist.allowedIdsFor` — the object every phone and television shelf
+ * and both player rows run (guard 46); and the minutes are the ledger's.
+ * Every clock rule — the pause, the windows with their skips, the sitting and
+ * its break, the day's budget (guard 50) — is `ScreenTime.decide` in
+ * `:core`, the engine a television runs (guard 84). The sitting it is
+ * decided over is this browser's own, kept
  * by [HubWatchMeter] from the beats it watches. It always asks as a viewer
  * that is not listening: a browser has no sound-only mode, so a window marked
  * "Allow listening" blocks it outright, as it blocks a television. A second
@@ -329,7 +330,10 @@ class HubPolicy(
         kidId: String?,
         videoId: String
     ): Decision? {
-        if (config.isBlockedFor(videoId, kidId)) {
+        val filter = filterFor(config, limits, kidId)
+        // Before the lookup, so a blocked video the index has never seen still
+        // answers "blocked" — the parent's ruling, not "unknown".
+        if (filter.blocks(videoId)) {
             return no(BLOCKED, "a parent has blocked this video")
         }
         // Visible sources first, so a video that is on two lists is judged on
@@ -343,56 +347,44 @@ class HubPolicy(
                 no(UNKNOWN_VIDEO, "this hub has never indexed that video")
             }
         val (entry, indexed) = hit
-        return rowRefusal(limits, entry, indexed, config.allowedIdsFor(kidId), config, kidId)
+        return rowRefusal(filter.withNotes(notesFor(entry, listOf(indexed))), indexed)
     }
 
     /**
-     * The two rules that are about a *row* rather than about the list it is on:
-     * how long it is, and whether screening has cleared it. Null when neither
-     * refuses.
-     *
-     * Split out of [catalogue] so [catalogueFor] can apply the identical test to
-     * every row of every source without a second spelling of it. The block
-     * check stays in [catalogue]: it is keyed by video id against the config,
-     * and the browse path answers it in bulk from one set.
-     *
-     * [allowedOverrides] is passed in rather than read here because
-     * `Whitelist.allowedIdsFor` walks the whole config, and doing that once per
-     * video would turn a fifty-channel browse into fifty thousand walks.
+     * The one row rule (`KidFilter`) for [kidId], over this hub's verdicts.
+     * Built once per question — `blockedIdsFor` and `allowedIdsFor` each walk
+     * the config, and once per row would turn a fifty-channel browse into
+     * fifty thousand walks. [limits] is what this box resolves for a browser,
+     * which is no device: `limitsFor`.
      */
-    private fun rowRefusal(
-        limits: Limits,
-        entry: WhitelistEntry,
-        indexed: ChannelIndex.IndexedVideo,
-        allowedOverrides: Set<String>,
-        config: Whitelist,
-        kidId: String?
-    ): Decision? {
-        // The same rule the app applies: an unknown (0) duration passes — a
-        // live stream, or a row indexed before durations were stored, is not a
-        // clip.
-        val minSeconds = (limits.minVideoMinutes ?: 0) * 60L
-        if (minSeconds > 0 && indexed.durationSeconds in 1 until minSeconds) {
-            return no(TOO_SHORT, "shorter than this kid's minimum video length")
-        }
+    private fun filterFor(config: Whitelist, limits: Limits, kidId: String?): KidFilter =
+        KidFilter.of(config, kidId, limits, screening)
 
-        val rules = ScreeningRules(
-            config = config.ai,
-            allowedOverrides = allowedOverrides,
-            // One entry, for the one channel in question: `Screening.isVisible`
-            // looks the note up by channel name, and the located source is the
-            // only one whose note could apply. Building the whole map would
-            // need the resolved names of every source, which this box does not
-            // hold — and would answer the same question.
-            channelNotes = entry.aiNote?.trim()?.takeIf { it.isNotEmpty() }
-                ?.let { mapOf(indexed.channelName to it) }.orEmpty(),
-            activeProfileId = kidId
-        )
-        if (!Screening.isVisible(screening, rules, indexed.toVideo())) {
-            return no(NOT_SCREENED, "screening has not cleared this video for this kid")
-        }
-        return null
+    /**
+     * [entry]'s note keyed by every uploader name its [rows] carry.
+     * `Screening.isVisible` looks a note up by the row's uploader name, and
+     * one entry's note covers every video on it — a playlist's included,
+     * whoever uploaded them. Building the family-wide map would need the
+     * resolved name of every source, which this box does not hold, and would
+     * answer the same question for these rows.
+     */
+    private fun notesFor(entry: WhitelistEntry, rows: List<ChannelIndex.IndexedVideo>): Map<String, String> {
+        val note = entry.aiNote?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyMap()
+        return rows.mapTo(HashSet()) { it.channelName }.associateWith { note }
     }
+
+    /**
+     * A row's refusal as this hub's reason code: `KidFilter`'s three answers,
+     * each kept apart, because a parent's log has to tell "blocked" from "too
+     * short" from "not screened yet". Null when the row may be shown.
+     */
+    private fun rowRefusal(filter: KidFilter, indexed: ChannelIndex.IndexedVideo): Decision? =
+        when (filter.refusal(indexed)) {
+            null -> null
+            KidFilter.Refusal.BLOCKED -> no(BLOCKED, "a parent has blocked this video")
+            KidFilter.Refusal.TOO_SHORT -> no(TOO_SHORT, "shorter than this kid's minimum video length")
+            KidFilter.Refusal.NOT_SCREENED -> no(NOT_SCREENED, "screening has not cleared this video for this kid")
+        }
 
     /** One channel a kid may see, and the rows on it that survived every catalogue rule. */
     data class VisibleSource(
@@ -407,8 +399,10 @@ class HubPolicy(
      * **The browse answer and the play answer are the same rules.** A shelf
      * built from a looser filter is a child tapping a card and being told no,
      * which is the worst of both — they saw it, and they cannot have it. So
-     * this walks the identical predicates: `visibleTo`, `isBlockedFor`, the
-     * minimum length, and `Screening.isVisible`, via [rowRefusal].
+     * this walks the identical predicates: `visibleTo`, then `KidFilter`'s
+     * blocks, minimum length and `Screening.isVisible` — the object every
+     * phone shelf and both player rows run, so the browser's shelves are the
+     * television's rule over the whole index.
      *
      * What it deliberately does **not** apply is the clock. Bedtime and a spent
      * budget stop *playing*, not browsing, and a home screen that emptied
@@ -418,15 +412,11 @@ class HubPolicy(
      */
     fun catalogueFor(kidId: String?): List<VisibleSource> {
         val config = runCatching { store.load() }.getOrNull() ?: return emptyList()
-        val limits = config.limitsFor(kidId)
-        val allowed = config.allowedIdsFor(kidId)
+        val base = filterFor(config, config.limitsFor(kidId), kidId)
         return config.sources.filter { it.visibleTo(kidId) }.map { entry ->
-            val rows = index.loadSource(entry.id).filter { indexed ->
-                val id = indexed.videoId
-                !config.isBlockedFor(id, kidId) &&
-                    rowRefusal(limits, entry, indexed, allowed, config, kidId) == null
-            }
-            VisibleSource(entry, rows)
+            val all = index.loadSource(entry.id)
+            val filter = base.withNotes(notesFor(entry, all))
+            VisibleSource(entry, all.filter(filter::passes))
         }
     }
 

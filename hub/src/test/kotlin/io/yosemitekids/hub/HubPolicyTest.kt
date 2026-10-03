@@ -198,6 +198,39 @@ class HubPolicyTest {
         assertTrue(p.mayPlay(leoId, "vvvvvvvvvv1").allowed)
     }
 
+    private fun allowUnder(note: String?) = mapOf(
+        "vvvvvvvvvv1" to ScreeningStore.Entry(
+            verdict = AiScreener.Verdict.ALLOW, reason = "fine", title = "A video",
+            channel = "SciShow Kids", thumb = null, rulesVersion = 3, at = at,
+            noteHash = AiScreener.noteHash(note)
+        )
+    )
+
+    private fun browsable(p: HubPolicy, kid: String): Set<String> =
+        p.catalogueFor(kid).flatMap { it.videos }.mapTo(HashSet()) { it.videoId }
+
+    @Test
+    fun `a channel's note keys the browse path and the play path alike`() {
+        // One KidFilter behind both answers: an ALLOW earned under the
+        // channel's current note shows on the shelf and plays.
+        val noted = listOf(kids.copy(aiNote = "no slime"), teen)
+        val p = setUp(ai = ai, sources = noted)
+        screening.putAll(allowUnder("no slime"))
+        assertTrue("vvvvvvvvvv1" in browsable(p, leoId))
+        assertTrue(p.mayPlay(leoId, "vvvvvvvvvv1").allowed)
+    }
+
+    @Test
+    fun `an ALLOW judged under no note is stale once the channel has one, on both paths`() {
+        // Its own setUp, so its own verdict file: see the rules-version test
+        // below for why one file is never rewritten in place here.
+        val noted = listOf(kids.copy(aiNote = "no slime"), teen)
+        val p = setUp(ai = ai, sources = noted)
+        screening.putAll(allowUnder(null))
+        assertFalse("vvvvvvvvvv1" in browsable(p, leoId))
+        assertEquals(HubPolicy.NOT_SCREENED, p.mayPlay(leoId, "vvvvvvvvvv1").reason)
+    }
+
     @Test
     fun `a verdict from an older rules version is not a verdict`() {
         // Its own test rather than a second half of the one above: the two

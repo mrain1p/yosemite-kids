@@ -161,18 +161,28 @@ class MainViewModel(
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
     private var sources: List<Source> = emptyList()
-    private var blockedVideoIds: Set<String> = emptySet()
-    /** This kid's "hide videos shorter than" rule, in seconds; 0 = no rule. */
-    private var minVideoSeconds: Long = 0
 
     /**
-     * The length rule, checked wherever [blockedVideoIds] is: a too-short video
-     * is hidden outright, not held for review, so it never counts as
-     * "waiting on screening" either. Unknown durations (0) pass — a live
-     * stream or a cache row from before durations were stored is not a clip.
+     * This kid's blocks and minimum length, built once per config read: the
+     * row rule every shelf on this home runs (KidFilter, guard 46). Read it
+     * through [kidFilter], never directly — this copy's screening rules are
+     * the ones the config alone could give.
+     *
+     * Holds the screener's store from the start, not KidFilter.NONE: the
+     * first paint from the tile cache runs before the config is read, and a
+     * filter with no store there would show every unscreened row the
+     * screener (already configured at warm) is hiding.
      */
-    private fun tooShort(v: Video): Boolean =
-        minVideoSeconds > 0 && v.durationSeconds in 1 until minVideoSeconds
+    private var rowRules: KidFilter =
+        KidFilter(emptySet(), 0, screener?.store, ScreeningRules())
+
+    /**
+     * [rowRules] with the screener's live rules laid over it, built per use:
+     * the channel notes move as tiles resolve (applyTiles), and the screening
+     * batches judge by the screener's rules, so the shelves must too. With no
+     * screener (the tests) it consults no screening, as before.
+     */
+    private fun kidFilter(): KidFilter = screener?.let { rowRules.withRules(it.rules) } ?: rowRules
     /** Channels that exist in the family config but belong to other kids —
      *  used to keep their downloads off this kid's offline shelf. */
     private var hiddenChannelNames: Set<String> = emptySet()
@@ -476,18 +486,19 @@ class MainViewModel(
         // watched, and which channels she actually lives in. See SearchRank,
         // which is in :crawl so the hub ranks identically rather than growing
         // a second opinion.
+        // A parent's own rules cut here, once; screening is the half a verdict
+        // can still clear, so the matches keep what it holds and the screening
+        // queue below walks them.
+        val f = kidFilter()
         searchMatches = io.yosemitekids.app.data.SearchRank.rank(
-            hits.map { it.toVideo() }.distinctBy { it.url }
-                .filter { it.videoId !in blockedVideoIds && !tooShort(it) },
+            hits.map { it.toVideo() }.distinctBy { it.url }.filterNot(f::ruledOut),
             terms, q, signals
         ) { io.yosemitekids.app.data.SearchRank.Key(it.title, it.channelName, it.url) }
         searchWindow = 0
         searchSent = 0
         // Everything already cleared (or screening off) paints immediately —
         // the back catalog's unscreened bulk trickles in behind it.
-        rawVideos = withContext(Dispatchers.IO) {
-            searchMatches.filter { screener?.isVisible(it) != false }
-        }
+        rawVideos = withContext(Dispatchers.IO) { searchMatches.filter(f::passes) }
         _state.value = _state.value.copy(loading = false, videos = searchItems())
         screenMoreSearch()
     }
@@ -584,8 +595,9 @@ class MainViewModel(
         viewModelScope.launch {
             if (_state.value.screen !is Screen.SearchResults) return@launch
             val shown = rawVideos.mapTo(HashSet()) { it.url }
+            val f = kidFilter()
             val cleared = withContext(Dispatchers.IO) {
-                searchMatches.filter { it.url !in shown && screener?.isVisible(it) == true }
+                searchMatches.filter { it.url !in shown && f.passes(it) }
             }
             // Append-only: cleared videos join at the bottom so nothing the
             // kid is already looking at moves.
@@ -600,9 +612,10 @@ class MainViewModel(
         var pending = 0
         var heldNow = 0
         if (scr != null) withContext(Dispatchers.IO) {
+            val f = kidFilter()
             searchMatches.take(searchWindow).forEach { v ->
                 if (scr.needsScreening(v)) pending++
-                else if (!scr.isVisible(v)) heldNow++
+                else if (f.held(v)) heldNow++
             }
         }
         if (_state.value.screen !is Screen.SearchResults) return
@@ -621,26 +634,28 @@ class MainViewModel(
      * Partially-watched, unblocked videos across all sources, most recent
      * first — the rule is [KidHome.keepWatching], shared with the browser.
      *
-     * The three visibility filters stay here rather than moving with it: they
-     * need the block list, the screener and the parent's minimum length, none
-     * of which a pure rules module may hold. Cache reads — call off-main.
+     * The rows are filtered before the rule sees them, by the one filter
+     * every shelf runs (KidFilter); the rule itself is only about progress.
+     * Cache reads — call off-main.
      */
-    private fun keepWatchingRow(): List<VideoItem> =
-        KidHome.keepWatching(
-            known = sources.flatMap { videoCache.load(it.id) }
-                .filter { it.videoId !in blockedVideoIds && !tooShort(it) }
-                .filter { screener?.isVisible(it) != false },
+    private fun keepWatchingRow(): List<VideoItem> {
+        val f = kidFilter()
+        return KidHome.keepWatching(
+            known = sources.flatMap { videoCache.load(it.id) }.filter(f::passes),
             point = { url -> history.progress(url)?.watchPoint() }
         ) { video, fraction -> VideoItem(video, fraction) }
+    }
 
     /**
      * The TV home's "Watched lately" row: the last dozen videos this kid played,
      * newest first, joined to the caches (the phone reaches the same list via
      * the History chip). Cache reads — call off-main.
      */
-    private fun historyRow(): List<VideoItem> =
-        historyItems(history.all(), sources.flatMap { videoCache.load(it.id) }, HISTORY_ROW_MAX)
-            .filter { it.video.videoId !in blockedVideoIds && !tooShort(it.video) && screener?.isVisible(it.video) != false }
+    private fun historyRow(): List<VideoItem> {
+        val f = kidFilter()
+        return historyItems(history.all(), sources.flatMap { videoCache.load(it.id) }, HISTORY_ROW_MAX)
+            .filter { f.passes(it.video) }
+    }
 
     /** A source gets a NEW badge when its newest cached video postdates the kid's last visit. */
     private fun computeNewBadges(): Set<String> =
@@ -656,13 +671,13 @@ class MainViewModel(
      * empty grid, which reads as broken. They reappear as approvals land.
      * Sources with no cached feed yet stay visible: their state is unknown.
      */
-    private fun visibleSources(channels: List<Source>): List<Source> =
-        channels.filter { source ->
+    private fun visibleSources(channels: List<Source>): List<Source> {
+        val f = kidFilter()
+        return channels.filter { source ->
             val cached = videoCache.load(source.id)
-            cached.isEmpty() || cached.any { v ->
-                v.videoId !in blockedVideoIds && !tooShort(v) && screener?.isVisible(v) != false
-            }
+            cached.isEmpty() || cached.any(f::passes)
         }
+    }
 
     /**
      * The parent's pinned hero for this kid, as the URLs of the whitelist
@@ -689,19 +704,17 @@ class MainViewModel(
      * or one whose whole feed is held for review, become the largest thing on
      * a five-year-old's home screen. Cache reads — call off-main.
      */
-    private fun pinnedRow(visible: List<Source>): List<PinnedItem<Source>> =
-        resolvePins(
+    private fun pinnedRow(visible: List<Source>): List<PinnedItem<Source>> {
+        val f = kidFilter()
+        return resolvePins(
             // Translated through `visible` itself, so an entry this kid may
             // not see yields no id and the join stays fail-closed.
             pinned = visible.associateBy { it.url }.let { byUrl -> pinnedUrls.mapNotNull { byUrl[it]?.id } },
             visible = visible,
             newCount = { newVideoCount(it.id) },
-            videoCount = { source ->
-                videoCache.load(source.id).count {
-                    it.videoId !in blockedVideoIds && !tooShort(it) && screener?.isVisible(it) != false
-                }
-            }
+            videoCount = { source -> videoCache.load(source.id).count(f::passes) }
         )
+    }
 
     /**
      * What each channel's row on the Channels tab says beyond its name.
@@ -711,18 +724,16 @@ class MainViewModel(
      * holding, must not become the picture on a row's play button, which is
      * the biggest "press me" on that row. Cache reads — call off-main.
      */
-    private fun channelPreviews(visible: List<Source>): Map<String, ChannelPreview> =
-        visible.associate { source ->
-            val newest = newestVideo(
-                videoCache.load(source.id).filter {
-                    it.videoId !in blockedVideoIds && !tooShort(it) && screener?.isVisible(it) != false
-                }
-            )
+    private fun channelPreviews(visible: List<Source>): Map<String, ChannelPreview> {
+        val f = kidFilter()
+        return visible.associate { source ->
+            val newest = newestVideo(videoCache.load(source.id).filter(f::passes))
             source.id to ChannelPreview(
                 newCount = newVideoCount(source.id),
                 latest = newest?.let { VideoItem(it, history.progress(it.url)?.fraction) }
             )
         }
+    }
 
     /**
      * How many videos have landed on a source since this kid last looked. The
@@ -778,6 +789,7 @@ class MainViewModel(
     private fun customRows(channels: List<Source>): Pair<Map<String, List<VideoItem>>, Map<String, String>> {
         val rows = LinkedHashMap<String, List<VideoItem>>()
         val titles = LinkedHashMap<String, String>()
+        val f = kidFilter()
         for (section in _state.value.homeSections) {
             if (!section.enabled || !HomeRowKind.isCustom(section.id)) continue
             val ref = HomeRowKind.refOf(section.id) ?: continue
@@ -795,7 +807,7 @@ class MainViewModel(
                 if (videos.isEmpty() && requestedPlaylistRows.add(ref)) fetchPlaylistRow(ref, title)
             }
             val items = videos.asSequence()
-                .filter { it.videoId !in blockedVideoIds && !tooShort(it) && screener?.isVisible(it) != false }
+                .filter(f::passes)
                 .map { VideoItem(it, history.progress(it.url)?.fraction) }
                 .filter { !it.isFinished() }
                 .take(CUSTOM_ROW_MAX)
@@ -865,10 +877,9 @@ class MainViewModel(
      * the caches fresh, and a feed that waits on the network is a spinner.
      */
     private fun buildFeed(channels: List<Source>): List<VideoItem> {
+        val f = kidFilter()
         val perChannel = channels.map { source ->
-            videoCache.load(source.id)
-                .filter { it.videoId !in blockedVideoIds && !tooShort(it) && screener?.isVisible(it) != false }
-                .take(FEED_PER_CHANNEL)
+            videoCache.load(source.id).filter(f::passes).take(FEED_PER_CHANNEL)
         }
         val mixed = interleave(perChannel, FEED_MAX) { it.url }.mapNotNull { video ->
             val p = history.progress(video.url)
@@ -885,12 +896,13 @@ class MainViewModel(
      * each, empty shelves left out. File reads throughout — off-main.
      */
     private fun youShelves(): List<YouShelf> {
+        val f = kidFilter()
         fun annotate(videos: List<Video>): List<VideoItem> = videos
-            .filter { it.videoId !in blockedVideoIds && !tooShort(it) && screener?.isVisible(it) != false }
+            .filter(f::passes)
             .map { VideoItem(it, history.progress(it.url)?.fraction) }
         val known = sources.flatMap { videoCache.load(it.id) } + watchlistStore.load() + watchLaterStore.load()
         val historyRow = historyItems(history.all(), known, YOU_PAGE_MAX)
-            .filter { it.video.videoId !in blockedVideoIds && !tooShort(it.video) && screener?.isVisible(it.video) != false }
+            .filter { f.passes(it.video) }
         // The four shelves, their words, their glyphs and their ORDER come
         // from KidSurface - the manifest whose whole KDoc is that a shelf
         // cannot be described differently on two faces. The hub has always
@@ -1136,11 +1148,13 @@ class MainViewModel(
         }
         runCatching { whitelist.load() }
             .onSuccess { list ->
-                // Per-kid blocks fold into one set — every downstream check
-                // ("is this video blocked?") stays a plain membership test.
-                blockedVideoIds = list.blockedVideoIds +
-                    list.blockedFor.filterValues { activeProfileId in it }.keys
-                minVideoSeconds = (sessionGuard.rulesFor(list, activeProfileId).minVideoMinutes ?: 0) * 60L
+                // One filter for every shelf on this home (KidFilter, guard
+                // 46): the family's and this kid's own blocks, and the
+                // minimum length this device resolves for them. kidFilter()
+                // lays the screener's live rules over it at each use.
+                rowRules = KidFilter.of(
+                    list, activeProfileId, sessionGuard.rulesFor(list, activeProfileId), screener?.store
+                )
                 screener?.config = list.ai
                 screener?.profiles = list.profiles
                 screener?.activeProfileId = activeProfileId
@@ -1262,8 +1276,7 @@ class MainViewModel(
         // verdict-time lookups only have a video's uploader name, so the map
         // re-derives whenever the resolved names improve.
         screener?.channelNotes = io.yosemitekids.app.data.DeepCheck.notesByChannelName(list.sources, all)
-        val visibleUrls = list.sources.filter { it.visibleTo(activeProfileId) }.mapTo(HashSet()) { it.url }
-        sources = all.filter { it.url in visibleUrls }
+        sources = KidReach.tilesFor(list, activeProfileId, all)
     }
 
     /**
@@ -1519,9 +1532,7 @@ class MainViewModel(
             _state.value.screen == Screen.History
 
     /** Raw videos on the current screen hidden by the screener (no verdict yet or held for review). */
-    private fun heldByScreening(): Int = rawVideos.count { v ->
-        v.videoId !in blockedVideoIds && !tooShort(v) && screener?.isVisible(v) == false
-    }
+    private fun heldByScreening(): Int = rawVideos.count(kidFilter()::held)
 
     /**
      * Which of this channel's videos were already finished when it opened —
@@ -1595,10 +1606,7 @@ class MainViewModel(
 
         val candidates = known.asSequence()
             .filter { it.url !in watched }
-            .filter {
-                it.videoId !in blockedVideoIds && !tooShort(it) &&
-                    screener?.isVisible(it) != false
-            }
+            .filter(kidFilter()::passes)
             .distinctBy { it.url }
             .map { VideoItem(it, null) }
             .toList()
@@ -1623,8 +1631,8 @@ class MainViewModel(
             val items = withContext(Dispatchers.IO) {
                 val known = sources.flatMap { videoCache.load(it.id) } +
                     watchlistStore.load() + watchLaterStore.load()
-                historyItems(history.all(), known, HISTORY_MAX)
-                    .filter { it.video.videoId !in blockedVideoIds && !tooShort(it.video) && screener?.isVisible(it.video) != false }
+                val f = kidFilter()
+                historyItems(history.all(), known, HISTORY_MAX).filter { f.passes(it.video) }
             }
             // The kid may have moved on while the caches were read.
             if (_state.value.screen != Screen.History) return@launch
@@ -1661,10 +1669,10 @@ class MainViewModel(
         if (_state.value.scrollTo != null) _state.value = _state.value.copy(scrollTo = null)
     }
 
-    private fun annotated(includeFinished: Boolean): List<VideoItem> =
-        rawVideos.mapNotNull { video ->
-            if (video.videoId in blockedVideoIds || tooShort(video)) return@mapNotNull null
-            if (screener?.isVisible(video) == false) return@mapNotNull null
+    private fun annotated(includeFinished: Boolean): List<VideoItem> {
+        val f = kidFilter()
+        return rawVideos.mapNotNull { video ->
+            if (!f.passes(video)) return@mapNotNull null
             val p = history.progress(video.url)
             when {
                 p == null -> VideoItem(video, null)
@@ -1672,6 +1680,7 @@ class MainViewModel(
                 else -> VideoItem(video, p.fraction)
             }
         }
+    }
 
     /** Re-read watch progress (called when returning from the player). */
     fun refreshProgress() {
@@ -1945,7 +1954,7 @@ class MainViewModel(
             val items = withContext(Dispatchers.IO) {
                 videos.asSequence()
                     .filter { it.durationSeconds !in 1..60 }
-                    .filter { it.videoId !in blockedVideoIds && !tooShort(it) && screener?.isVisible(it) != false }
+                    .filter(kidFilter()::passes)
                     .map { VideoItem(it, history.progress(it.url)?.fraction) }
                     .filter { !it.isFinished() }
                     .take(YOU_PAGE_MAX)

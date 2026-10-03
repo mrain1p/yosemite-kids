@@ -79,6 +79,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import io.yosemitekids.app.data.AiScreener
+import io.yosemitekids.app.data.KidFilter
+import io.yosemitekids.app.data.KidReach
 import io.yosemitekids.app.data.NowPlaying
 import io.yosemitekids.app.data.RemotePlayerControl
 import io.yosemitekids.app.data.SessionGuard
@@ -174,10 +176,17 @@ class PlayerActivity : ComponentActivity() {
     private val isFavorite = mutableStateOf(false)
     /** Timestamp of the last heart tap, for the big ❤️ that pops mid-screen. */
     private val heartBurst = mutableStateOf(0L)
-    /** The current channel's avatar and whitelist id (resolved by name, off-main). */
+    /** The current channel's avatar and whitelist id (resolved among this kid's tiles, off-main). */
     private val channelAvatar = mutableStateOf<String?>(null)
     @Volatile
     private var channelSourceId: String? = null
+    /**
+     * That tile's own name, which the shelf opens a channel by. Not the
+     * uploader's: a parent's label renames the tile, and asking the shelf
+     * for the uploader's name then opens nothing.
+     */
+    @Volatile
+    private var channelSourceName: String? = null
     /** "Stop after this one" — the moon button. Wins over autoplay and lineups. */
     private val stopAfterThis = mutableStateOf(false)
     /**
@@ -363,6 +372,32 @@ class PlayerActivity : ComponentActivity() {
     /** Channel name → parent's channel note, resolved once alongside the config. */
     private var channelNotes: Map<String, String>? = null
     private val screeningStore by lazy { io.yosemitekids.app.data.ScreeningStore(this) }
+
+    /** [familyConfig], read now if onCreate's load has not landed yet. A file read: off-main only. */
+    private fun config(): io.yosemitekids.app.data.Whitelist =
+        familyConfig ?: io.yosemitekids.app.data.ConfigStore(this).load().also { familyConfig = it }
+
+    /**
+     * The row rule every shelf runs (KidFilter, guard 46), for the player's
+     * own rows: autoplay / "More from" and Similar. Rebuilt per call over a
+     * config and notes read once, so a verdict that lands while this screen
+     * is up counts at the next row — the store underneath is live. Off-main.
+     */
+    private fun rowFilter(): KidFilter {
+        val cfg = config()
+        val notes = channelNotes ?: io.yosemitekids.app.data.DeepCheck.notesByChannelName(
+            cfg.sources, io.yosemitekids.app.data.SourceCache(this).load()
+        ).also { channelNotes = it }
+        return KidFilter.of(cfg, gateProfileId, sessionGuard.rulesFor(cfg, gateProfileId), screeningStore, notes)
+    }
+
+    /**
+     * This kid's tiles. The tile cache is the whole family's, so reading it
+     * whole let Similar draw from a sibling's channels and let autoplay take
+     * a sibling's channel as its source. A file read: off-main only.
+     */
+    private fun kidTiles(): List<io.yosemitekids.app.data.Source> =
+        KidReach.tilesFor(config(), gateProfileId, io.yosemitekids.app.data.SourceCache(this).load())
     /** True while the pre-play deep check is talking to the AI ("Checking this one…"). */
     private val deepChecking = mutableStateOf(false)
     /** Non-null once the deep check said no: the gentle screen before going back. */
@@ -1621,7 +1656,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Back to the shelf, which opens the channel on resume. */
     private fun openChannel() {
-        io.yosemitekids.app.data.PlayerRequests.openChannel = currentChannel
+        io.yosemitekids.app.data.PlayerRequests.openChannel = channelSourceName ?: currentChannel
         finish()
     }
 
@@ -1712,30 +1747,26 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * "Similar": videos across every channel whose titles match this one,
-     * the same local, explainable scorer the home's "More like what you
+     * "Similar": videos across this kid's channels whose titles match this
+     * one, the same local, explainable scorer the home's "More like what you
      * watch" uses. Honours the parent's switch the way Home does — off means
      * an EMPTY list, not a hidden tab, so nothing looks accidentally missing.
-     * Every source's cache file is read, so this runs off-main, after the
-     * title is known.
+     * Every one of their cache files is read, so this runs off-main, after
+     * the title is known.
      */
     private fun loadSimilar(title: String, pageUrl: String) {
         lifecycleScope.launch(Dispatchers.IO) {
-            val cfg = familyConfig
-                ?: io.yosemitekids.app.data.ConfigStore(this@PlayerActivity).load()
-                    .also { familyConfig = it }
+            val cfg = config()
             val picks = if (!cfg.suggestSimilar) emptyList() else {
+                val filter = rowFilter()
                 val cache = io.yosemitekids.app.data.VideoCache(this@PlayerActivity)
-                val known = io.yosemitekids.app.data.SourceCache(this@PlayerActivity).load()
-                    .flatMap { cache.load(it.id) }
+                val known = kidTiles().flatMap { cache.load(it.id) }
                 val candidates = known.asSequence()
                     .filter { it.url != pageUrl && it.url !in queue }
-                    // Family-wide and this kid's own blocks, and nothing they
-                    // have already finished — the same fence autoplay keeps.
-                    .filter {
-                        cfg.isBlockedFor(it.videoId, gateProfileId) != true &&
-                            history.progress(it.url)?.isFinished != true
-                    }
+                    // The shelf's own filter over this kid's own channels, and
+                    // nothing they have already finished: a pick the home
+                    // would have hidden must not be offered here instead.
+                    .filter { filter.passes(it) && history.progress(it.url)?.isFinished != true }
                     .distinctBy { it.url }
                     .map { VideoItem(it, null) }
                     .toList()
@@ -1813,23 +1844,25 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * The current channel's cached videos after this one, unwatched and not
-     * parent-blocked, in the channel's own (newest-first) order, wrapping to
-     * the top. Deep screening is not applied here — it runs when the video
-     * actually plays, same as any press from the shelf.
+     * The current channel's cached videos after this one, unwatched and
+     * through the shelf's own filter, in the channel's own (newest-first)
+     * order, wrapping to the top. The filter is the whole of it — blocks, the
+     * minimum length and the title verdicts — so autoplay never surfaces what
+     * the shelf hid: with blocks alone, a title-BLOCKED or unscreened video
+     * was queued, and the deep check at the press fails open in an outage.
+     * That deep check still runs when the video plays, as for any press.
+     * Off-main: cache and config reads.
      */
     private fun channelCandidates(): List<io.yosemitekids.app.data.Video> {
         val sourceId = channelSourceId ?: return emptyList()
         val cached = io.yosemitekids.app.data.VideoCache(this).load(sourceId)
         if (cached.isEmpty()) return emptyList()
+        val filter = rowFilter()
         val current = currentPageUrl
         val at = cached.indexOfFirst { it.url == current }
         val ordered = if (at < 0) cached else cached.drop(at + 1) + cached.take(at)
         return ordered.filter { v ->
-            // Family-wide *and* this kid's own blocks: autoplay must never
-            // surface what the shelf would have hidden from them.
-            v.url != current && v.url !in queue &&
-                familyConfig?.isBlockedFor(v.videoId, gateProfileId) != true &&
+            v.url != current && v.url !in queue && filter.passes(v) &&
                 history.progress(v.url)?.isFinished != true
         }
     }
@@ -1951,8 +1984,8 @@ class PlayerActivity : ComponentActivity() {
             // cross-channel queue charges and credits each video correctly.
             queueChannels.getOrNull(i)?.let { currentChannel = it }
             queuePercents?.getOrNull(i)?.let { timePercent = it.coerceIn(0, 400) }
-            // The overlay's heart and channel button, and autoplay's source:
-            // resolved by channel name from the tile cache, off-main.
+            // The overlay's heart and channel button, and autoplay's source,
+            // off-main.
             val pageUrl = queue[i]
             val channelName = currentChannel
             launch(Dispatchers.IO) {
@@ -1960,13 +1993,27 @@ class PlayerActivity : ComponentActivity() {
                 val later = watchLater.urls().contains(pageUrl)
                 val queued = io.yosemitekids.app.data.QueueStore(this@PlayerActivity, profileSuffix)
                     .urls().contains(pageUrl)
-                val source = io.yosemitekids.app.data.SourceCache(this@PlayerActivity).load()
-                    .firstOrNull { it.name == channelName }
+                // Among this kid's tiles only: across the whole family's, a
+                // sibling's channel that shares the uploader's name became
+                // this kid's autoplay source. The name first, then the tile
+                // whose cached rows hold this video, because a parent's label
+                // renames a tile and the uploader's name then matches none.
+                // A channel's tile only on the second try: a playlist the
+                // parent added holds anyone's videos and is not "More from".
+                val mine = kidTiles()
+                val source = mine.firstOrNull { it.name == channelName }
+                    ?: io.yosemitekids.app.data.VideoCache(this@PlayerActivity).let { c ->
+                        mine.firstOrNull { s ->
+                            s.kind == io.yosemitekids.app.data.SourceKind.CHANNEL &&
+                                c.load(s.id).any { it.url == pageUrl }
+                        }
+                    }
                 if (isActive) {
                     isFavorite.value = fav
                     inWatchLater.value = later
                     inQueue.value = queued
                     channelSourceId = source?.id
+                    channelSourceName = source?.name
                     if (source?.avatarUrl != null) channelAvatar.value = source.avatarUrl
                     // The cache row for this video carries the one thing the
                     // intent does not: when it came out. Same read the
@@ -2071,9 +2118,7 @@ class PlayerActivity : ComponentActivity() {
     ): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val id = io.yosemitekids.app.data.SponsorBlock.videoIdOf(pageUrl)
             ?: return@withContext false
-        val cfg = familyConfig
-            ?: io.yosemitekids.app.data.ConfigStore(this@PlayerActivity).load()
-                .also { familyConfig = it }
+        val cfg = config()
         val ai = cfg.ai
         if (!ai.enabled || ai.model.isBlank()) return@withContext false
         // A parent's explicit allow beats every AI verdict, deep ones included.
@@ -2508,7 +2553,7 @@ class PlayerActivity : ComponentActivity() {
                             // playlist's uploader often isn't, and finishing the
                             // player to open nothing would dump the kid mid-video.
                             if (channelSourceId != null) {
-                                io.yosemitekids.app.data.PlayerRequests.openChannel = currentChannel
+                                io.yosemitekids.app.data.PlayerRequests.openChannel = channelSourceName ?: currentChannel
                                 finish()
                             } else {
                                 notice.value = Notice("That channel isn't on your list")

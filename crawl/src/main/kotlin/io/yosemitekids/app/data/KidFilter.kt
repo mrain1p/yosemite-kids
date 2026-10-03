@@ -1,0 +1,140 @@
+package io.yosemitekids.app.data
+
+/**
+ * "May this child see this row?" — the parent's blocks, the minimum length
+ * and screening, always together, for every row a child is shown.
+ *
+ * The three rules were spelled out by hand seventeen times in the phone's
+ * view model, twice in the player and once more in the hub, and the copies
+ * drifted the way copies do: the player's two rows (autoplay / "More from",
+ * and Similar) tested the blocks and nothing else. So a video the title
+ * screen had BLOCKED, or had not judged yet, could be queued for autoplay —
+ * and the deep check that should have caught it at the press fails open
+ * when the provider is down, which is exactly when a title verdict is all
+ * there is. One object is the fix: a rule that cannot be half-applied
+ * because nobody applies it but this.
+ *
+ * Who asks: every phone and television shelf, both player rows, the
+ * parent's home rows, search, and the hub's `HubPolicy.catalogueFor` and
+ * `mayPlay` — so the browser's shelves and its play answer are this too.
+ * Guard 46 fails a row rule spelled anywhere else, and a kid-facing filter
+ * built on `Whitelist.isBlockedFor` alone.
+ *
+ * What it does not decide: WHICH SOURCES a kid reaches — that is
+ * `WhitelistEntry.visibleTo`, joined to tiles by [KidReach] — and the
+ * clock, which stops playing and never hides a row. The offline shelf is
+ * the one shelf that does not ask: a download is a video a parent already
+ * approved for this device, and it must play with no network to screen it.
+ *
+ * The fields are private so no caller can test the block set by hand
+ * beside it. A null [store] consults no screening at all: the view model's
+ * tests have no screener, and a device without one shows what the parent's
+ * own rules allow, as it always has.
+ */
+class KidFilter(
+    private val blocked: Set<String>,
+    /** The kid's "hide videos shorter than", in seconds; 0 = no rule. */
+    private val minSeconds: Long,
+    private val store: ScreeningStore?,
+    private val rules: ScreeningRules
+) {
+
+    /**
+     * Why a row is refused, first rule first. Three values rather than a
+     * Boolean because the hub answers each with its own reason code (a
+     * parent's log must tell "blocked" from "not screened yet"), and search
+     * counts "awaiting screening" apart from what a parent ruled out.
+     */
+    enum class Refusal { BLOCKED, TOO_SHORT, NOT_SCREENED }
+
+    /** Whether a parent blocked this id for this kid, family-wide or for them alone. */
+    fun blocks(videoId: String?): Boolean = videoId != null && videoId in blocked
+
+    // Unknown durations (0) pass: a live stream, or a row stored before
+    // durations were, is not a clip. A too-short video is hidden outright,
+    // never held for review, so it never counts as waiting on screening.
+    private fun tooShort(v: Video): Boolean =
+        minSeconds > 0 && v.durationSeconds in 1 until minSeconds
+
+    /** The first rule that refuses [v], or null when it may be shown. */
+    fun refusal(v: Video): Refusal? = judge(v, v.videoId)
+
+    /**
+     * The same, for an index row. The block is tested against the row's own
+     * id, as the hub always tested it, rather than the one a [Video] parses
+     * back out of its watch URL — a row whose id does not parse must still
+     * meet the parent's block.
+     */
+    fun refusal(row: ChannelIndex.IndexedVideo): Refusal? = judge(row.toVideo(), row.videoId)
+
+    private fun judge(v: Video, id: String?): Refusal? = when {
+        blocks(id) -> Refusal.BLOCKED
+        tooShort(v) -> Refusal.TOO_SHORT
+        store != null && !Screening.isVisible(store, rules, v) -> Refusal.NOT_SCREENED
+        else -> null
+    }
+
+    fun passes(v: Video): Boolean = refusal(v) == null
+
+    fun passes(row: ChannelIndex.IndexedVideo): Boolean = refusal(row) == null
+
+    /** Refused by a parent's own rule (a block or the length), which no verdict can clear. */
+    fun ruledOut(v: Video): Boolean = blocks(v.videoId) || tooShort(v)
+
+    /** Refused by screening alone: what a shelf counts as "held". */
+    fun held(v: Video): Boolean = refusal(v) == Refusal.NOT_SCREENED
+
+    /**
+     * The same blocks and length over other screening inputs. The phone lays
+     * its screener's live rules over the filter it built at refresh, because
+     * the channel notes move as tiles resolve and the screening batches judge
+     * by those.
+     */
+    fun withRules(r: ScreeningRules): KidFilter = KidFilter(blocked, minSeconds, store, r)
+
+    /** [withRules] with only the channel notes replaced (uploader name → the parent's note). */
+    fun withNotes(n: Map<String, String>): KidFilter = withRules(rules.copy(channelNotes = n))
+
+    companion object {
+        /** Nothing ruled out and no screening: the state before a config has been read. */
+        val NONE = KidFilter(emptySet(), 0, null, ScreeningRules())
+
+        /**
+         * The filter for [kidId] under [config]. [limits] is handed in rather
+         * than read because a device resolves its rules FOR itself
+         * (`SessionGuard.rulesFor`, guard 80) and the hub, which has no
+         * device, asks `limitsFor`; only the minimum length is read from it.
+         */
+        fun of(
+            config: Whitelist,
+            kidId: String?,
+            limits: Limits,
+            store: ScreeningStore?,
+            channelNotes: Map<String, String> = emptyMap()
+        ): KidFilter = KidFilter(
+            config.blockedIdsFor(kidId),
+            (limits.minVideoMinutes ?: 0) * 60L,
+            store,
+            ScreeningRules(config.ai, config.allowedIdsFor(kidId), channelNotes, kidId)
+        )
+    }
+}
+
+/**
+ * Which of the cached tiles a kid can reach. The tile cache is the whole
+ * family's — every refresh saves every entry's tile — so a reader that
+ * takes it whole reaches a sibling's channels: the player's Similar row did,
+ * and it found autoplay's source by uploader name across the same list.
+ */
+object KidReach {
+
+    /**
+     * The tiles of entries visible to [kidId], in [tiles]' order. Joined by
+     * URL, never by id or name: resolution canonicalizes `@handle` and
+     * `user/` ids to their UC… form, and a parent's label renames a tile.
+     */
+    fun tilesFor(config: Whitelist, kidId: String?, tiles: List<Source>): List<Source> {
+        val mine = config.sources.filter { it.visibleTo(kidId) }.mapTo(HashSet()) { it.url }
+        return tiles.filter { it.url in mine }
+    }
+}
