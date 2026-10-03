@@ -2,6 +2,8 @@ package io.yosemitekids.app
 
 import io.yosemitekids.app.data.BUDGET_SCOPE_SHARED
 import io.yosemitekids.app.data.ConfigStamp
+import io.yosemitekids.app.data.FamilyDay
+import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
@@ -13,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
 
 /**
  * The three-way stamper.
@@ -596,5 +599,39 @@ class ConfigStampTest {
         val out = ConfigStamp.stamped(base, base, base, T0 + 10, "hub", DAD).config
         assertEquals(T0, out.sync.at.getValue(ConfigStamp.MASTER))
         assertEquals(T0, out.sync.docAt)
+    }
+
+    // --- a grant's day ---------------------------------------------------
+
+    /**
+     * A grant is dated by the family's day (`UsageSync.today` on the phone
+     * that made it), so the write that adds it must judge expiry by that same
+     * day. At 22:00 on the 5th in Los Angeles it is already the 6th in
+     * Auckland: a parent's phone in Auckland that judged by its own day
+     * tombstoned the grant it had just dated, in the same write, and no
+     * device ever saw the minutes. `ConfigStore` hands the stamper the
+     * family's day for that reason.
+     */
+    @Test
+    fun aGrantDatedByTheHomeDaySurvivesItsOwnSave() {
+        val phone = ZoneId.of("Pacific/Auckland")
+        val tap = 1_788_670_800_000L // 2026-09-06 05:00 UTC
+        val before = config().copy(homeZone = "America/Los_Angeles")
+        val date = FamilyDay.of(tap, FamilyDay.zoneOf(before.homeZone, phone))
+        assertEquals("the family's day, not the phone's", "2026-09-05", date)
+        val tapped = before.copy(grants = listOf(Grant("aaaa0001", null, date, 15, tap)))
+
+        val familyDay = FamilyDay.of(tap, FamilyDay.zoneOf(tapped.homeZone, phone))
+        val kept = ConfigStamp.stamped(before, before, tapped, tap, "Mum's phone", MUM, today = familyDay).config
+        assertEquals(listOf("aaaa0001"), kept.grants.map { it.id })
+        assertFalse(ConfigStamp.grant("aaaa0001") in kept.sync.gone)
+        assertEquals(tap, kept.sync.at[ConfigStamp.grant("aaaa0001")])
+
+        // The phone's own day, which is what the stamper used to be handed.
+        val lost = ConfigStamp.stamped(
+            before, before, tapped, tap, "Mum's phone", MUM, today = FamilyDay.of(tap, phone)
+        ).config
+        assertTrue(lost.grants.isEmpty())
+        assertEquals(tap, lost.sync.gone[ConfigStamp.grant("aaaa0001")])
     }
 }

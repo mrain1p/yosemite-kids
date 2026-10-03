@@ -521,7 +521,7 @@ family, kid and per-device pauses to the latest (on `:app` always through
 | A grant waives a window | yes (`windowPassUntil`), from when the device hears it | yes, from the tap (`Grants.passUntil`) |
 | Pause: everyone / this kid / this device | yes / yes / yes | yes / yes / not applicable — a browser has no pairing token (declared, with reason) |
 | Minimum video length | a listing filter only; a saved list, queue or download can still play a short one | a **play refusal** — the browser is stricter here |
-| Which day it is | the device's own zone | `homeZone`, required for any window or budget; stamped only by a **phone** settings save, never settable, never from the console — so a console-only family that sets a bedtime turns every browser into "Something is not set up" with no switch to fix it |
+| Which day it is | `homeZone` when a parent has named one, else the device's own zone — its day, its grants, its windows and its weekend (`SessionGuard.zone`, from `l_zone` beside the mirror), so a device away from home keeps the home clock | `homeZone`, required for any window or budget; stamped only by a **phone** settings save, never settable, never from the console — so a console-only family that sets a bedtime turns every browser into "Something is not set up" with no switch to fix it |
 | Stop latency | 5 s | the next beat (20 s), or the next 2 MB chunk for a page that ignores `block` |
 | Sentences | `KidWords`, the bedtime one through `KidWords.refusal(reason, windowLabel, reopensAt)` and its times through `KidWords.clock`, and `KidNotices` — whose pause notices are `KidWords`' own, through `SessionGuard.pausedMessage` | `KidWords.refusal` with the same three arguments, its times spelled by the browser's `Accept-Language` — on a refused play (`/kid/media`'s `say`) and in `block`, which the page draws as the home's banner and under a paused video |
 
@@ -536,8 +536,10 @@ the failure a parent cannot debug.
 
 Grants travel two ways on purpose: `POST /grant` to whatever is awake (fast)
 and as a `Grant` with an id inside the merged config (durable, for the TV that
-was asleep); `Grants.unseen` dedups by id. Expiry is a phone's next save
-tombstoning past days; the hub never does.
+was asleep); `Grants.unseen` dedups by id. A phone dates a grant by the
+family's day (`UsageSync.today`), every device keeps only that day's, and
+expiry is a phone's next save tombstoning past days by that same day; the hub
+never does.
 
 ---
 

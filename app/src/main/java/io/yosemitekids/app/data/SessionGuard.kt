@@ -27,7 +27,9 @@ internal fun Whitelist.limitsHere(context: Context, profileId: String?): Limits 
  * guard 84 holds this class to calling them rather than keeping its own.
  *
  * What lives here, and only here:
- *  - the rules mirror (`l_json`) and its one writer, [mirrorEveryKid];
+ *  - the rules mirror (`l_json`) and its one writer, [mirrorEveryKid],
+ *    which also keeps the family's zone (`l_zone`) that the day, the grants
+ *    and the windows are read in ([zone]);
  *  - the day's tallies: this device's own minutes (`dailyWatchedMs`, read
  *    only through [spentTodayMs]) and the peers' mirror;
  *  - the sitting, as [ScreenTime.SittingState] in four keys —
@@ -111,6 +113,14 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         private const val MIRROR_KEY = "l_json"
 
         /**
+         * The family's [Whitelist.homeZone], beside the rules and from the
+         * same writer, so the day and the bedtime are read in the zone the
+         * ledger and the hub use (see [zone]). Not a [Limits] field, so not in
+         * [MIRROR_KEY]: it is a family-wide setting, not a rule for one kid.
+         */
+        private const val MIRROR_ZONE_KEY = "l_zone"
+
+        /**
          * The keys a build before the one-key mirror wrote, one per field.
          * Read only until this build's first write, which removes them — and
          * frozen: a new rule rides [MIRROR_KEY] by construction and never
@@ -190,18 +200,18 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
             val ns = ProfileNamespace(appContext)
             everyKid(config).forEach { kid ->
                 val target = SessionGuard(appContext, ns.suffixFor(kid))
-                target.saveLimits(target.rulesFor(config, kid))
+                target.saveLimits(target.rulesFor(config, kid), config.homeZone)
             }
         }
     }
 
     /**
      * One kid's resolved rules into this store, as the wire's own limits
-     * object. Private on purpose: [mirrorEveryKid] is what makes a write
-     * fresh, serialised and complete, and a second caller would write around
-     * all of that (guard 81).
+     * object, and the family's zone beside them. Private on purpose:
+     * [mirrorEveryKid] is what makes a write fresh, serialised and complete,
+     * and a second caller would write around all of that (guard 81).
      */
-    private fun saveLimits(l: Limits) {
+    private fun saveLimits(l: Limits, homeZone: String?) {
         // Which store got which rules — the first question in any "the TV is
         // still blocking" report, and invisible without this line.
         android.util.Log.i("YosemiteKids",
@@ -210,14 +220,18 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
                 "cap=${l.weekdayMinutes}/${l.weekendMinutes} break=${l.breakMinutes} " +
                 "breakPass=${l.breakPassUntilMillis} " +
                 "windows=${l.windows.joinToString { it.label }} paused=${l.pausedUntilMillis} " +
-                "scope=${l.budgetScope}"
+                "scope=${l.budgetScope} zone=$homeZone"
         )
         // One key, holding exactly what the document says, so a rule cannot
         // stop at the config: the list of fields is the serialiser's, and
         // guard 79 holds that list to every scalar on Limits. The per-field
         // keys an older build wrote go in the same edit, so a store never
-        // holds two forms of the rules that could disagree.
-        val edit = prefs.edit().putString(MIRROR_KEY, ConfigJson.limitsMirror(l))
+        // holds two forms of the rules that could disagree. The zone rides
+        // the same edit for the same reason: a bedtime and the clock it is
+        // read on cannot land apart. A null zone removes the key.
+        val edit = prefs.edit()
+            .putString(MIRROR_KEY, ConfigJson.limitsMirror(l))
+            .putString(MIRROR_ZONE_KEY, homeZone)
         LEGACY_KEYS.forEach { edit.remove(it) }
         edit.apply()
     }
@@ -388,11 +402,13 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
      * and vice versa, so the two paths can never disagree about today's
      * budget. Other days are ignored outright — expiry belongs to the
      * stamper (the phone's next save tombstones them) and to midnight here.
-     * Returns what was new, so the caller can tell the kid.
+     * "Today" is the family's day ([zone]), the one a grant is dated by on
+     * the phone that made it. Returns what was new, so the caller can tell
+     * the kid.
      */
     fun applyGrants(grants: List<Grant>): List<Grant> {
         rolloverIfNewDay()
-        val today = FamilyDay.of(System.currentTimeMillis())
+        val today = FamilyDay.of(System.currentTimeMillis(), zone())
         val fresh = Grants.unseen(knownGrants(), grants.filter { it.date == today }).distinctBy { it.id }
         if (fresh.isEmpty()) return fresh
         prefs.edit()
@@ -454,8 +470,32 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     /** Where this screen's grant pass ends — a key, not the config; see [lift]. */
     private fun windowPassUntil(): Long = prefs.getLong("windowPassUntil", 0)
 
-    /** The zone this device reads its windows and its weekend in: its own. */
-    private fun zone(): java.time.ZoneId = java.time.ZoneId.systemDefault()
+    /**
+     * The zone this device reads its day, its grants, its windows and its
+     * weekend in: the family's, when a parent has named one, and this
+     * device's own otherwise ([FamilyDay.zoneOf]) — the same day
+     * [UsageSync.today] files this device's minutes under and the hub
+     * enforces a browser by, so a television, its ledger cell and a tablet
+     * agree on what today and bedtime are, and a box with a wrong zone keeps
+     * the family's bedtime anyway.
+     *
+     * What that costs: a device away from home follows the home clock, as a
+     * browser always has. And the first time a zone arrives that differs
+     * from this device's own, the day may hold once, because
+     * [FamilyDay.rollover] only moves forward: a home behind this device
+     * keeps today's tally until the home clock catches up.
+     */
+    private fun zone(): java.time.ZoneId {
+        val id = prefs.getString(MIRROR_ZONE_KEY, null) ?: return java.time.ZoneId.systemDefault()
+        // Asked several times a tick, and the id changes only when a config
+        // lands, so it is resolved once per id rather than once per question.
+        named?.let { (seen, zone) -> if (seen == id) return zone }
+        return FamilyDay.zoneOf(id).also { named = id to it }
+    }
+
+    /** The last named zone [zone] resolved, keyed by the id it was named by. */
+    @Volatile
+    private var named: Pair<String, java.time.ZoneId>? = null
 
     /** [now] as the week the rules are asked in. */
     private fun week(now: Long): ScreenTime.Week = ScreenTime.weekAt(now, zone())
@@ -641,10 +681,10 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     /**
      * Roll the day's counters when the day has actually moved on.
      *
-     * The day is [FamilyDay]'s, in the compact `yyyyMMdd` spelling this store
-     * has always used, so no install needs a prefs migration — and it goes
-     * through [FamilyDay.rollover], which keeps the **later** of the stored
-     * day and the clock's.
+     * The day is [FamilyDay]'s, read in [zone], in the compact `yyyyMMdd`
+     * spelling this store has always used, so no install needs a prefs
+     * migration — and it goes through [FamilyDay.rollover], which keeps the
+     * **later** of the stored day and the clock's.
      *
      * That is a fix, not a tidy-up. This read `if (previous != today)`, so a
      * clock that stepped *backwards* a day — a television that lost NTP and
@@ -658,7 +698,7 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     private fun rolloverIfNewDay() {
         val previous = prefs.getString("day", null)
         val today = FamilyDay.rollover(
-            previous, FamilyDay.compact(FamilyDay.of(System.currentTimeMillis()))
+            previous, FamilyDay.compact(FamilyDay.of(System.currentTimeMillis(), zone()))
         )
         if (previous != today) {
             // Archive the finished day before clearing, so trends have history.

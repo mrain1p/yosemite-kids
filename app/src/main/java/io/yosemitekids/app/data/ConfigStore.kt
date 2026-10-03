@@ -289,11 +289,17 @@ class ConfigStore internal constructor(
             val previous = if (onDisk.ai.apiKey.isBlank() && w.ai.apiKey.isNotBlank()) {
                 onDisk.copy(ai = onDisk.ai.copy(apiKey = w.ai.apiKey))
             } else onDisk
+            // A grant expires after the FAMILY's day, because that is the day
+            // it was dated by (UsageSync.today at the tap) and the day every
+            // enforcer keeps it for. Judged by this phone's own day, a phone
+            // east of home would tombstone a grant home still counts as
+            // today, and no device would ever see it. The zone is the one the
+            // document being written names.
             val stamped = ConfigStamp.stamped(
                 previous = previous,
                 base = base ?: previous,
                 next = w,
-                now = System.currentTimeMillis(), today = FamilyDay.of(System.currentTimeMillis()),
+                now = System.currentTimeMillis(), today = UsageSync.today(w),
                 who = who,
                 by = by
             )
@@ -335,9 +341,12 @@ class ConfigStore internal constructor(
                 if (next == previous && refresh.isEmpty()) return@synchronized previous
                 val w = registered(next)
                 rememberSecrets(w)
+                // The family's day, as in save. This is the write that adds a
+                // grant, so a device day here would tombstone the tap in the
+                // same write that made it.
                 val stamped = ConfigStamp.stamped(
                     previous = previous, base = previous, next = w,
-                    now = System.currentTimeMillis(), today = FamilyDay.of(System.currentTimeMillis()), who = who, by = by,
+                    now = System.currentTimeMillis(), today = UsageSync.today(w), who = who, by = by,
                     refresh = refresh
                 )
                 commit(ConfigJson.toJson(stamped.config))

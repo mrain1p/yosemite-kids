@@ -1038,21 +1038,27 @@ internal fun GrantTimeSection(
                 // awake device are the fast paths, and they carry the same id
                 // so nothing counts the tap twice.
                 val now = System.currentTimeMillis()
-                val grant = io.yosemitekids.app.data.Grant(
-                    id = io.yosemitekids.app.data.Profile.newId(),
-                    kidId = kidId,
-                    date = io.yosemitekids.app.data.FamilyDay.of(now),
-                    minutes = amount,
-                    at = now
-                )
                 val who = kidName?.let { " for $it" } ?: ""
                 scope.launch {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        io.yosemitekids.app.data.ConfigStore(context.applicationContext)
-                            .update(who = pairingStore.myName(), by = pairingStore.by()) {
-                                it.copy(grants = it.grants + grant)
-                            }
-                        SessionGuard(context.applicationContext, suffix).applyGrant(grant)
+                    val grant = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val store = io.yosemitekids.app.data.ConfigStore(context.applicationContext)
+                        // Dated by the family's day (homeZone), not this
+                        // phone's, so every enforcer counts it on the same
+                        // day: each device keeps only today's grants in that
+                        // zone, and the hub reads them there too. Read here,
+                        // off the main thread, because it is a config load.
+                        val g = io.yosemitekids.app.data.Grant(
+                            id = io.yosemitekids.app.data.Profile.newId(),
+                            kidId = kidId,
+                            date = io.yosemitekids.app.data.UsageSync.today(store.load()),
+                            minutes = amount,
+                            at = now
+                        )
+                        store.update(who = pairingStore.myName(), by = pairingStore.by()) {
+                            it.copy(grants = it.grants + g)
+                        }
+                        SessionGuard(context.applicationContext, suffix).applyGrant(g)
+                        g
                     }
                     val devices = pairingStore.paired()
                     var ok = 0

@@ -447,9 +447,11 @@ object ConfigSync {
         // path (the worker, an inbound push, a merge), applyGrants is
         // idempotent by grant id so the fast path cannot double-count, and a
         // read path that quietly writes preferences is a worse shape.
-        val granted = guard.applyGrants(
-            after.grantsFor(kid, FamilyDay.of(System.currentTimeMillis()))
-        )
+        //
+        // The family's day, not this device's: the day SessionGuard.applyGrants
+        // keeps, which mirrorEveryKid above has just pointed at after.homeZone,
+        // and the day the phone dated the grant by.
+        val granted = guard.applyGrants(after.grantsFor(kid, UsageSync.today(after)))
 
         // A parent may have just turned a shared budget on, and the minutes
         // this device needs for it are already on disk — the ledger is its own

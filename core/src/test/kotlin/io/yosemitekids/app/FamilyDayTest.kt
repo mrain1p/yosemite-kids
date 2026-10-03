@@ -48,6 +48,25 @@ class FamilyDayTest {
     }
 
     @Test
+    fun `a device and the hub name the same family day`() {
+        // A device reads the family's day through zoneOf (SessionGuard's day,
+        // grants and windows, UsageSync's cells), the hub through zoneOrNull.
+        // Where a parent named a zone they must be one zone, or a television
+        // and a tablet put one bedtime and one grant on two different days.
+        val instant = 1_788_609_600_000L
+        for (id in listOf("Pacific/Auckland", "America/Los_Angeles", "Europe/London")) {
+            assertEquals(
+                FamilyDay.of(instant, FamilyDay.zoneOrNull(id)!!),
+                FamilyDay.of(instant, FamilyDay.zoneOf(id))
+            )
+        }
+        // With none named, a device keeps an honest fallback - its own zone -
+        // and the hub declines to name a day.
+        assertEquals(ZoneId.systemDefault(), FamilyDay.zoneOf(null))
+        assertNull(FamilyDay.zoneOrNull(null))
+    }
+
+    @Test
     fun `a clock wound back a day does not roll the day`() {
         val yesterday = "20260905"
         // This is the shipped bug: `previous != today` was true here, and the

@@ -104,11 +104,15 @@ object ConfigStamp {
      * [now] is the caller's wall clock, passed in rather than read here, so
      * the merge proper can stay provably clock-free.
      *
-     * [today] is the caller's local calendar day ([FamilyDay.of]), and the
-     * one place a grant expires: every grant dated before it is tombstoned in
-     * this save. Null means "do not judge" — the hub passes null, because a
-     * container's clock is UTC and the family's is not, and a day that ends
-     * hours early on the NAS would take a kid's minutes away at teatime.
+     * [today] is the family's calendar day as the caller sees it —
+     * [FamilyDay.of] in [FamilyDay.zoneOf] the document's `homeZone`, the day
+     * a phone dates a grant by — and the one place a grant expires: every
+     * grant dated before it is tombstoned in this save. Never the device's
+     * own day where the family named a zone: a phone east of home would
+     * tombstone the grant it had just dated. Null means "do not judge" — the
+     * hub passes null, because a container's clock is UTC and the family's is
+     * not, and a day that ends hours early on the NAS would take a kid's
+     * minutes away at teatime.
      */
     fun stamped(
         previous: Whitelist,

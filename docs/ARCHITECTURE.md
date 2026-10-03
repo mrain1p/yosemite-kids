@@ -465,10 +465,15 @@ that does it (carried and merged since 1.3.0; no face offers the switch yet —
 roadmap item J), and `UsageSync` is what carries the peers' halves between
 devices (`SessionGuard.peerMs`).
 
-The **day** those counters bucket into is `FamilyDay`'s, and only ever moves
-forward: `FamilyDay.rollover` keeps the later of the stored day and the clock's,
-so a device whose clock steps backwards no longer zeroes the tally and hands out
-a second budget. Guard 43 keeps one spelling of a day in `:core` and in the two
+The **day** those counters bucket into is `FamilyDay`'s, read in the family's
+`homeZone` when a parent has named one and in the device's own zone otherwise —
+the day `UsageSync.today` files the ledger under, a phone dates a grant by, the
+stamper expires grants by, and the hub enforces a browser by. `SessionGuard`
+keeps the zone as `l_zone`, written beside the rules mirror by its one writer,
+and reads its windows and weekend in it too. The day only ever moves forward:
+`FamilyDay.rollover` keeps the later of the stored day and the clock's, so a
+device whose clock steps backwards no longer zeroes the tally and hands out a
+second budget. Guard 43 keeps one spelling of a day in `:core` and in the two
 stores that enforce with it.
 
 ## Parent-side flow

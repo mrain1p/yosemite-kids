@@ -23,10 +23,13 @@ data class Grant(
     /** The kid the minutes are for; null means everyone (a family with no kids set up). */
     val kidId: String?,
     /**
-     * The granting phone's local calendar day, `yyyy-MM-dd`. Text, compared
-     * as text: a grant counts on the day it names and on no other, and a day
-     * that has passed is tombstoned by the stamper on the next save. The
-     * merge itself never reads a clock, so it never decides expiry.
+     * The family's calendar day at the tap, `yyyy-MM-dd`: in `homeZone` when
+     * a parent has named one, as every enforcer reads its day, else in the
+     * granting phone's own zone. (The console still dates one by the parent's
+     * browser, bounded by the hub.) Text, compared as text: a grant counts on
+     * the day it names and on no other, and a day that has passed is
+     * tombstoned by the stamper on the next save. The merge itself never reads
+     * a clock, so it never decides expiry.
      */
     val date: String,
     val minutes: Int,
