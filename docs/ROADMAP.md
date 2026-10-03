@@ -1321,11 +1321,7 @@ channel's restriction *and* its multiplier, note, label and playlists, so two
 parents editing one channel lose one edit and it may be the restriction. Four
 of the five add paths (Suggested channels, Discover with AI, Import, the
 console textarea) never ask who a channel is for and land it on every kid —
-the bulk paths most. The filter triple `blockedVideoIds · tooShort ·
-screener.isVisible` is copy-pasted fourteen times in `MainViewModel` and
-`PlayerActivity`, and the two player rows (`channelCandidates`,
-`loadSimilar`) omit the screener — so a title-blocked video can autoplay
-during a provider outage. `HomeRows.withOrder` fails open on the phone (a
+the bulk paths most. `HomeRows.withOrder` fails open on the phone (a
 `playlist:` row fetches from YouTube with no `visibleTo`) while the hub's
 fails closed. The first Settings open invents a kid named "Kid" and moves the
 family's rules onto it; a second kid starts with `Limits()` — "No limits set".
@@ -1335,10 +1331,22 @@ unlabelled "+"; the add sheet never mentions which child.
 
 **Design.**
 
-- **One filter.** `:core` `KidFilter(blocked, minSeconds, screener)` with
-  `passes(video)` — every shelf, both player rows, `customRows`, search, and
-  the hub's `catalogueFor` call it. Guard 46 grows: no `blockedVideoIds`
-  membership test and no `tooShort(` outside `KidFilter`.
+- **Done: one filter** (6d4fd06). `KidFilter` in `:crawl` — the parent's
+  blocks (`Whitelist.blockedIdsFor`), the minimum length and
+  `Screening.isVisible` — is the one row rule: every phone and TV shelf,
+  both player rows, the parent's home rows, search, and the hub's
+  `catalogueFor`/`mayPlay`, which keep their three reason codes. The
+  player's rows stopped failing open (a title-blocked or unscreened video is
+  no longer queued) and stopped reaching a sibling's channels
+  (`KidReach.tilesFor`). Guard 46(b)–(e), two canaries. The hub now reads
+  blocks, overrides, screening and the minimum length only through
+  `KidFilter.of`, so the `honouredBy` declarations below name that. Left on
+  purpose: the cast handler stays blocks-only (a parent's send lifts
+  screening, and the deep check still runs at the press); the one-predicate
+  leaks — hearts that never float on the phone, the browser's home rail,
+  the hub's own search rule, two search affinities, downloads masked by
+  channel name, a channel's own playlist showing strangers — are the next
+  step, kept apart so each lands green.
 - **One scrub.** `Whitelist.withoutKid(id)` in `:core` — the only place a
   kid is removed from a document; `SettingsForm.toConfig`,
   `HubWeb.applyPatch` and `ConfigMerge.scrubReferences` all call it;
@@ -1372,7 +1380,7 @@ unlabelled "+"; the add sheet never mentions which child.
 
 **Proof.** `ConfigMergeTest` and `MergeConvergenceTest` gain the `src.kids`
 namespace; `WithoutKidTest` drives the three former writers through one
-function and asserts the sentinel; guard 46's canary strips one call site.
+function and asserts the sentinel.
 
 **Cost.** ~600 lines, most of them deletions of copies. Forward-only: a
 legacy peer carries one more unit namespace it does not read.
