@@ -1342,11 +1342,29 @@ unlabelled "+"; the add sheet never mentions which child.
   blocks, overrides, screening and the minimum length only through
   `KidFilter.of`, so the `honouredBy` declarations below name that. Left on
   purpose: the cast handler stays blocks-only (a parent's send lifts
-  screening, and the deep check still runs at the press); the one-predicate
-  leaks — hearts that never float on the phone, the browser's home rail,
-  the hub's own search rule, two search affinities, downloads masked by
-  channel name, a channel's own playlist showing strangers — are the next
-  step, kept apart so each lands green.
+  screening, and the deep check still runs at the press).
+- **Done: the one-predicate leaks** (9313d3f). Hearts float on the phone
+  (`orderChannels`' favourites is required); the browser's home rail is
+  `orderChannels` through the Channels tab's own helper
+  (`HubKidHome.ordered`, a per-kid seed under Random) and says `fav`; the
+  hub's search is `ChannelIndex.search` over the kid's rows; search affinity
+  is `KidHome.channelAffinity` over watch history on both faces, and
+  suggestions weigh by it too; the offline shelf masks a sibling's downloads
+  by video id, not channel name (`KidReach.siblingsOnly`); a channel's own
+  playlist shows only what the kid can reach (`KidReach.keeps`), measured
+  before the cut so no page is fetched that was not fetched before. Left on
+  purpose: a playlist the parent added is shown whole (it is one of the
+  kid's sources); a download no source holds stays (the parent approved it
+  for the device); Surprise stays a per-face mix — the faces share the rule,
+  and the docs now say so instead of promising one mix.
+- **Found doing it, not done.** `DeepCheck.notesByChannelName`,
+  `openChannelByName` and `castTo`'s rate join by tile name, which a label
+  renames: a labelled channel's note never reaches the phone's screener
+  while the hub requires it. Fixing it re-mints verdicts (AI cost, no
+  YouTube cost), so it is its own change. And a playlist opened from a
+  channel's all-playlists page gets no parent (`openPlaylist` reads only
+  `Screen.ChannelVideos`), so it drains at the default rate and Back goes
+  home.
 - **One scrub.** `Whitelist.withoutKid(id)` in `:core` — the only place a
   kid is removed from a document; `SettingsForm.toConfig`,
   `HubWeb.applyPatch` and `ConfigMerge.scrubReferences` all call it;
@@ -1382,7 +1400,7 @@ unlabelled "+"; the add sheet never mentions which child.
 namespace; `WithoutKidTest` drives the three former writers through one
 function and asserts the sentinel.
 
-**Cost.** ~600 lines, most of them deletions of copies. Forward-only: a
+**Cost.** ~450 lines for what remains. Forward-only: a
 legacy peer carries one more unit namespace it does not read.
 
 ### 10.5 Every face stays fresh, and the app gets quieter at YouTube
