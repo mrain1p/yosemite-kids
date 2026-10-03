@@ -1299,9 +1299,7 @@ signatures but no behaviour. Forward-only: an old build never sees `/leave`.
 
 **Why.** Four of the five add paths (Suggested channels, Discover with AI,
 Import, the console textarea) never ask who a channel is for and land it on every kid —
-the bulk paths most. `HomeRows.withOrder` fails open on the phone (a
-`playlist:` row fetches from YouTube with no `visibleTo`) while the hub's
-fails closed. The first Settings open invents a kid named "Kid" and moves the
+the bulk paths most. The first Settings open invents a kid named "Kid" and moves the
 family's rules onto it; a second kid starts with `Limits()` — "No limits set".
 From the walk: the parent's channel list shows letter avatars for art the
 child's rail already has; "50 sources · showing first 30"; adding is an
@@ -1384,9 +1382,20 @@ unlabelled "+"; the add sheet never mentions which child.
   and home rows keep the stale-copy shape this fixed for channels: a
   co-parent's bedtime change can be written back over by an unrelated edit
   on another phone whose form held the kid.
-- **Rows fail closed everywhere.** `HomeRows.withOrder(…, sources)` filters
-  `channel:`/`playlist:` refs by `visibleTo`; the stamper tombstones a row
-  whose source died, as it already does for a pinned card.
+- **Done: rows fail closed everywhere** (2baa0b3). `HomeRows.rowSource` in
+  `:core` is the one join for what a parent-added row draws, called by
+  `MainViewModel.customRows` and `HubKidHome.customRowsJson` (guard 70(d)):
+  a row it cannot place is neither drawn nor fetched, and the hub no longer
+  names it to the browser. The phone stopped fetching a playlist row for any
+  kid and matches a channel row by URL, so an @handle row draws.
+  `HomeRows.withOrder(…, sources)` refuses what the document can prove (a
+  channel row, or a playlist-source row, the kid cannot see); the stamper
+  tombstones a channel row with its channel; both editors offer only what
+  the kid can see and say why of a row that will not draw. Left on purpose:
+  a playlist row's channel is not recorded (a new field is one an older
+  peer drops), so `withOrder` passes a channel's playlist and the renderers
+  decide it, and a device that has never opened that channel draws the row
+  after its first visit there, or at once if the parent pinned the playlist.
 - **One door, and the question first.** `rememberSourceAdder` is the only way
   a source enters the list — Suggested, Discover, Import and the console paste
   all go through it. With two or more kids the add sheet's **first** step is
@@ -1420,8 +1429,8 @@ unlabelled "+"; the add sheet never mentions which child.
   continue through a channel as its televisions do - the release notes owe
   them that sentence.
 
-**Proof.** The done halves name theirs. What remains — rows that fail
-closed, one door, a first run — is proved where each lands, on both faces.
+**Proof.** The done halves name theirs. What remains — one door, a first
+run — is proved where each lands, on both faces.
 
 **Cost.** What remains is UI and stamper work with no format change. A
 `src.kids` split, if a report ever asks for it, costs a witness namespace,
