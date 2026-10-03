@@ -1,6 +1,7 @@
 package io.yosemitekids.app
 
 import io.yosemitekids.app.data.BUDGET_SCOPE_SHARED
+import io.yosemitekids.app.data.Budget
 import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
@@ -25,15 +26,15 @@ class SessionGuardBudgetTest {
 
     @Test
     fun theBudgetIsSittingsTimesLengthPlusEveryBonus() {
-        assertEquals(60 * 60_000L, SessionGuard.budgetMs(limits, weekend = false, bonusMs = 0L))
-        assertEquals(90 * 60_000L, SessionGuard.budgetMs(limits, weekend = true, bonusMs = 0L))
-        assertEquals(75 * 60_000L, SessionGuard.budgetMs(limits, weekend = false, bonusMs = 15 * 60_000L))
+        assertEquals(60 * 60_000L, Budget.dayMs(limits, weekend = false, bonusMs = 0L))
+        assertEquals(90 * 60_000L, Budget.dayMs(limits, weekend = true, bonusMs = 0L))
+        assertEquals(75 * 60_000L, Budget.dayMs(limits, weekend = false, bonusMs = 15 * 60_000L))
     }
 
     @Test
     fun noLimitMeansNoBudgetWhateverWasGranted() {
-        assertNull(SessionGuard.budgetMs(Limits(), weekend = false, bonusMs = 15 * 60_000L))
-        assertNull(SessionGuard.budgetMs(Limits(sessionMinutes = 30), weekend = false, bonusMs = 0L))
+        assertNull(Budget.dayMs(Limits(), weekend = false, bonusMs = 15 * 60_000L))
+        assertNull(Budget.dayMs(Limits(sessionMinutes = 30), weekend = false, bonusMs = 0L))
     }
 
     @Test
@@ -62,7 +63,7 @@ class SessionGuardBudgetTest {
      */
     @Test
     fun noPeersMeansExactlyTheBehaviourTheAppAlreadyHad() {
-        val budget = SessionGuard.budgetMs(limits, weekend = false, bonusMs = 0L)!!
+        val budget = Budget.dayMs(limits, weekend = false, bonusMs = 0L)!!
         val own = 59 * 60_000L
         assertEquals(own, SessionGuard.spentMs(own, 0L))
         assert(SessionGuard.spentMs(own, 0L) < budget)

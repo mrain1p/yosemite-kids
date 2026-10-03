@@ -61,10 +61,10 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         guess_lock prefs across a restart. Never backed up,
 │   │                         never in config.json (guard 83)
 │   ├── WhitelistRepository.kt  The form-managed config as the one source of truth
-│   ├── SessionGuard.kt       Screen-time enforcement (budget, sittings, breaks,
-│   │                         blocked windows, grants). Prefs-backed, per kid;
-│   │                         its rules mirror has one writer, mirrorEveryKid
-│   │                         (guard 81).
+│   ├── SessionGuard.kt       The device's screen-time STATE over prefs, per kid
+│   │                         (sitting, lock, pass, tallies, grants); the rules
+│   │                         are ScreenTime's. Its rules mirror has one writer,
+│   │                         mirrorEveryKid (guard 81).
 │   ├── Pairing.kt            PairingStore (tokens, paired devices), LanServer (the
 │   │                         token-gated HTTP listener, bounded reads and a whole-
 │   │                         request deadline), LanClient (the phone side, replies
@@ -439,16 +439,17 @@ PlayerActivity.onCreate
 | Rule | Where set | Where enforced | Where shown |
 | --- | --- | --- | --- |
 | Daily budget: the plain cap (weekday/weekend minutes) or session length × sessions/day, whichever is smaller — `Budget.dayMs` | `Limits` in config, per kid | `SessionGuard.tick`/`checkStart` on a device; `HubPolicy.clock` for a browser, as one day total | TimeChip, "N min left" picker line, player chip, the browser's day bar |
-| Break between sittings, and "skip the next break" | `Limits.breakMinutes`, `breakPassUntilMillis` | `SessionGuard.checkStart/tick` (lockUntil). **Not on the hub** — a browser is never made to take a break | BlockedBanner, BlockedCard |
-| Blocked windows (bedtime…), and "skip tonight's" | `Limits.windows`, `TimeWindow.passUntilMillis` | `SessionGuard.activeWindow` (honours the skip and `allowListening`); `HubPolicy.clock` on the raw list (honours neither) | BlockedBanner, BlockedCard, listen-only card |
+| Break between sittings, and "skip the next break" | `Limits.breakMinutes`, `breakPassUntilMillis` | `ScreenTime.decide`/`afterTick`, over `SessionGuard`'s prefs (lockUntil, breakPassSpent) on a device. **Not on the hub** — a browser is never made to take a break | BlockedBanner, BlockedCard |
+| Blocked windows (bedtime…), and "skip tonight's" | `Limits.windows`, `TimeWindow.passUntilMillis` | `ScreenTime.activeWindow` through `SessionGuard` (honours the skip and `allowListening`); `HubPolicy.clock` on the raw list (honours neither) | BlockedBanner, BlockedCard, listen-only card |
 | Grants (+15/30/60) | `/grant` from a phone (fast) **and** `Whitelist.grants` in the config (durable, for the TV that was asleep); dedup by id, guard 21 | `SessionGuard.applyGrants` → `lift` (bonusMs, windowPassUntil); on the hub `Budget.bonusMs` only — a grant never waives a window there | KidNotices pill |
-| Pause — everyone, this kid, or this device; until midnight or until resumed (`PAUSE_UNTIL_RESUMED`) | `Limits.pausedUntilMillis` (family or kid), `Whitelist.devicePaused` (unit `dev.pause`) | `Whitelist.limitsFor` resolves the three to the latest; `isPaused` on a device, first thing in `HubPolicy.clock` on the hub (a browser has no device pause) | BlockedBanner, the kid's pill |
+| Pause — everyone, this kid, or this device; until midnight or until resumed (`PAUSE_UNTIL_RESUMED`) | `Limits.pausedUntilMillis` (family or kid), `Whitelist.devicePaused` (unit `dev.pause`) | `Whitelist.limitsFor` resolves the three to the latest; `ScreenTime.paused`, first thing on a device, and first thing in `HubPolicy.clock` on the hub (a browser has no device pause) | BlockedBanner, the kid's pill |
 | Minimum video length | `Limits.minVideoMinutes`, per kid | a listing filter on a device; a play refusal on the hub | — |
 | Per-channel multiplier | `WhitelistEntry.timeMultiplierPercent` | `tick(deltaMs * percent/100)` | Price tag on tiles |
 
-`SessionGuard.checkStart` is a *play attempt* (may spend a break pass, lifts
-lapsed locks, logs); `blockReason()` is its read-only twin for screens that
-only look.
+`SessionGuard.checkStart` is a *play attempt*: it keeps the state
+`ScreenTime.decide` hands back, so it may spend a break pass, lift a lapsed
+lock or start a fresh sitting, and it logs; `blockReason()` is its read-only
+twin for screens that only look, the same decision with the state thrown away.
 
 Everything above works from **one number**: `SessionGuard.spentTodayMs()` —
 this device's own tally plus whatever peers have reported for the same kid on

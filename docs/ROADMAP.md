@@ -1728,7 +1728,7 @@ fires: confirm the work is done, then delete the item and its row.
 | §9B home-load honesty | `function loadHome()` | code |
 | §9A extractor canary reaches the owner | `.github/workflows/extractor-smoke.yml` | path |
 | §9F TV service on a real TV | `class LanService` | code |
-| §10.2 one screen-time engine | `private fun liveWindows(` | code |
+| §10.2 the browser on the raw window list | `TimeWindows.activeAt(limits.windows` | code |
 | §10.3 the unmaking half | `suspend fun clearHub(` | code |
 | §10.4 one owner for a deleted kid | `const val PROFILE_NONE` | code |
 | §10.5 the hub keeps its index fresh | `suspend fun harvestPage1(` | code |

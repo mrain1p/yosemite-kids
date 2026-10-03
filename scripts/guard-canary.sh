@@ -333,10 +333,13 @@ canary 41 "$HUBSRV" \
   'sed -i "0,/securityHeaders(ex)/s//securityHeadersCanary(ex)/" "$HUBSRV"'
 
 
+# SessionGuard asks ScreenTime for the week now and has no isWeekend of its
+# own, so the second weekend test goes in beside the one function that
+# names the week.
 canary 50 "$GUARD" \
   "the day's allowance worked out a second time" \
   "computed outside Budget.kt" \
-  'sed -i "s/private fun isWeekend(): Boolean =/private fun isWeekend(): Boolean = Calendar.SATURDAY == 0 ||/" "$GUARD"'
+  'sed -i "/    private fun week(now: Long)/i\    private val canaryWeekend = Calendar.SATURDAY" "$GUARD"'
 
 
 canary 51 "$GUARD" \

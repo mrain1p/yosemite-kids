@@ -2,7 +2,6 @@ package io.yosemitekids.app.data
 
 import android.content.Context
 import io.yosemitekids.app.ui.KidWords
-import java.util.Calendar
 
 /**
  * This device's rules for one kid: the family's, the kid's own, and whether
@@ -22,24 +21,28 @@ internal fun Whitelist.limitsHere(context: Context, profileId: String?): Limits 
     limitsFor(profileId, PairingStore(context).deviceToken())
 
 /**
- * Enforces the parent's screen-time rules, configured in the settings UI
- * (see [Limits]).
+ * A device's half of the parent's screen-time rules (see [Limits]): the
+ * STATE, over this kid's preferences. The rules themselves are
+ * [ScreenTime]'s, in :core, where the hub decides them for a browser too —
+ * guard 84 holds this class to calling them rather than keeping its own.
  *
- * Model (no forfeiting):
- *  - Daily budget: the daily limit, or session minutes × the day's session
- *    count, whichever is smaller, plus today's grants ([Budget.dayMs]).
- *    Only actual watch time draws it down; stopping early wastes nothing.
- *  - The session length also caps one *sitting*: after that much
- *    continuous-ish watching, a break lock forces a rest — but only while a
- *    break length is set. Break "Off" = sittings merge freely; the daily
- *    budget and the blocked windows still apply.
- *  - A gap of the break length since last watching starts a fresh sitting.
- *  - Each [TimeWindow] (bedtime, school hours) blocks its clock stretch
- *    outright, whatever budget is left — unless it is marked "Allow
- *    listening", which blocks watching only and lets sound-only playback
- *    through (the minutes still draw the daily budget down).
- *  - Rules left unset simply don't apply — no rule has a hidden default; the
- *    parent's settings screen is the whole truth.
+ * What lives here, and only here:
+ *  - the rules mirror (`l_json`) and its one writer, [mirrorEveryKid];
+ *  - the day's tallies: this device's own minutes (`dailyWatchedMs`, read
+ *    only through [spentTodayMs]) and the peers' mirror;
+ *  - the sitting, as [ScreenTime.SittingState] in four keys —
+ *    `sittingWatchedMs`, `lastWatchAt`, `lockUntil`, `breakPassSpent`;
+ *  - grants, and the window pass they buy (`windowPassUntil`), which runs
+ *    from when THIS screen heard the grant: a television that slept through
+ *    the tap still gives the full minutes, and an older phone's id-less
+ *    grant never reaches the config, so the config alone cannot rebuild it.
+ *
+ * [checkStart] is a play *attempt*: what [ScreenTime.decide] hands back is
+ * kept, so it may spend a break pass, lift a lapsed lock, or start a fresh
+ * sitting. [blockReason] is its read-only twin for a screen that only looks.
+ * [tick] runs every five seconds of playback. Rules left unset simply do not
+ * apply — no rule has a hidden default; the parent's settings screen is the
+ * whole truth.
  */
 class SessionGuard(context: Context, private val profileSuffix: String = "") {
 
@@ -64,15 +67,6 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         /** Which of the two a kid reads, from the one question :core answers. */
         internal fun pausedMessage(l: Limits): String =
             if (l.pausedIndefinitely) PAUSED_OPEN_MESSAGE else PAUSED_MESSAGE
-
-        /**
-         * The day's allowance in ms, [Budget.dayMs]: the daily limit or
-         * sittings × length, whichever is smaller, plus [bonusMs]. Null when
-         * no limit is set. Pure, so a JVM test can hold a config-carried
-         * grant against the budget without a Context.
-         */
-        internal fun budgetMs(l: Limits, weekend: Boolean, bonusMs: Long): Long? =
-            Budget.dayMs(l, weekend, bonusMs)
 
         /**
          * Today's extra time from both places it can come from: the legacy
@@ -280,33 +274,6 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     }
 
     /**
-     * Parent timeout in force right now. Checked ahead of every other rule and
-     * not waivable by grants or bedtime passes — only the parent's Resume (which
-     * clears the field) or the deadline passing lifts it.
-     */
-    private fun isPaused(l: Limits): Boolean =
-        System.currentTimeMillis() < (l.pausedUntilMillis ?: 0L)
-
-    /**
-     * Parent's "skip the next break", still unspent. One break only, per
-     * device: the first break it waives writes the pass's own timestamp as
-     * spent, so the same pass never covers a second one here. Expires at
-     * midnight on its own (it's set to end-of-today and scrubbed on load).
-     */
-    private fun breakPassActive(l: Limits): Boolean {
-        val pass = l.breakPassUntilMillis ?: return false
-        return System.currentTimeMillis() < pass && prefs.getLong("breakPassSpent", 0) != pass
-    }
-
-    private fun spendBreakPass(l: Limits) {
-        prefs.edit().putLong("breakPassSpent", l.breakPassUntilMillis ?: return).apply()
-    }
-
-
-    /** Daily watch budget in ms (incl. parent-granted bonus), or null when not configured. */
-    private fun dailyBudgetMs(l: Limits): Long? = budgetMs(l, isWeekend(), bonusMs())
-
-    /**
      * Minutes counted against today's budget: this device's own tally, plus
      * whatever peers have reported for the same kid and the same day.
      *
@@ -459,6 +426,63 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
             .apply()
     }
 
+    // ---- the device's half of ScreenTime: state over prefs ----
+
+    /** The sitting as its four keys hold it, for [ScreenTime] to decide over. */
+    private fun sitting() = ScreenTime.SittingState(
+        sittingMs = prefs.getLong("sittingWatchedMs", 0),
+        lastWatchAt = prefs.getLong("lastWatchAt", 0),
+        lockUntil = prefs.getLong("lockUntil", 0),
+        breakPassSpentAt = prefs.getLong("breakPassSpent", 0)
+    )
+
+    /**
+     * What [ScreenTime] handed back, written only when it differs from what
+     * was read: [tick] runs every five seconds on the main thread, and most
+     * answers leave everything but the sitting where it was.
+     */
+    private fun saveSitting(before: ScreenTime.SittingState, after: ScreenTime.SittingState) {
+        if (before == after) return
+        prefs.edit()
+            .putLong("sittingWatchedMs", after.sittingMs)
+            .putLong("lastWatchAt", after.lastWatchAt)
+            .putLong("lockUntil", after.lockUntil)
+            .putLong("breakPassSpent", after.breakPassSpentAt)
+            .apply()
+    }
+
+    /** Where this screen's grant pass ends — a key, not the config; see [lift]. */
+    private fun windowPassUntil(): Long = prefs.getLong("windowPassUntil", 0)
+
+    /** The zone this device reads its windows and its weekend in: its own. */
+    private fun zone(): java.time.ZoneId = java.time.ZoneId.systemDefault()
+
+    /** [now] as the week the rules are asked in. */
+    private fun week(now: Long): ScreenTime.Week = ScreenTime.weekAt(now, zone())
+
+    /** [ScreenTime.decide] over this device's grants, its pass and its week. */
+    private fun decide(
+        l: Limits,
+        state: ScreenTime.SittingState,
+        spentMs: Long,
+        now: Long,
+        listening: Boolean,
+        multiplierPercent: Int
+    ): ScreenTime.Decision =
+        ScreenTime.decide(l, state, spentMs, bonusMs(), windowPassUntil(), now, week(now), listening, multiplierPercent)
+
+    /**
+     * What a child reads about [d], or null when watching may go on. A pause
+     * keeps its two sentences ([pausedMessage]); everything else is the code,
+     * the window's name and the reopening, handed to KidWords — the call the
+     * hub makes for a browser with the same three arguments.
+     */
+    private fun says(d: ScreenTime.Decision, l: Limits): String? = when (d.kind) {
+        ScreenTime.Kind.OK -> null
+        ScreenTime.Kind.PAUSED -> pausedMessage(l)
+        else -> KidWords.refusal(d.kind.code, d.window?.label, d.reopensAt?.let(::timeOf))
+    }
+
     // ---- enforcement ----
 
     /**
@@ -488,38 +512,14 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         rolloverIfNewDay()
         val l = limits()
         val now = System.currentTimeMillis()
-
-        if (isPaused(l)) return pausedMessage(l)
-        activeWindow(l, listening)?.let { return windowMessage(l, it, listening) }
-
-        val lockUntil = prefs.getLong("lockUntil", 0)
-        if (l.breakMinutes == null) {
-            // The break rule was turned off while a lock was armed — the parent
-            // did that to end the lockout, so honor it now, not at midnight.
-            // The sitting counter goes too: it only feeds the lock, and letting
-            // it accumulate would spring an instant lock if the rule comes back.
-            if (lockUntil != 0L || prefs.getLong("sittingWatchedMs", 0) != 0L) {
-                prefs.edit().putLong("lockUntil", 0).putLong("sittingWatchedMs", 0).apply()
-            }
-        } else if (now < lockUntil) {
-            // Skip mid-break lifts the running break — that's the one the
-            // parent is looking at.
-            if (breakPassActive(l)) {
-                spendBreakPass(l)
-                prefs.edit().putLong("lockUntil", 0).putLong("sittingWatchedMs", 0).apply()
-            } else {
-                return KidWords.breakUntil(timeOf(lockUntil))
-            }
-        }
-
-        startFreshSittingAfterGap(l, now)
-
-        if (multiplierPercent > 0) dailyBudgetMs(l)?.let { budget ->
-            if (spentTodayMs(l) >= budget) {
-                return KidWords.refusal("out-of-time")
-            }
-        }
-        return null
+        val before = sitting()
+        val d = decide(l, before, spentTodayMs(l), now, listening, multiplierPercent)
+        // An attempt keeps what the engine handed back: a pass spent over a
+        // running break, a lapsed or switched-off lock lifted, a fresh sitting
+        // after a gap. A pause and a window hand the state back untouched, so
+        // neither spends the pass a parent meant for a break.
+        saveSitting(before, d.state)
+        return says(d, l)
     }
 
     /**
@@ -537,43 +537,48 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         rolloverIfNewDay()
         val l = limits()
         val now = System.currentTimeMillis()
-        // A pause longer than the break inside the player is a break too —
-        // the same rule checkStart and remainingMs apply, read against the
-        // *previous* watch time, so it must run before that is overwritten.
-        startFreshSittingAfterGap(l, now)
-        prefs.edit().putLong("lastWatchAt", now).apply()
+        val before = sitting()
+        // A pause longer than the break inside the player is a break too, read
+        // against the *previous* watch, so the sitting is settled before this
+        // tick moves it.
+        val settled = ScreenTime.settle(l, before, now)
 
-        // Mid-playback too: the pushed config lands, the next tick stops the video.
-        if (isPaused(l)) return pausedMessage(l)
-        activeWindow(l, listening)?.let { return windowMessage(l, it, listening) }
+        // Mid-playback too: the pushed config lands, the next tick stops the
+        // video. The pause and the windows are asked before anything is counted.
+        val gate = decide(l, settled, spentTodayMs(l), now, listening, multiplierPercent)
+        when (gate.kind) {
+            ScreenTime.Kind.PAUSED, ScreenTime.Kind.WINDOW -> {
+                saveSitting(before, settled.copy(lastWatchAt = now))
+                return says(gate, l)
+            }
+            // Cannot arise while playing - the player stopped when the break
+            // armed - and stopping is the honest answer if it does.
+            ScreenTime.Kind.BREAK -> {
+                saveSitting(before, settled)
+                return says(gate, l)
+            }
+            else -> Unit
+        }
 
         // The read half of the one write. Everything else in this file asks
         // spentTodayMs(); this is where the device's own tally is raised, and
         // the comparison below still goes through the summand, so the enforcer
         // and every screen work from one number.
         val own = ownWatchedMs() + deltaMs
-        val sitting = prefs.getLong("sittingWatchedMs", 0) + deltaMs
-        prefs.edit().putLong("dailyWatchedMs", own).putLong("sittingWatchedMs", sitting).apply()
+        prefs.edit().putLong("dailyWatchedMs", own).apply()
 
-        if (multiplierPercent > 0) dailyBudgetMs(l)?.let { budget ->
-            if (spentMs(own, peerSpentMs(l)) >= budget) return KidWords.refusal("out-of-time")
+        val after = decide(l, settled, spentMs(own, peerSpentMs(l)), now, listening, multiplierPercent)
+        if (after.kind == ScreenTime.Kind.OUT_OF_TIME) {
+            // The day's end is the truer sentence when it and the cap land on
+            // one tick, as it always was; the sitting still counts what played.
+            saveSitting(before, settled.copy(sittingMs = settled.sittingMs + deltaMs, lastWatchAt = now))
+            return says(after, l)
         }
-        // No break rule → nothing to arm; the sitting cap only exists to force
-        // a rest of the configured length. The daily budget above still caps
-        // the day, so this isn't unlimited watching.
-        val breakLen = l.breakMinutes ?: return null
-        val sittingCapMs = l.sessionMinutes?.let { it * 60_000L } ?: return null
-        if (sitting >= sittingCapMs) {
-            // The parent's skip: no lock, a fresh sitting, and the film plays
-            // on. The daily budget above still caps the day.
-            if (breakPassActive(l)) {
-                spendBreakPass(l)
-                prefs.edit().putLong("sittingWatchedMs", 0).apply()
-                return null
-            }
-            prefs.edit().putLong("lockUntil", now + breakLen * 60_000L).apply()
-            return KidWords.breakStarting()
-        }
+        // The sitting's own arithmetic: at the cap an unspent pass waives the
+        // break once and the film plays on; otherwise the break arms now.
+        val t = ScreenTime.afterTick(l, settled, deltaMs, now)
+        saveSitting(before, t.state)
+        if (t.armed) return KidWords.breakStarting()
         return null
     }
 
@@ -591,7 +596,8 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
 
     /**
      * The same answer, one entry per rule that could stop playback, each
-     * saying which clock it counts on ([LimitKind]).
+     * saying which clock it counts on ([LimitKind]) — [ScreenTime.remaining]
+     * over this device's state.
      *
      * [remainingMs] is the minimum of these, so the two can never disagree.
      * This is the shape the chrome needs: a caller that only knows the
@@ -603,43 +609,10 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     fun remainingAll(multiplierPercent: Int = 100, listening: Boolean = false): List<Remaining> {
         rolloverIfNewDay()
         val l = limits()
-        // A parent timeout is the whole answer: no other rule can give time
-        // back while it stands, and nothing about it ticks.
-        if (isPaused(l)) return listOf(Remaining(0, LimitKind.PAUSED))
-        val candidates = mutableListOf<Remaining>()
-        if (multiplierPercent > 0) {
-            dailyBudgetMs(l)?.let { budget ->
-                candidates += Remaining(
-                    (budget - spentTodayMs(l))
-                        .coerceAtLeast(0) * 100 / multiplierPercent,
-                    LimitKind.BUDGET
-                )
-            }
-            // The sitting cap only counts while it can actually lock (break
-            // set, and no unspent skip waiting to waive it). A break-length
-            // gap since the last watch means the next press starts a fresh
-            // sitting (see startFreshSittingAfterGap) — read it that way here
-            // too, or the home chip says "less than a minute" right after a
-            // break the kid has fully served.
-            // Bound locally: `breakMinutes` is now a public property of another
-            // module, which Kotlin will not smart-cast across.
-            val breakMins = l.breakMinutes
-            if (breakMins != null && !breakPassActive(l)) l.sessionMinutes?.let { cap ->
-                val gapMs = breakMins * 60_000L
-                val lastWatch = prefs.getLong("lastWatchAt", 0)
-                val sitting =
-                    if (lastWatch > 0 && System.currentTimeMillis() - lastWatch >= gapMs) 0L
-                    else prefs.getLong("sittingWatchedMs", 0)
-                candidates += Remaining(
-                    (cap * 60_000L - sitting).coerceAtLeast(0) * 100 / multiplierPercent,
-                    LimitKind.SITTING
-                )
-            }
-        }
-        msUntilWindow(l, listening)?.let {
-            candidates += Remaining(it.coerceAtLeast(0), LimitKind.WINDOW)
-        }
-        return candidates
+        val now = System.currentTimeMillis()
+        return ScreenTime.remaining(
+            l, sitting(), spentTodayMs(l), bonusMs(), windowPassUntil(), now, week(now), listening, multiplierPercent
+        )
     }
 
     /**
@@ -653,52 +626,14 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     /**
      * What would stop a play press right now, phrased for the kid, or null when
      * nothing would — the home screen's banner. A read-only twin of
-     * [checkStart]: that one is a *play attempt* and spends a break pass, lifts
-     * a lapsed lock and logs, none of which a screen that merely looks may do.
+     * [checkStart]: the same decision with its state thrown away, because that
+     * one is a *play attempt* that spends a break pass, lifts a lapsed lock and
+     * logs, none of which a screen that merely looks may do.
      */
     fun blockReason(multiplierPercent: Int = 100): String? {
         rolloverIfNewDay()
         val l = limits()
-        val now = System.currentTimeMillis()
-        if (isPaused(l)) return pausedMessage(l)
-        activeWindow(l)?.let { return windowMessage(l, it) }
-        val lockUntil = prefs.getLong("lockUntil", 0)
-        if (l.breakMinutes != null && now < lockUntil && !breakPassActive(l)) {
-            return KidWords.breakUntil(timeOf(lockUntil))
-        }
-        if (multiplierPercent > 0) dailyBudgetMs(l)?.let { budget ->
-            if (spentTodayMs(l) >= budget) {
-                return KidWords.refusal("out-of-time")
-            }
-        }
-        return null
-    }
-
-    /** Clock ms until the next window closes playback, or null when there are none. */
-    private fun msUntilWindow(l: Limits, listening: Boolean): Long? {
-        val windows = liveWindows(l, listening)
-        if (windows.isEmpty()) return null
-        val now = System.currentTimeMillis()
-        val cal = Calendar.getInstance()
-        val day = cal.get(Calendar.DAY_OF_WEEK)
-        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        return if (TimeWindows.activeAt(windows, day, nowMin) != null) {
-            // Inside a window only a grant keeps playback alive, and only for
-            // the minutes it bought.
-            (prefs.getLong("windowPassUntil", 0) - now).coerceAtLeast(0)
-        } else {
-            (TimeWindows.minutesUntilNextStart(windows, day, nowMin) ?: return null) * 60_000L
-        }
-    }
-
-    /** A break-length gap since last watching starts a new sitting (nothing lost).
-     *  No break rule → no sitting rhythm to reset (checkStart zeroes it instead). */
-    private fun startFreshSittingAfterGap(l: Limits, now: Long) {
-        val gapMs = l.breakMinutes?.let { it * 60_000L } ?: return
-        val lastWatch = prefs.getLong("lastWatchAt", 0)
-        if (lastWatch > 0 && now - lastWatch >= gapMs) {
-            prefs.edit().putLong("sittingWatchedMs", 0).apply()
-        }
+        return says(decide(l, sitting(), spentTodayMs(l), System.currentTimeMillis(), false, multiplierPercent), l)
     }
 
     // ---- clock helpers ----
@@ -773,7 +708,8 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
      */
     fun dailyBudgetMin(l: Limits, grants: List<Grant> = emptyList()): Int? {
         applyGrants(grants)
-        return budgetMs(l, isWeekend(), bonusMs())?.let { (it / 60_000L).toInt() }
+        return decide(l, sitting(), spentTodayMs(l), System.currentTimeMillis(), false, 100)
+            .today?.let { (it.budgetMs / 60_000L).toInt() }
     }
 
     /**
@@ -793,9 +729,10 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
      */
     fun remainingTodayMin(l: Limits, grants: List<Grant> = emptyList()): Int? {
         applyGrants(grants)
-        if (isPaused(l)) return 0
-        val budget = budgetMs(l, isWeekend(), bonusMs()) ?: return null
-        return ((budget - spentTodayMs(l)).coerceAtLeast(0) / 60_000L).toInt()
+        val now = System.currentTimeMillis()
+        if (ScreenTime.paused(l, now)) return 0
+        return decide(l, sitting(), spentTodayMs(l), now, false, 100)
+            .today?.let { (it.leftMs / 60_000L).toInt() }
     }
 
     /** yyyyMMdd → minutes watched, for the trend chart (excludes today). */
@@ -824,8 +761,8 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
          * Here rather than left to the caller because the caller got it
          * wrong: the parent's kid page subtracted `watchedTodayMin` from
          * `budgetTodayMin` itself, which is the same arithmetic without the
-         * one line [remainingTodayMin] has always had — `if (isPaused(l))
-         * return 0` — so the card could offer a paused child twenty minutes
+         * one line [remainingTodayMin] has always had — a pause returns 0 —
+         * so the card could offer a paused child twenty minutes
          * while every enforcing path refused them. It also truncated both
          * halves before subtracting, where the enforcer subtracts in
          * milliseconds and truncates once: 90 minutes of budget against 44
@@ -840,52 +777,41 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         rolloverIfNewDay()
         val l = limits()
         val now = System.currentTimeMillis()
-        // A lock left over from before the break rule was disabled is dead
-        // (checkStart clears it on the next play attempt) — don't report it.
-        val lockUntil = if (l.breakMinutes == null) 0 else prefs.getLong("lockUntil", 0)
-        val budget = dailyBudgetMs(l)
+        val raw = sitting()
+        // Settled, so a lock left from before the break rule was switched off,
+        // a break already served or one a pass would lift reads as the next
+        // play attempt will find it — not as the keys still hold it.
+        val st = ScreenTime.settle(l, raw, now)
         val watched = spentTodayMs(l)
-        val blocking = activeWindow(l)
-        val state = when {
-            isPaused(l) -> "Paused by parent"
+        val d = decide(l, raw, watched, now, false, 100)
+        val budget = d.today?.budgetMs
+        // In the engine's order, so a break the child is told about comes
+        // ahead of the day's end, as it does on the child's own screen.
+        val state = when (d.kind) {
+            ScreenTime.Kind.PAUSED -> "Paused by parent"
             // The parent's stats screen shows this next to what's playing, so a
             // bedtime that lets a story through has to say so — otherwise it
             // reads as "Bedtime" while the kid is audibly still listening.
-            blocking != null ->
-                if (blocking.allowListening) "${blocking.label} (listening)" else blocking.label
-            budget != null && watched >= budget -> "Daily limit reached"
-            now < lockUntil -> "On a break"
+            ScreenTime.Kind.WINDOW ->
+                d.window?.let { if (it.allowListening) "${it.label} (listening)" else it.label } ?: "Can watch"
+            ScreenTime.Kind.BREAK -> "On a break"
+            ScreenTime.Kind.OUT_OF_TIME -> "Daily limit reached"
             else -> "Can watch"
         }
         return Snapshot(
             watchedTodayMin = (watched / 60_000).toInt(),
             budgetTodayMin = budget?.let { (it / 60_000).toInt() },
             remainingTodayMin = budget?.let {
-                if (isPaused(l)) 0 else (((it - watched).coerceAtLeast(0L)) / 60_000L).toInt()
+                if (ScreenTime.paused(l, now)) 0 else (((it - watched).coerceAtLeast(0L)) / 60_000L).toInt()
             },
             // Through the one sum, or the stats screen would count the LAN
             // grants and not the config-carried ones (guard 16).
             bonusTodayMin = (bonusMs() / 60_000).toInt(),
-            sittingWatchedMin = (prefs.getLong("sittingWatchedMs", 0) / 60_000).toInt(),
+            sittingWatchedMin = (st.sittingMs / 60_000).toInt(),
             sittingCapMin = l.sessionMinutes,
             state = state,
-            breakUntil = lockUntil.takeIf { it > now }?.let { timeOf(it) }
+            breakUntil = ScreenTime.breakEndsAt(l, st, now)?.let(::timeOf)
         )
-    }
-
-    private fun isWeekend(): Boolean =
-        Budget.isWeekend(Calendar.getInstance().get(Calendar.DAY_OF_WEEK))
-
-    /**
-     * Windows still in force: a parent's pass takes one out for its occurrence,
-     * and while [listening] (sound only, screen off) the ones marked "Allow
-     * listening" don't apply — see [TimeWindow.allowListening].
-     */
-    private fun liveWindows(l: Limits, listening: Boolean = false): List<TimeWindow> {
-        val now = System.currentTimeMillis()
-        return l.windows.filter {
-            now >= (it.passUntilMillis ?: 0L) && !(listening && it.allowListening)
-        }
     }
 
     /**
@@ -901,41 +827,11 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
     fun listenOnlyWindow(): TimeWindow? {
         rolloverIfNewDay()
         val l = limits()
-        if (isPaused(l)) return null
-        val blocking = activeWindow(l) ?: return null
-        return blocking.takeIf { activeWindow(l, listening = true) == null }
-    }
-
-    /** The window blocking playback right now, or null. */
-    private fun activeWindow(l: Limits, listening: Boolean = false): TimeWindow? {
-        // A grant waives every window for the minutes it bought — a parent
-        // handing out 20 more minutes at 19:40 means them, not "except bedtime".
-        if (System.currentTimeMillis() < prefs.getLong("windowPassUntil", 0)) return null
-        val cal = Calendar.getInstance()
-        return TimeWindows.activeAt(
-            liveWindows(l, listening),
-            cal.get(Calendar.DAY_OF_WEEK),
-            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        )
-    }
-
-    /**
-     * Names the window and says when it lifts — "when can I watch again" is the
-     * question a blocked kid actually has, and the reopening time answers it
-     * even when the label ("School hours") wouldn't.
-     */
-    private fun windowMessage(l: Limits, w: TimeWindow, listening: Boolean = false): String {
-        val cal = Calendar.getInstance()
-        val mins = TimeWindows.blockedForMin(
-            liveWindows(l, listening),
-            cal.get(Calendar.DAY_OF_WEEK),
-            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        )
-        // Overlapping windows chain, so the time comes from the chain, not from
-        // this window's own end — otherwise we'd promise a reopening that the
-        // very next window immediately takes back. The sentence is KidWords':
-        // this spelled its own two for a season, past guard 51's pattern.
-        return KidWords.refusal("window", w.label, mins?.let { timeOf(System.currentTimeMillis() + it * 60_000L) })
+        val now = System.currentTimeMillis()
+        if (ScreenTime.paused(l, now)) return null
+        val w = week(now)
+        val strict = ScreenTime.activeWindow(l, windowPassUntil(), now, w, listening = false) ?: return null
+        return strict.takeIf { ScreenTime.activeWindow(l, windowPassUntil(), now, w, listening = true) == null }
     }
 
     /**
@@ -945,8 +841,5 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
      * are, so a banner and the pill under it name one time one way.
      */
     private fun timeOf(epochMs: Long): String =
-        KidWords.clock(
-            ScreenTime.weekAt(epochMs, java.time.ZoneId.systemDefault()).minuteOfDay,
-            android.text.format.DateFormat.is24HourFormat(appContext)
-        )
+        KidWords.clock(week(epochMs).minuteOfDay, android.text.format.DateFormat.is24HourFormat(appContext))
 }
