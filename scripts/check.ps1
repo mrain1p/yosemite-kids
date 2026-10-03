@@ -1549,7 +1549,7 @@ if ($rowRules.Count -gt 0) {
 #         and only that one: a parent sending a video lifts screening by
 #         sending it, and the player's deep check still runs at the press.
 $halfFilter = @(Get-ChildItem -Recurse -Include *.kt -Path app/src/main, crawl/src/main, hub/src/main/kotlin |
-    Where-Object { $_.Name -ne "MainActivity.kt" } | ForEach-Object {
+    Where-Object { $_.FullName -notmatch '[\\/]ui[\\/]MainActivity\.kt$' } | ForEach-Object {
         $halfFile = $_
         Get-Content $halfFile.FullName |
             Select-String -CaseSensitive -SimpleMatch -Pattern 'isBlockedFor(' |
@@ -1559,10 +1559,20 @@ $halfFilter = @(Get-ChildItem -Recurse -Include *.kt -Path app/src/main, crawl/s
 if ($halfFilter.Count -gt 0) {
     Fail-Guard "decides what a kid sees without KidFilter: isBlockedFor answers only the block half, and a row filtered by it alone skips the length rule and screening. Use KidFilter.passes. Found: $($halfFilter -join '; ')"
 }
+#         The exemption is one call, not one file: MainActivity is the kid's
+#         own home activity, and a second filter there - a deep link, a
+#         notification row - is the same half-filter with an alibi.
+$castFile = "app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt"
+$castCalls = @(Get-Content $castFile | Where-Object { $_ -notmatch '^\s*(//|\*)' -and $_.Contains('isBlockedFor(') })
+if ($castCalls.Count -gt 1) {
+    Fail-Guard "$castFile has $($castCalls.Count) isBlockedFor calls; 46(d) exempts only the cast handler's one. Any other kid-facing filter there uses KidFilter.passes."
+}
 #     (e) The three files that judge rows still go through it. A file that
-#         stops naming KidFilter has stopped filtering, or filters by hand.
+#         stops naming KidFilter has stopped filtering, or filters by hand -
+#         and an import left behind names it without filtering anything, so
+#         import lines count no more than comments do.
 foreach ($judge in @("app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt", "app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt")) {
-    $named = @(Get-Content $judge | Where-Object { $_ -notmatch '^\s*(//|\*)' -and $_.Contains("KidFilter") })
+    $named = @(Get-Content $judge | Where-Object { $_ -notmatch '^\s*(//|\*|import\s)' -and $_.Contains("KidFilter") })
     if ($named.Count -eq 0) {
         Fail-Guard "$judge no longer names KidFilter. It draws or answers rows a child sees, and KidFilter is the one filter they all run."
     }
@@ -2633,11 +2643,14 @@ if ($records.Count -eq 0) { Fail-Guard "guard 69 read no controls out of $settin
 $notOnWeb = @()
 foreach ($rec in $records) {
     $id = [regex]::Match($rec, '"([^"]*)"').Groups[1].Value
-    $by = [regex]::Match($rec, 'honouredBy = ([A-Za-z_]+(\([^)]*\))?)')
+    #     The whole value, up to the next , or ) - not its leading name alone,
+    #     or `KID_FACES - FACE_WEB` read as KID_FACES (every face, no gap) and
+    #     never reached the refusal below.
+    $by = [regex]::Match($rec, 'honouredBy = ([A-Za-z_]+(\([^)]*\))?)([^,)]*)')
     if (-not $by.Success) {
         Fail-Guard "the control `"$id`" declares no honouredBy. Every control says which kid faces obey it - KID_FACES, a listOf the FACE_ constants - or that none does (PARENT_ONLY). An opt-in declaration is how two switches the browser ignored went unseen."
     }
-    $spelled = $by.Groups[1].Value
+    $spelled = ($by.Groups[1].Value + $by.Groups[3].Value).TrimEnd()
     $web = $false; $gap = $true; $parent = $false
     if ($spelled -eq 'KID_FACES') { $web = $true; $gap = $false }
     elseif ($spelled -eq 'PARENT_ONLY') { $parent = $true }

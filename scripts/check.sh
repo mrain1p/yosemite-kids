@@ -1384,11 +1384,20 @@ half_filter=$(grep -rn "isBlockedFor(" --include=*.kt app/src/main crawl/src/mai
 [ -z "$half_filter" ] ||
   guard_fail "decides what a kid sees without KidFilter: isBlockedFor answers only the block half, and a row filtered by it alone skips the length rule and screening. Use KidFilter.passes. Found:
 $half_filter"
+#         The exemption is one call, not one file: MainActivity is the kid's
+#         own home activity, and a second filter there - a deep link, a
+#         notification row - is the same half-filter with an alibi.
+cast_file=app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt
+cast_calls=$(grep -vE "^[[:space:]]*(//|\*)" "$cast_file" | grep -c "isBlockedFor(" || true)
+[ "${cast_calls:-0}" -le 1 ] ||
+  guard_fail "$cast_file has $cast_calls isBlockedFor calls; 46(d) exempts only the cast handler's one. Any other kid-facing filter there uses KidFilter.passes."
 #     (e) The three files that judge rows still go through it. A file that
-#         stops naming KidFilter has stopped filtering, or filters by hand.
+#         stops naming KidFilter has stopped filtering, or filters by hand -
+#         and an import left behind names it without filtering anything, so
+#         import lines count no more than comments do.
 #         Counted with -c, never grep -q behind a pipe (EPIPE, see above).
 for judge in app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt; do
-  named=$(grep -vE "^[[:space:]]*(//|\*)" "$judge" | grep -cF "KidFilter" || true)
+  named=$(grep -vE "^[[:space:]]*(//|\*|import[[:space:]])" "$judge" | grep -cF "KidFilter" || true)
   [ "${named:-0}" -gt 0 ] ||
     guard_fail "$judge no longer names KidFilter. It draws or answers rows a child sees, and KidFilter is the one filter they all run."
 done
@@ -2322,7 +2331,10 @@ static_owners=" $(awk '
   guard_fail "guard 69 gathered nothing from the hub's kid path or from :core and :crawl; it is blind."
 honour_records=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$settings_manifest" | sed -n "/val sections: List<SettingsSection> = listOf(/,/val NOT_A_CONTROL/p" | tr "\n" " " | sed -E "s/SettingsSection[(]/\n@S /g; s/SettingsControl[(]/\n@C /g" | grep "^@C " || true)
 [ -n "$honour_records" ] || guard_fail "guard 69 read no controls out of $settings_manifest; it is blind."
-re_by='honouredBy = ([A-Za-z_]+(\([^)]*\))?)'
+#     The whole value, up to the next , or ) - not its leading name alone,
+#     or `KID_FACES - FACE_WEB` read as KID_FACES (every face, no gap) and
+#     never reached the refusal below.
+re_by='honouredBy = ([A-Za-z_]+(\([^)]*\))?)([^,)]*)'
 re_why='honourWhy = "([^"]*)"'
 re_writes='writes = "([A-Za-z.]+)"'
 re_via='honouredVia = listOf\(([^)]*)\)'
@@ -2332,7 +2344,7 @@ while IFS= read -r rec; do
   rest=${rec#*$q}; id=${rest%%$q*}
   [[ $rec =~ $re_by ]] ||
     guard_fail "the control $q$id$q declares no honouredBy. Every control says which kid faces obey it - KID_FACES, a listOf the FACE_ constants - or that none does (PARENT_ONLY). An opt-in declaration is how two switches the browser ignored went unseen."
-  spelled=${BASH_REMATCH[1]}
+  spelled="${BASH_REMATCH[1]}${BASH_REMATCH[3]}"; spelled=${spelled%"${spelled##*[![:space:]]}"}
   web=0; gap=1; parent=0
   case "$spelled" in
     KID_FACES) web=1; gap=0 ;;

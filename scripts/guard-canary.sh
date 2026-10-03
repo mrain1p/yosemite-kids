@@ -271,6 +271,8 @@ KIDSURF=core/src/main/kotlin/io/yosemitekids/app/ui/KidSurface.kt
 SAFETEXT=core/src/main/kotlin/io/yosemitekids/app/data/SafeText.kt
 HUBWEB=hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
 HUBPOLICY=hub/src/main/kotlin/io/yosemitekids/hub/HubPolicy.kt
+WATCHMETER=hub/src/main/kotlin/io/yosemitekids/hub/HubWatchMeter.kt
+MAINACT=app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt
 RAILS=app/src/main/java/io/yosemitekids/app/ui/PlaylistShelves.kt
 HUBCRAWL=hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt
 # Built from parts so the doc-path guard in check.sh does not look for a plan
@@ -352,6 +354,21 @@ canary 46 "$VM" \
   "the length rule spelled out again in the ViewModel" \
   "a row rule spelled outside KidFilter" \
   'sed -i "/private fun kidFilter(): KidFilter/i\    private fun canaryShort(v: Video) = v.durationSeconds in 1 until 60L" "$VM"'
+
+# Clause (d)'s exemption is the cast handler's one call, not the whole file:
+# a second half-filter in MainActivity, the kid's own home activity.
+canary 46 "$MAINACT" \
+  "a second blocks-only filter hiding in the file the cast handler lives in" \
+  "46(d) exempts only the cast handler's one" \
+  'sed -i "/^class MainActivity/i\private fun canaryHalf(c: io.yosemitekids.app.data.Whitelist, v: String) = c.isBlockedFor(v, null)" "$MAINACT"'
+
+# Clause (e): the player stops filtering and its import stays behind. Every
+# mention outside the import is renamed, comments included, so only an
+# import line still names KidFilter - which names it and filters nothing.
+canary 46 "$PLAYER" \
+  "the player filtering nothing, with only its import left naming KidFilter" \
+  "no longer names KidFilter" \
+  'sed -i "/^import /!s/KidFilter/KidFiltre/g" "$PLAYER"'
 
 
 # SessionGuard asks ScreenTime for the week now and has no isWeekend of its
@@ -539,6 +556,14 @@ canary 69 "$SETTINGS" \
   "nothing on the hub's kid path calls KidReach.of(" \
   'sed -i "s/listOf(\"KidFilter.of\")/listOf(\"KidReach.of\")/" "$SETTINGS"'
 
+# An expression in honouredBy. It compiles and passes SettingsSurfaceTest,
+# and the guard once read only its leading name - KID_FACES, every face, no
+# gap - so the browser's gap went unprinted and the refusal never ran.
+canary 69 "$SETTINGS" \
+  "a face taken out of honouredBy by arithmetic the guard could not read" \
+  "spells honouredBy as KID_FACES - FACE_WEB" \
+  'sed -i "/\"listing-page-size\"/,/^                )/s/honouredBy = KID_FACES/honouredBy = KID_FACES - FACE_WEB/" "$SETTINGS"'
+
 canary 71 "$RAILS" \
   "the playlist strip's placeholder in keys of its own" \
   "wanted key" \
@@ -668,12 +693,14 @@ canary 83 "$SETTINGSUI" \
   "finds no code-line call matching" \
   'sed -i "s/settings[.]checkPin(pin)/settings.verifyPinCanary(pin)/" "$SETTINGSUI"'
 
-# One screen-time engine: the hub deciding a browser's clock half without
-# it, which is the subset the browser ran for a season with nothing to say so.
-canary 84 "$HUBPOLICY" \
-  "the browser judged by a second engine again" \
-  "HubPolicy no longer decides the clock half through ScreenTime.decide" \
-  'sed -i "s/ScreenTime[.]decide(/ScreenTimeCanary.decide(/" "$HUBPOLICY"'
+# One screen-time engine: the browser's sitting moved by something other
+# than it. Not HubPolicy's ScreenTime.decide any more: guard 69 now requires
+# that call through honouredVia and runs first, so renaming it fails the gate
+# with 69's message and never reaches 84's. No honouredVia names afterTick.
+canary 84 "$WATCHMETER" \
+  "the browser's sitting measured by a second engine again" \
+  "HubWatchMeter no longer measures a browser's sitting through ScreenTime.afterTick" \
+  'sed -i "s/ScreenTime[.]afterTick(/ScreenTimeCanary.afterTick(/" "$WATCHMETER"'
 
 # The other half: a window tested beside the engine, on the device, which is
 # exactly how SessionGuard and HubPolicy came to answer two different ways.
