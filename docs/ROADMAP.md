@@ -1231,34 +1231,49 @@ home's can grant a day no screen counts; the hub could date one by
 
 ### 10.3 Credentials get an unmaking half, and "revoked" gets a word
 
-**Why.** `HOW-IT-WORKS.md` §2.3: "Disconnect the hub" POSTs `/admin-leave`,
-a `DEVICE_ONLY` route, so the hub answers 404 and the PARENT enrolment —
-still served the API key — lives forever; `LanClient.clearHub` wraps
-`/leave-hub` and has no caller, so removing a hub leaves every TV pointed at
-it; a sole admin unpairing a TV gets `409 last admin`, forgets the TV anyway,
-and a reinstalled phone then lands in *pending* with nobody to approve it; a
-revoked phone reads "Offline — open Yosemite Kids on it" because `fullStatus`
-collapses the 403 to null; pending pairing requests are visible only inside
-one device's page although `DeviceFleet.refreshOne` already holds them for
-every device.
+**Why.** `HOW-IT-WORKS.md` §2.3. What is still open: a sole admin unpairing
+a TV gets `409 last admin`, forgets the TV anyway, and a reinstalled phone
+then lands in *pending* with nobody to approve it; pending pairing requests
+are visible only inside one device's page although `DeviceFleet.refreshOne`
+already holds them for every TV; the phone lists nothing of what it holds;
+and the Disconnect cannot yet offer "everywhere", nor say what an older hub
+or a switched-off TV answered. The hub half and the revoked state landed
+(the Done bullets below).
 
 **Design.**
 
-- **Self-revoke on the hub.** `POST /leave` as a device route, authenticated
-  by the very token it revokes, JSON-only and `Origin`-free like `/sync-now`;
-  `HubTokens.revokeSelf(token)`. `LanClient.leave` sends `/leave` to a hub
-  and `/admin-leave` to a device. "Disconnect the hub" first `clearHub`s
-  every paired TV (best effort, reported as "told 2 of 3 TVs"), then revokes
-  its own enrolment.
+- **The first-admin bootstrap, decided in one place.** **Done** (0ad4e74):
+  `LanServer.pairVerdict` (KNOWN, PENDING, BOOTSTRAP, CLOSED; only BOOTSTRAP
+  grants), `pairGate` and `isPairToken`, pure and pinned by
+  `PairBootstrapTest`; `PairingWindow` takes its clock. Guard 89: one reader
+  of the window, on the verdict's line, and two callers of `approvePhone`.
+  The TV's ungated settings screen is a recorded decision (HOW-IT-WORKS §2.1).
+- **Self-revoke on the hub.** **Done** (0808aae, 4f785bc): `POST /unenrol`,
+  not `/leave` — the JDK server matches contexts by prefix, and `/leave-hub`
+  must stay a `DEVICE_ONLY` 404 — authenticated by the token it revokes,
+  JSON-only and `Origin`-free; `HubTokens.revokeSelf` removes the caller's
+  own enrolment and nobody else's, and the hub names it in the Device log.
+  `LanClient.leave` dispatches on `isHub` and answers a `LeaveAnswer`. A TV
+  told `/leave-hub` unenrols itself with its own token.
+  `HubEnrolment.leave(everywhere)` tells every managed device first and owes
+  the ones that were off (`hub_leave_owed`, settled by the sweep). Guard 90.
+  Left for the UI step: the two-choice dialog ("Stop using it everywhere" or
+  "Just this phone", reported as "told 2 of 3"); today's Disconnect is just
+  this phone, and the `LeaveAnswer` it gets is not yet shown.
 - **The sole-admin trap.** When `/admin-leave` answers 409 the phone keeps the
   device and says why: "This phone is the only one that manages the TV.
   Approve another phone first, or reinstall on the TV to start over."
-- **A fourth device state.** `DeviceSync.Revoked(code)`: `fullStatus`
-  returns a typed refusal for 401/403 instead of null; the row reads "This
-  device no longer trusts this phone — scan its QR again" (a hub: "Rejoin it
-  under App, hub & backup"); `rediscover` stops scanning for a revoked
-  device. The same state feeds the hub's report ring, so the console's
-  Devices page says it too.
+- **A fourth device state.** **Done** (4f785bc): `fullStatus` returns a
+  `StatusAnswer` (Ok, Refused, Unreachable) and the fleet holds a refusal as
+  `DeviceSync.Revoked`; rows read "No longer trusts this phone" ("No longer
+  knows this phone" for a hub) and the device page says to scan the QR again
+  or rejoin. A refusal earns one /24 sweep and one Diag line per episode
+  (`RefusalEpisodes`) — not zero, because a TV that moved can leave a sibling
+  answering 403 at its old address — and the line drains to the hub's Device
+  log. A device whose hub refuses it says `hub: false`, so Connect my TVs
+  introduces it again. Left for the UI step: an in-place Rejoin for a revoked
+  hub row, or for a phone the hub filed as a kid's device (`enrolledAs` is on
+  `/status` already).
 - **Diagnostics that name things.** **Done** (55a84a2): `LanClient.attempt`'s
   refusal and unreachable lines name the payload, the device and the HTTP
   code, and a 401/403 adds "it no longer trusts this phone"; `ChannelIndex`'s
@@ -1309,20 +1324,29 @@ every device.
   phone that receives one presents it, and an older phone keeps presenting
   its pairing token, which the TV keeps accepting for entries approved before
   the change (forward-only).
-- **Two honest removals.** The console's "Approve" button mints a token no
-  device ever collects — remove it and keep the pending list read-only. With
-  `YOSEMITE_KIDS_ADMIN_TOKEN` pinned, `POST /recovery` and the first password
-  set answer `{pinned: true}` and the page says so, instead of handing a
-  parent a recovery token that can never sign in.
-- **An inventory.** The Devices page gets "What this phone holds": the hub
-  enrolment, each TV and the co-parents on it; `/api/state` already lists
-  enrolments and browsers — the console shows kind and last seen beside each.
+- **Two honest removals.** **Done** (0808aae): no Approve on the console and
+  no `approve` arm behind it (guard 90(e)); the pending list is read-only and
+  `/api/state` no longer carries the code. With `YOSEMITE_KIDS_ADMIN_TOKEN`
+  pinned the first password answers `pinned: true` and mints nothing, and
+  `/recovery` answers 409 `pinned`.
+- **An inventory.** The console's half is **done** (0808aae): each enrolment
+  shows its kind, and `HubTokens.noteSeen` re-dates `lastSeenAt` hourly, so
+  "last here" and "quiet" are honest (it moved only with the address). Still
+  open: the phone's "What this phone holds" — the hub enrolment and its kind,
+  each TV and the co-parents on it, with a warning when this phone is a TV's
+  only manager.
 
-**Proof.** `HubServerTest`: `/leave` revokes exactly the caller and a replay
-is 401. `SettingsDevices` state tests for `Revoked`.
+**Proof.** Landed: `HubServerTest` (`/unenrol` revokes exactly the caller, a
+replay is 401, a browser and a plain POST are refused, a pinned recovery
+token is never replaced), `HubTokensTest` (`revokeSelf`, the hourly
+last-seen), `HubIntegrationTest` (the real client leaves, reads a console
+Remove as `Refused(401)` and a down hub as `Unreachable`), `LanAnswersTest`,
+`PairBootstrapTest`; guards 89 and 90 with canaries. Still to prove: the
+dialogs' sentences and the inventory's lines, as pure functions.
 
-**Cost.** ~500 lines across `:app` and `:hub`. Forward-only: an old build
-never sees `/leave`.
+**Cost.** What is left is the phone's UI, ~600 lines in `:app`. Forward-only:
+an older hub answers `/unenrol` with 405, which the phone reads as
+`NO_ROUTE`.
 
 ### 10.4 What one child sees has one owner
 
@@ -1567,9 +1591,9 @@ would have to allow them).
 ### 10.9 Every silent state gets a sentence
 
 The diagnostics drain exists (`Diag` ring → `POST /report` → the hub's
-Devices page and the phone's "What went wrong" card); what is missing is six
-states that today have no words anywhere: *this peer revoked us* (10.3);
-*the hub is behind* (10.7); *the crawl has stood aside N ticks for a
+Devices page and the phone's "What went wrong" card); what is missing is five
+states that today have no words anywhere (*this peer revoked us* has its
+words since 10.3's revoked state, 4f785bc): *the hub is behind* (10.7); *the crawl has stood aside N ticks for a
 watching child*; *hidden: no verdict yet* versus *blocked*, on the parent's
 channel page; *needs a home zone*, on the console (today `todayJson` skips
 the kid and shows no bar); *a nudge was dropped mid-sweep*. One report line
