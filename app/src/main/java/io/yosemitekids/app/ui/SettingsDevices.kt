@@ -26,9 +26,7 @@ import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.BuildConfig
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStore
-import io.yosemitekids.app.data.HubEnrolment
 import io.yosemitekids.app.data.LanClient
-import io.yosemitekids.app.data.LanPushScope
 import io.yosemitekids.app.data.PairedDevice
 import io.yosemitekids.app.data.PairingStore
 import io.yosemitekids.app.data.PairingToken
@@ -321,6 +319,25 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
         devices.count { d -> lastAnswer[d.key]?.behind(myVersionCode) == true }
     val kidDevices: List<PairedDevice> get() = devices.filterNot { it.isHub }
 
+    /**
+     * What a background action left for the parent to read: the outcome of
+     * a Disconnect, which runs in the app-lifetime scope and finishes after
+     * its dialog has gone. Drawn under the Devices header and on the hub's
+     * join form until "Got it". It lives as long as this holder does, so a
+     * Settings closed mid-flight drops the sentence; the rows still show
+     * what changed.
+     */
+    var notice by mutableStateOf<String?>(null)
+
+    /** Phones asking to manage a device that is answering now. See [askingCount]. */
+    fun askingCount(): Int = askingCount(devices, syncStates, pendingByDevice)
+
+    /** Devices that answered and refused this phone: pairing again, not waiting, fixes these. */
+    fun revokedCount(): Int = devices.count { syncStates[it.key] is DeviceSync.Revoked }
+
+    /** This phone's standing on each device. See [holdings]. */
+    fun holdings(): List<Holding> = holdings(devices, syncStates, lastAnswer, adminsByDevice, myToken.value)
+
     /** Re-reads one device's sync state, returning it for the caller to judge. */
     suspend fun refreshOne(device: PairedDevice): LanClient.DeviceStatus? {
         syncStates = syncStates + (device.key to DeviceSync.Checking)
@@ -435,6 +452,118 @@ internal fun otherParents(
         }
     }
     return byToken.values.toList()
+}
+
+/**
+ * How many phones are asking to manage something this phone manages: the
+ * requests the last sweep found, counted once per phone however many
+ * televisions it knocked on, and only from devices answering now. A
+ * switched-off TV's old list is not news, and a hub keeps no such list.
+ *
+ * These were visible only inside one television's page, although the sweep
+ * already held them for every TV: a co-parent's request sat unseen until
+ * someone happened to open the right device.
+ */
+internal fun askingCount(
+    devices: List<PairedDevice>,
+    syncStates: Map<String, DeviceSync>,
+    pendingByDevice: Map<String, List<Pair<String, String>>>
+): Int = devices
+    .filter { !it.isHub && syncStates[it.key] is DeviceSync.Reachable }
+    .flatMap { d -> pendingByDevice[d.key].orEmpty().map { (_, token) -> token } }
+    .toSet().size
+
+/** "1 needs pairing again", "2 need pairing again". */
+internal fun needsPairingText(n: Int): String = "$n ${if (n == 1) "needs" else "need"} pairing again"
+
+/**
+ * The Devices & sync row's second line on the settings root. The offline
+ * clause only once something has answered, because before that a count is
+ * not news; the two that wait on a parent's hand (a device that refused this
+ * phone, a phone asking to manage one) only when there are any.
+ */
+internal fun devicesRowLine(paired: Int, answered: Boolean, offline: Int, revoked: Int, asking: Int): String = when {
+    paired == 0 -> "Nothing paired yet"
+    !answered -> "$paired paired"
+    else -> listOfNotNull(
+        "$paired paired",
+        "$offline offline",
+        revoked.takeIf { it > 0 }?.let(::needsPairingText),
+        asking.takeIf { it > 0 }?.let { "$it asking to manage" }
+    ).joinToString(" · ")
+}
+
+/** "Mum", "Mum and Dad", "Mum, Dad and Gran": a parent reads these, not a log. */
+internal fun nameList(names: List<String>): String = when (names.size) {
+    0 -> ""
+    1 -> names[0]
+    else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+}
+
+/**
+ * One line of "What this phone holds": a device, this phone's standing on
+ * it, and whether that wants a parent's attention.
+ */
+internal data class Holding(val device: PairedDevice, val line: String, val amber: Boolean)
+
+/** A device that has not answered this process: nothing about it is claimed. */
+internal const val NOT_REACHED_YET = "Not reached yet."
+
+/**
+ * What this phone holds, device by device, from what the last sweep found.
+ *
+ * The Devices list already names every peer; what it cannot show is this
+ * phone's standing on each. On the hub, which kind of enrolment it holds (a
+ * parent's phone filed as a kid's device is never handed the AI key, and
+ * nothing else says so). On a television, who else manages it, and the one
+ * case that strands a TV: this phone as its only manager. A sole admin
+ * cannot hand a TV back (`/admin-leave` answers 409), so losing this phone
+ * then leaves the TV needing a reinstall, and this is the early warning.
+ *
+ * Read from the fleet's last answers, never asked for: it adds no LAN call.
+ * Pure, so a JVM test pins every line.
+ */
+internal fun holdings(
+    devices: List<PairedDevice>,
+    syncStates: Map<String, DeviceSync>,
+    lastAnswer: Map<String, DeviceSync.Reachable>,
+    adminsByDevice: Map<String, List<Pair<String, String>>>,
+    myToken: String
+): List<Holding> = devices.map { d ->
+    val revoked = syncStates[d.key] is DeviceSync.Revoked
+    if (d.isHub) {
+        // lastAnswer outlives an Offline, so a hub that is switched off
+        // still says how it filed this phone. "Open it": the row opens the
+        // hub's page, whose hub card rejoins in place.
+        val last = lastAnswer[d.key]
+        when {
+            revoked -> Holding(d, "The hub no longer knows this phone. Open it to rejoin.", true)
+            last?.enrolledAs == "device" -> Holding(
+                d,
+                "Joined as a kid's device, so the hub never hands this phone the AI key. " +
+                    "Open it to rejoin as a parent.",
+                true
+            )
+            last?.enrolledAs == "parent" -> Holding(d, "Joined as a parent's phone.", false)
+            // A hub older than enrolledAs: it took this phone, and says no more.
+            last != null -> Holding(d, "Joined.", false)
+            else -> Holding(d, NOT_REACHED_YET, false)
+        }
+    } else {
+        val admins = adminsByDevice[d.key].orEmpty()
+        val others = admins.filter { (_, token) -> token != myToken }.map { (name, _) -> name }
+        when {
+            revoked -> Holding(d, "It no longer trusts this phone. Scan its QR again.", true)
+            admins.isEmpty() -> Holding(d, NOT_REACHED_YET, false)
+            others.isEmpty() -> Holding(
+                d,
+                "Only this phone manages it. Scan its QR with a second phone and approve " +
+                    "that phone on its page, so losing this one doesn't lock you out.",
+                true
+            )
+            else -> Holding(d, "${nameList(listOf("This phone") + others)} manage it.", false)
+        }
+    }
 }
 
 /**
@@ -632,6 +761,10 @@ internal fun PhoneDevicesSection(
     // moment the form diverges again.
     LaunchedEffect(localHash) { fleet.pushMessage = emptyMap() }
 
+    val asking = fleet.askingCount()
+    // Amber holdings: a revoked peer, a misfiled hub enrolment, or a TV this
+    // phone alone manages. Counted on This phone's row, which opens the list.
+    val toCheck = fleet.holdings().count { it.amber }
     val behind = fleet.behind()
     if (behind.isNotEmpty()) {
         // A build older than the first self-updating one has no "Check for
@@ -671,10 +804,31 @@ internal fun PhoneDevicesSection(
             "${fleet.devices.size} paired",
             fontSize = 11.5.sp,
             color = SettingsPlaceholder,
+            modifier = Modifier.padding(end = if (asking > 0) 0.dp else 4.dp)
+        )
+        // Where the parent already looks: a request used to be visible only
+        // on the one television's page it was made to.
+        if (asking > 0) Text(
+            " · $asking asking to manage",
+            fontSize = 11.5.sp,
+            color = WarningAmber,
             modifier = Modifier.padding(end = 4.dp)
         )
     }
     Spacer(Modifier.height(8.dp))
+    // What a Disconnect did, said once it has finished: its dialog is gone
+    // by then, and "told 2 of 3" is the part a parent acts on.
+    fleet.notice?.let { notice ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)) {
+            Text(
+                notice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            CompactButton(onClick = { fleet.notice = null }) { Text("Got it") }
+        }
+    }
 
     SettingsCard(padded = false) {
         // The hub first, whether or not there is one: the row is how a parent
@@ -716,9 +870,10 @@ internal fun PhoneDevicesSection(
             badge = "PARENT · THIS DEVICE",
             status = listOfNotNull(
                 if (masterToken == fleet.myToken.value) "Search-index master" else null,
-                "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                if (toCheck > 0) "$toCheck to check" else null
             ).joinToString(" · "),
-            amber = false, dot = false, refreshing = false, onRefresh = null,
+            amber = toCheck > 0, dot = false, refreshing = false, onRefresh = null,
             onClick = onOpenThisPhone
         )
 
@@ -749,7 +904,11 @@ internal fun PhoneDevicesSection(
                 dot = last?.behind() == true,
                 refreshing = fleet.syncStates[device.key] is DeviceSync.Checking,
                 onRefresh = { fleet.refresh(device) },
-                onClick = { onOpenDevice(device) }
+                onClick = { onOpenDevice(device) },
+                // Only while it answers: a switched-off TV's last list is not
+                // a request anyone can approve right now.
+                asking = fleet.syncStates[device.key] is DeviceSync.Reachable &&
+                    fleet.pendingByDevice[device.key].orEmpty().isNotEmpty()
             )
         }
 
@@ -785,6 +944,36 @@ internal fun PhoneDevicesSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp)
     )
+}
+
+/**
+ * "What this phone holds", on the This phone page: one row per device with
+ * this phone's standing on it ([holdings]), amber where a parent should act,
+ * each opening that device's page. A card, not a `*Section`: it is not a
+ * settings group (guard 2 would ask SettingsSurface to declare one).
+ */
+@Composable
+internal fun HoldingsCard(fleet: DeviceFleet, onOpen: (PairedDevice) -> Unit) {
+    val held = fleet.holdings()
+    SettingsCard(padded = held.isEmpty()) {
+        if (held.isEmpty()) {
+            Text(
+                "Nothing yet. Pair a TV or join a hub under Devices & sync.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else Column(Modifier.padding(horizontal = 16.dp)) {
+            held.forEachIndexed { i, h ->
+                if (i > 0) SettingsDivider()
+                ValueRow(
+                    h.device.name,
+                    summary = h.line,
+                    onClick = { onOpen(h.device) },
+                    summaryColor = if (h.amber) WarningAmber else null
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -869,7 +1058,9 @@ private fun RefreshButton(
  * server (success green), a parent device is the one that can change things
  * (the destructive red, which is this palette's "you" colour), and a kid
  * device is neutral. Matched on the prefix so "PARENT · THIS DEVICE" reads
- * as a parent without a second branch.
+ * as a parent without a second branch. [ASKS_TO_MANAGE] is the one tag about
+ * a state rather than a kind, so it is the one in amber: a phone is waiting
+ * on this parent's answer.
  */
 @Composable
 private fun DeviceBadge(text: String) {
@@ -884,6 +1075,9 @@ private fun DeviceBadge(text: String) {
         }
         text.startsWith("PARENT") -> {
             ink = ChipParentText; fill = ChipParentSurface
+        }
+        text == ASKS_TO_MANAGE -> {
+            ink = WarningAmber; fill = ChipNeutralSurface
         }
         else -> {
             ink = SettingsTextTertiary; fill = ChipNeutralSurface
@@ -903,12 +1097,16 @@ private fun DeviceBadge(text: String) {
     )
 }
 
+/** The tag on a television's row while a phone is asking to manage it. */
+private const val ASKS_TO_MANAGE = "ASKS TO MANAGE"
+
 /**
  * One device: name + badge, status line, amber dot when behind, ⟳, chevron.
  *
  * Two lines and nothing else. A behind device says so in its status line and
  * carries the dot; the ask that fixes it lives on the page this row opens,
- * where there is room for the answer it comes back with.
+ * where there is room for the answer it comes back with. The same goes for
+ * [asking]: the row says a phone is asking, and the device's page approves.
  */
 @Composable
 private fun DeviceRow(
@@ -919,7 +1117,8 @@ private fun DeviceRow(
     dot: Boolean,
     refreshing: Boolean,
     onRefresh: (() -> Unit)?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    asking: Boolean = false
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -942,6 +1141,10 @@ private fun DeviceRow(
                 if (badge != null) {
                     Spacer(Modifier.width(7.dp))
                     DeviceBadge(badge)
+                }
+                if (asking) {
+                    Spacer(Modifier.width(7.dp))
+                    DeviceBadge(ASKS_TO_MANAGE)
                 }
             }
             Spacer(Modifier.height(3.dp))
@@ -1089,38 +1292,22 @@ internal fun DevicePage(
         )
     }
     if (pendingUnpair) {
-        AlertDialog(
-            onDismissRequest = { pendingUnpair = false },
-            title = { Text(if (device.isHub) "Disconnect the hub?" else "Unpair ${device.name}?") },
-            text = {
-                Text(
-                    if (device.isHub)
-                        "This phone stops syncing with it, and the hub forgets this phone. " +
-                            "Your TVs keep using the hub."
-                    else "This phone stops managing it. Its settings stay as they are, and " +
-                        "it can be paired again from its own screen."
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    pendingUnpair = false
-                    // Tell the device too: otherwise it keeps this phone
-                    // approved (or, for the hub, enrolled and served the API
-                    // key) for ever, list or no list. A hub is left through
-                    // HubEnrolment, in the app-lifetime scope, so leaving
-                    // this page does not cancel it.
-                    if (device.isHub) {
-                        LanPushScope.scope.launch { HubEnrolment.leave(pairingStore, device, everywhere = false) }
-                    } else {
-                        scope.launch { LanClient.leave(device) }
-                    }
-                    pairingStore.removePaired(device.key)
-                    fleet.reload()
-                    onFleetChanged()
-                }) { Text(if (device.isHub) "Disconnect" else "Unpair") }
-            },
-            dismissButton = { TextButton(onClick = { pendingUnpair = false }) { Text("Cancel") } }
-        )
+        // Both tell the device before this phone forgets it: otherwise it
+        // keeps this phone approved (or, for the hub, enrolled and served
+        // the API key) for ever, list or no list.
+        if (device.isHub) {
+            DisconnectHubDialog(
+                fleet, pairingStore, device,
+                onDismiss = { pendingUnpair = false },
+                onDone = { pendingUnpair = false; fleet.reload(); onFleetChanged() }
+            )
+        } else {
+            UnpairDialog(
+                device, fleet, pairingStore,
+                onGone = { pendingUnpair = false; onFleetChanged() },
+                onDismiss = { pendingUnpair = false }
+            )
+        }
     }
     if (renaming) {
         var name by remember { mutableStateOf(device.name) }
@@ -1154,9 +1341,10 @@ internal fun DevicePage(
                 is DeviceSync.Checking, null -> "Checking…"
                 is DeviceSync.Offline -> "Offline — open Yosemite Kids on it, on home Wi-Fi"
                 // It answered and refused: waiting fixes nothing, so the line
-                // says what does.
+                // says what does. For the hub that is the hub card further
+                // down this page, which rejoins in place.
                 is DeviceSync.Revoked ->
-                    if (device.isHub) "The hub no longer knows this phone — rejoin it under App, hub & backup"
+                    if (device.isHub) "The hub no longer knows this phone — rejoin it below"
                     else "${device.name} no longer trusts this phone — scan its QR again"
                 is DeviceSync.Reachable ->
                     if (inSync == true) "In sync ✓" else "Out of sync — #${sync.hash} on device"
@@ -1347,6 +1535,15 @@ internal fun DevicePage(
         if (admins.isNotEmpty() || pending.isNotEmpty()) {
             SectionTitle("Parents who manage it")
             SettingsCard {
+                // Before the trap, not after it: a sole admin cannot hand the
+                // TV back (/admin-leave answers 409), so losing this phone
+                // would leave it needing a reinstall.
+                if (admins.isNotEmpty() && admins.all { (_, token) -> token == fleet.myToken.value }) Text(
+                    "Only this phone manages ${device.name}. Scan its QR with a second phone " +
+                        "and approve it here, so losing this one doesn't lock you out.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarningAmber
+                )
                 admins.forEach { (adminName, adminToken) ->
                     val isThisPhone = adminToken == fleet.myToken.value
                     val isMaster = adminToken == masterToken
@@ -1484,6 +1681,130 @@ private fun RevokeDialog(
         confirmButton = { Button(onClick = onConfirm) { Text("Remove") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/**
+ * What an unpair does next, from what the television said to `/admin-leave`.
+ * Pure, so a JVM test pins that a 409 keeps the device: the phone used to
+ * forget a TV whose only admin it was, and that TV, its approved list no
+ * longer empty, could never be claimed again.
+ */
+internal enum class UnpairStep {
+    /** It let go of this phone, or already had: forget it here. */
+    FORGET,
+
+    /** This phone is its only admin: keep it, and say how to get out. */
+    LAST_ADMIN,
+
+    /** Nothing answered, so it still lists this phone: ask before forgetting. */
+    NO_ANSWER,
+
+    /** A build too old for the route, so it still lists this phone: ask before forgetting. */
+    TOO_OLD
+}
+
+internal fun unpairStep(answer: LanClient.LeaveAnswer): UnpairStep = when (answer) {
+    LanClient.LeaveAnswer.LEFT, LanClient.LeaveAnswer.ALREADY_GONE -> UnpairStep.FORGET
+    LanClient.LeaveAnswer.LAST_ADMIN -> UnpairStep.LAST_ADMIN
+    LanClient.LeaveAnswer.NO_ROUTE -> UnpairStep.TOO_OLD
+    LanClient.LeaveAnswer.UNREACHABLE -> UnpairStep.NO_ANSWER
+}
+
+/**
+ * Unpair a television: ask, tell it, and only then forget it here.
+ *
+ * What the TV answers decides what is honest to do next ([unpairStep]). A
+ * 409 means this phone is its only admin, and forgetting it anyway was the
+ * trap: the TV kept a non-empty approved list, so the first-admin bootstrap
+ * could never fire again, and a reinstalled phone landed in pending with
+ * nobody to approve it. A TV that does not answer still lists this phone,
+ * so forgetting it is offered rather than done.
+ *
+ * Not dismissable while the TV is being told: the answer decides whether
+ * the device stays, and a dialog dismissed mid-call would leave that to
+ * chance. The call is bounded by the LAN client's timeouts.
+ */
+@Composable
+private fun UnpairDialog(
+    device: PairedDevice,
+    fleet: DeviceFleet,
+    pairingStore: PairingStore,
+    onGone: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var telling by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf<UnpairStep?>(null) }
+    // Prefs off the main thread; the list is re-read on it.
+    fun forget() {
+        scope.launch {
+            withContext(kotlinx.coroutines.Dispatchers.IO) { pairingStore.removePaired(device.key) }
+            fleet.reload()
+            onGone()
+        }
+    }
+    when (step) {
+        null -> AlertDialog(
+            onDismissRequest = { if (!telling) onDismiss() },
+            title = { Text("Unpair ${device.name}?") },
+            text = {
+                if (telling) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Telling ${device.name}…")
+                } else Text(
+                    "This phone stops managing it. Its settings stay as they are, and " +
+                        "it can be paired again from its own screen."
+                )
+            },
+            confirmButton = {
+                Button(enabled = !telling, onClick = {
+                    telling = true
+                    scope.launch {
+                        val next = unpairStep(LanClient.leave(device))
+                        // A FORGET keeps the spinner up until the dialog goes,
+                        // so the question never flashes back with its buttons.
+                        if (next == UnpairStep.FORGET) forget() else { telling = false; step = next }
+                    }
+                }) { Text("Unpair") }
+            },
+            dismissButton = { TextButton(enabled = !telling, onClick = onDismiss) { Text("Cancel") } }
+        )
+        UnpairStep.LAST_ADMIN -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("${device.name} needs another parent first") },
+            text = {
+                Text(
+                    "This phone is the only one that manages ${device.name}, so it can't let go: " +
+                        "nobody could manage it after. Scan its QR with the other phone, approve " +
+                        "that phone here, then unpair. Or reinstall Yosemite Kids on ${device.name} " +
+                        "to start over."
+                )
+            },
+            confirmButton = { Button(onClick = onDismiss) { Text("OK") } }
+        )
+        UnpairStep.NO_ANSWER, UnpairStep.TOO_OLD -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = {
+                Text(
+                    if (step == UnpairStep.TOO_OLD) "${device.name} can't let go by itself"
+                    else "${device.name} didn't answer"
+                )
+            },
+            text = {
+                Text(
+                    (if (step == UnpairStep.TOO_OLD) "Its build is too old to drop this phone when asked, so it"
+                    else "It") +
+                        " still lists this phone as one that manages it. Forget it here anyway? " +
+                        "Scanning its QR from this phone brings it back."
+                )
+            },
+            confirmButton = { Button(onClick = { forget() }) { Text("Forget it anyway") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Keep it") } }
+        )
+        // Never held: a FORGET runs forget() instead of becoming a step.
+        UnpairStep.FORGET -> Unit
+    }
 }
 
 /**

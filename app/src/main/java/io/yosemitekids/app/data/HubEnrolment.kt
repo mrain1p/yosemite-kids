@@ -257,6 +257,36 @@ object HubEnrolment {
     }
 
     /**
+     * Join [stale]'s hub again as a parent, in place: the answer to a hub row
+     * that reads "No longer knows this phone" (the console removed it), and
+     * to a phone the hub filed as a kid's device, which it never hands the
+     * AI key (`enrolledAs` on `/status`; an enrolment from before kinds).
+     *
+     * The new enrolment first, then the old one given up with its own token
+     * (`/unenrol`; a 401 when the console already removed it, which is
+     * fine), then the entry re-pointed. In that order, so a refused secret
+     * leaves this phone exactly as it was, and a hub never lists the phone
+     * twice for longer than one call. The entry keeps its name and identity,
+     * so the row, its master mark and anything keyed by it stay put.
+     */
+    suspend fun rejoin(pairing: PairingStore, stale: PairedDevice, secret: String): Result<PairedDevice> =
+        withContext(Dispatchers.IO) {
+            rejoin(stale, secret, pairing.myName()) { fresh -> pairing.replacePaired(stale, fresh) }
+        }
+
+    /** [rejoin] over plain collaborators, so a JVM test can drive it against a real hub. */
+    internal suspend fun rejoin(
+        stale: PairedDevice,
+        secret: String,
+        deviceName: String,
+        replace: (PairedDevice) -> Unit
+    ): Result<PairedDevice> =
+        join(stale.host, stale.port, secret, deviceName).map { joined ->
+            LanClient.leave(stale)
+            joined.copy(name = stale.name, id = stale.id).also(replace)
+        }
+
+    /**
      * What is being enrolled, as the hub's `/approve` spells it. The hub fails
      * closed on anything it does not recognise, so an older hub simply files
      * everything as a device and serves nobody a key — which is what it did

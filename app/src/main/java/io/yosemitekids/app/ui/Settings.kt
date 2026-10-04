@@ -1138,6 +1138,11 @@ private fun AdminScreen(
                     }
                 )
             }
+            // This phone's standing on each device it manages: the hub's
+            // kind of enrolment, who else manages each TV, and the warning
+            // that this phone alone does. Read from the fleet's last sweep.
+            SectionTitle("What this phone holds")
+            HoldingsCard(fleet) { d -> openThisPhone = false; openDevice = d.key }
             // Search index: who's the master, and how far each channel's
             // crawl has got. Read-only — the master does the work.
             SectionTitle("Search index")
@@ -2031,12 +2036,18 @@ private fun AdminScreen(
         val answeredNow = fleet.anyAnswered()
         val behindNow = fleet.behindCount()
         val offlineNow = fleet.devices.count { fleet.syncStates[it.key] is DeviceSync.Offline }
+        // The two states that wait on a parent's hand, ahead of the sync
+        // count: no amount of waiting fixes either.
+        val revokedNow = fleet.revokedCount()
+        val askingNow = fleet.askingCount()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RootStatusTile(
                 "Devices",
                 when {
                     pairedNow == 0 -> "Nothing paired"
                     !answeredNow -> "Checking…"
+                    revokedNow > 0 -> needsPairingText(revokedNow)
+                    askingNow > 0 -> "$askingNow asking to manage"
                     inSyncNow < pairedNow -> "$inSyncNow of $pairedNow in sync"
                     behindNow > 0 -> "$behindNow behind on updates"
                     else -> "$inSyncNow of $pairedNow in sync"
@@ -2046,7 +2057,7 @@ private fun AdminScreen(
                 // nothing has answered for yet is neither.
                 tone = when {
                     pairedNow == 0 || !answeredNow -> MaterialTheme.colorScheme.onSurface
-                    inSyncNow < pairedNow || behindNow > 0 -> WarningAmber
+                    revokedNow > 0 || askingNow > 0 || inSyncNow < pairedNow || behindNow > 0 -> WarningAmber
                     else -> SettingsSuccess
                 },
                 modifier = Modifier.weight(1f)
@@ -2134,11 +2145,7 @@ private fun AdminScreen(
                 // already started, never from a call made for this row: the
                 // settings screen must not block on the network to open, so
                 // until something has answered the row states the count alone.
-                when {
-                    pairedNow == 0 -> "Nothing paired yet"
-                    !answeredNow -> "$pairedNow paired"
-                    else -> "$pairedNow paired · $offlineNow offline"
-                }
+                devicesRowLine(pairedNow, answeredNow, offlineNow, revokedNow, askingNow)
             ) { page = SettingsPage.Devices }
             SettingsDivider()
             HubRow(

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -46,7 +48,9 @@ import io.yosemitekids.app.data.LanClient
 import io.yosemitekids.app.data.LanPushScope
 import io.yosemitekids.app.data.PairedDevice
 import io.yosemitekids.app.data.PairingStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Connecting this household to a self-hosted hub.
@@ -78,6 +82,10 @@ import kotlinx.coroutines.launch
  * address with a live "Connected", the admin-token field for TVs added since —
  * and the same card serves the hub's own device page, so there is one hub form
  * and not two that drift. Not yet joined, it is the address-and-token form.
+ * When the hub no longer knows this phone, or has it down as a kid's device,
+ * the same field rejoins it in place ([rejoinPrompt], [HubEnrolment.rejoin]):
+ * the device page used to say "rejoin it under App, hub & backup", and this
+ * card had no way to.
  *
  * The hub is read from [fleet] rather than looked up by name: a parent can
  * rename it (here, or on its device page), and the flag that marks a hub is
@@ -200,6 +208,19 @@ internal fun HubSection(
         null -> "Couldn't connect: ${e.message?.take(120)}"
     }
 
+    /** What "Connect my TVs" achieved, leading with why it stopped when it did. */
+    fun connectedText(outcome: HubConnect): String = when {
+        // First, because it is the reason the rest of the count is short.
+        outcome.refused != null ->
+            describe(HubEnrolment.HubError(outcome.refused)) + " Nothing further was tried."
+        outcome.added == 0 && outcome.missed == 0 && outcome.untrusted == 0 ->
+            "Every device is already using the hub."
+        outcome.missed == 0 ->
+            "Connected ${outcome.added} ${if (outcome.added == 1) "device" else "devices"}."
+        else -> "Connected ${outcome.added}. ${outcome.missed} couldn't be reached — " +
+            "switch them on and try again."
+    } + outcome.untrustedNote
+
     if (hub != null) {
         // Ask the hub the moment the card shows, so "Connected" is what it
         // says now and not what the last Devices sweep found. The fleet lives
@@ -213,31 +234,10 @@ internal fun HubSection(
         }
 
         if (pendingRemove) {
-            AlertDialog(
-                onDismissRequest = { pendingRemove = false },
-                title = { Text("Disconnect the hub?") },
-                text = {
-                    Text(
-                        "This phone stops syncing with it, and the hub forgets this phone. " +
-                            "Your TVs keep using the hub."
-                    )
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        pendingRemove = false
-                        // Tell the hub too, with the token it gave this phone
-                        // (POST /unenrol): otherwise it keeps this phone
-                        // enrolled for ever and keeps serving it the API key.
-                        // In the app-lifetime scope, so leaving this screen
-                        // does not cancel it; the list updates now.
-                        LanPushScope.scope.launch { HubEnrolment.leave(pairingStore, hub, everywhere = false) }
-                        pairingStore.removePaired(hub.key)
-                        fleet.reload()
-                        message = null
-                        onFleetChanged()
-                    }) { Text("Disconnect") }
-                },
-                dismissButton = { TextButton(onClick = { pendingRemove = false }) { Text("Cancel") } }
+            DisconnectHubDialog(
+                fleet, pairingStore, hub,
+                onDismiss = { pendingRemove = false },
+                onDone = { pendingRemove = false; message = null; onFleetChanged() }
             )
         }
 
@@ -328,11 +328,14 @@ internal fun HubSection(
                 Text(state, style = MaterialTheme.typography.bodySmall, color = tone)
             }
             SettingsDivider()
+            // One field, two jobs: connecting TVs added since, or rejoining
+            // when the hub no longer takes this phone as it should.
+            val rejoin = rejoinPrompt(fleet.syncStates[hub.key], fleet.lastAnswer[hub.key], secretLabel.lowercase())
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Added a TV since? Enter the ${secretLabel.lowercase()} again to connect it.",
+                    rejoin ?: "Added a TV since? Enter the ${secretLabel.lowercase()} again to connect it.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (rejoin != null) WarningAmber else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = admin,
@@ -354,27 +357,48 @@ internal fun HubSection(
                         onClick = {
                             scope.launch {
                                 busy = true
-                                message = "Connecting your TVs…"
-                                val outcome = connectDevices(hub.host, hub.port, admin.trim())
-                                admin = ""
-                                showSecret = false
-                                message = when {
-                                    // First, because it is the reason the rest
-                                    // of the count is short.
-                                    outcome.refused != null ->
-                                        describe(HubEnrolment.HubError(outcome.refused)) +
-                                            " Nothing further was tried."
-                                    outcome.added == 0 && outcome.missed == 0 && outcome.untrusted == 0 ->
-                                        "Every device is already using the hub."
-                                    outcome.missed == 0 ->
-                                        "Connected ${outcome.added} ${if (outcome.added == 1) "device" else "devices"}."
-                                    else -> "Connected ${outcome.added}. ${outcome.missed} couldn't be reached — " +
-                                        "switch them on and try again."
-                                } + outcome.untrustedNote
+                                val secret = admin.trim()
+                                if (rejoin != null) {
+                                    message = "Rejoining…"
+                                    HubEnrolment.rejoin(pairingStore, hub, secret).fold(
+                                        onSuccess = { fresh ->
+                                            // Then the televisions with the same
+                                            // secret, as a first join does: a
+                                            // console that removed this phone
+                                            // often removed them too, and the
+                                            // secret is in hand now.
+                                            message = "Rejoined. Connecting your TVs…"
+                                            val outcome = connectDevices(fresh.host, fresh.port, secret)
+                                            admin = ""
+                                            showSecret = false
+                                            message = "Rejoined. This phone syncs with the hub again. " +
+                                                connectedText(outcome)
+                                            fleet.reload()
+                                            fleet.refresh(fresh)
+                                            onFleetChanged()
+                                        },
+                                        onFailure = { e -> message = describe(e) }
+                                    )
+                                } else {
+                                    message = "Connecting your TVs…"
+                                    val outcome = connectDevices(hub.host, hub.port, secret)
+                                    admin = ""
+                                    showSecret = false
+                                    message = connectedText(outcome)
+                                }
                                 busy = false
                             }
                         }
-                    ) { Text(if (busy) "Connecting…" else "Connect my TVs") }
+                    ) {
+                        Text(
+                            when {
+                                busy && rejoin != null -> "Rejoining…"
+                                busy -> "Connecting…"
+                                rejoin != null -> "Rejoin"
+                                else -> "Connect my TVs"
+                            }
+                        )
+                    }
                     if (busy) CircularProgressIndicator(Modifier.height(18.dp), strokeWidth = 2.dp)
                     if (removable) OutlinedButton(
                         enabled = !busy,
@@ -436,6 +460,19 @@ internal fun HubSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        // A Disconnect made from this card lands here: the joined card that
+        // drew its dialog is gone by the time the devices have answered.
+        fleet.notice?.let { notice ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    notice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                CompactButton(onClick = { fleet.notice = null }) { Text("Got it") }
+            }
+        }
         Spacer(Modifier.height(4.dp))
         OutlinedTextField(
             value = host,
@@ -552,6 +589,140 @@ private data class HubConnect(
             1 -> " 1 device no longer trusts this phone. Pair it again first."
             else -> " $untrusted devices no longer trust this phone. Pair them again first."
         }
+}
+
+/**
+ * Disconnect this phone from the hub and, when the parent says so, every
+ * device it manages too.
+ *
+ * Two choices because they are two different acts. "Stop using it
+ * everywhere" is a household retiring its hub: each television is told to
+ * leave it before this phone does, and one that is off is told when it next
+ * answers. "Just this phone" is a co-parent disconnecting their own phone,
+ * which must not take the household's televisions off the hub. With no
+ * devices to tell the two are the same, so there is one button.
+ *
+ * The work runs in the app-lifetime scope, so leaving the page does not
+ * cancel it, and its outcome lands in [DeviceFleet.notice] rather than here:
+ * the hub's entry is removed as its last call returns, and the card that drew
+ * this dialog goes with it.
+ */
+@Composable
+internal fun DisconnectHubDialog(
+    fleet: DeviceFleet,
+    pairingStore: PairingStore,
+    hub: PairedDevice,
+    onDismiss: () -> Unit,
+    onDone: () -> Unit
+) {
+    var working by remember { mutableStateOf(false) }
+    val hasDevices = fleet.kidDevices.isNotEmpty()
+    val coParents = fleet.otherParents().isNotEmpty()
+    fun go(everywhere: Boolean) {
+        working = true
+        LanPushScope.scope.launch {
+            val r = HubEnrolment.leave(pairingStore, hub, everywhere)
+            withContext(Dispatchers.Main) {
+                fleet.notice = hubLeaveText(r)
+                fleet.reload()
+                onDone()
+            }
+        }
+    }
+    AlertDialog(
+        // Not while the devices are being told: the outcome is the point.
+        onDismissRequest = { if (!working) onDismiss() },
+        title = { Text("Disconnect the hub?") },
+        text = {
+            if (working) Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(if (hasDevices) "Telling your devices…" else "Telling the hub…")
+            } else Text(
+                listOfNotNull(
+                    "This phone stops syncing with it, and the hub forgets this phone.",
+                    if (hasDevices) "Your devices can stop using it too, or keep syncing with it on their own." else null,
+                    if (coParents) "Other parents' phones stay on it until they disconnect too." else null
+                ).joinToString(" ")
+            )
+        },
+        // Three choices stack in the confirm slot: side by side they wrap in
+        // an order that reads Cancel first.
+        confirmButton = {
+            if (hasDevices) Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Button(enabled = !working, onClick = { go(everywhere = true) }) { Text("Stop using it everywhere") }
+                OutlinedButton(enabled = !working, onClick = { go(everywhere = false) }) { Text("Just this phone") }
+                TextButton(enabled = !working, onClick = onDismiss) { Text("Cancel") }
+            } else Button(enabled = !working, onClick = { go(everywhere = true) }) { Text("Disconnect") }
+        },
+        dismissButton = if (hasDevices) null else {
+            { TextButton(enabled = !working, onClick = onDismiss) { Text("Cancel") } }
+        }
+    )
+}
+
+/**
+ * What a Disconnect did, in the sentence the Devices page shows after it.
+ *
+ * "Told 2 of 3" rather than "done", because the third is the one a parent
+ * has to know about: off, and told when it next answers, or no longer
+ * trusting this phone, and so never told. The hub's own answer comes last,
+ * and only when it still lists this phone: a hub older than `/unenrol`
+ * cannot forget it, and one that did not answer never heard. Pure, so the
+ * wording for every branch is pinned by a test.
+ */
+internal fun hubLeaveText(r: HubEnrolment.HubLeave): String {
+    val total = r.told.size + r.missed.size + r.untrusted.size
+    val devices = when {
+        !r.everywhere -> "Disconnected this phone from the hub. Your devices still use it."
+        total == 0 -> "Disconnected from the hub."
+        else -> buildString {
+            append("Disconnected from the hub. Told ${r.told.size} of $total ")
+            append(if (total == 1) "device" else "devices")
+            append(" to stop using it too")
+            if (r.missed.isEmpty()) {
+                append(".")
+            } else {
+                val one = r.missed.size == 1
+                append("; ${nameList(r.missed)} ${if (one) "was" else "were"} off and will be told ")
+                append("the next time ${if (one) "it answers" else "they answer"}.")
+            }
+            if (r.untrusted.isNotEmpty()) {
+                val one = r.untrusted.size == 1
+                append(" ${nameList(r.untrusted)} no longer ${if (one) "trusts" else "trust"} this phone, ")
+                append("so ${if (one) "it was" else "they were"} not told.")
+            }
+        }
+    }
+    return devices + when (r.hub) {
+        LanClient.LeaveAnswer.LEFT, LanClient.LeaveAnswer.ALREADY_GONE -> ""
+        LanClient.LeaveAnswer.NO_ROUTE ->
+            " This hub is older than the phone and cannot forget it by itself: remove this phone on its Devices page."
+        LanClient.LeaveAnswer.UNREACHABLE ->
+            " The hub didn't answer, so it still lists this phone: remove it on its Devices page if it comes back."
+        // `/unenrol` answers no 409; whatever this is, the hub still lists the phone.
+        LanClient.LeaveAnswer.LAST_ADMIN ->
+            " The hub said no, so it still lists this phone: remove it on its Devices page."
+    }
+}
+
+/**
+ * The hub card's line when the hub needs this phone to join again, or null
+ * when it does not. Two cases: it refuses this phone's token (the console
+ * removed it), or it answers but has this phone down as a kid's device (an
+ * enrolment from before kinds), which it never hands the AI key and which no
+ * other screen would mention. [secretWord] is the field's own label in lower
+ * case, "hub password" or "admin token".
+ */
+internal fun rejoinPrompt(sync: DeviceSync?, last: DeviceSync.Reachable?, secretWord: String): String? = when {
+    sync is DeviceSync.Revoked -> "The hub no longer knows this phone. Enter the $secretWord to rejoin."
+    last?.enrolledAs == "device" ->
+        "The hub has this phone down as a kid's device, so it never hands it the AI key. " +
+            "Enter the $secretWord to rejoin as a parent."
+    else -> null
 }
 
 /** A lockout in the units a parent waits in. */

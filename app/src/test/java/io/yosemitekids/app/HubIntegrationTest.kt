@@ -543,6 +543,50 @@ class HubIntegrationTest {
     }
 
     @Test
+    fun aPhoneTheConsoleRemovedRejoinsInPlace() {
+        // The row read "No longer knows this phone" with nowhere to act on
+        // it. A rejoin mints a fresh parent enrolment and keeps the entry's
+        // name and identity, so everything keyed by it stays put.
+        val stale = joined("Mum's phone").copy(name = "Our hub", id = "hub-identity")
+        tokens.revoke(EnrolmentToken(stale.token))
+        var replaced: PairedDevice? = null
+        val fresh = runBlocking { HubEnrolment.rejoin(stale, admin, "Mum's phone") { replaced = it } }.getOrThrow()
+        assertEquals(fresh, replaced)
+        assertEquals("Our hub", fresh.name)
+        assertEquals("hub-identity", fresh.id)
+        assertEquals(stale.key, fresh.key)
+        assertTrue(fresh.isHub)
+        assertNotEquals(stale.token, fresh.token)
+        assertEquals(HubTokens.Kind.PARENT, tokens.kindOf(EnrolmentToken(fresh.token)))
+        assertTrue(runBlocking { LanClient.fullStatus(fresh) } is LanClient.StatusAnswer.Ok)
+    }
+
+    @Test
+    fun aPhoneFiledAsAKidsDeviceRejoinsAsAParentAndGivesUpTheOldEnrolment() {
+        // An enrolment from before kinds: it syncs, and is never handed the
+        // AI key. The rejoin leaves one row on the console, not two.
+        val tvToken = runBlocking { HubEnrolment.tokenFor("127.0.0.1", port, admin, "Mum's phone") }.getOrThrow()
+        val stale = PairedDevice(PairedDevice.HUB_NAME, "127.0.0.1", port, tvToken, isHub = true)
+        val fresh = runBlocking { HubEnrolment.rejoin(stale, admin, "Mum's phone") {} }.getOrThrow()
+        assertEquals("parent", runBlocking { LanClient.fullStatus(fresh) }.status?.enrolledAs)
+        assertFalse("the old enrolment is given up", tokens.isEnrolled(EnrolmentToken(tvToken)))
+        assertEquals(1, tokens.devices().size)
+    }
+
+    @Test
+    fun aRejoinWithTheWrongSecretLeavesThisPhoneAsItWas() {
+        val stale = joined("Mum's phone")
+        var replaced = false
+        val failed = runBlocking { HubEnrolment.rejoin(stale, "not-the-secret", "Mum's phone") { replaced = true } }
+        assertEquals(
+            HubEnrolment.Failure.BadAdminSecret,
+            (failed.exceptionOrNull() as HubEnrolment.HubError).failure
+        )
+        assertFalse("the entry is not re-pointed", replaced)
+        assertTrue("the enrolment it holds is not given up", tokens.isEnrolled(EnrolmentToken(stale.token)))
+    }
+
+    @Test
     fun aDevicePullsWhatTheHubServesAndArmsItByAsking() {
         val hub = joined("Living room TV")
         index.addVideos(
