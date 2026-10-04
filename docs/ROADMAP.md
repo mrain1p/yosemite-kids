@@ -1229,69 +1229,45 @@ dates a grant by the parent's browser, so a parent in a zone other than
 home's can grant a day no screen counts; the hub could date one by
 `homeZone`.
 
-### 10.3 Credentials get an unmaking half, and "revoked" gets a word
+### 10.3 Credentials get an unmaking half, and "revoked" gets a word — done except a phone's identity doubling as its TV credential
 
-**Why.** `HOW-IT-WORKS.md` §2.3. What is still open: a sole admin unpairing
-a TV gets `409 last admin`, forgets the TV anyway, and a reinstalled phone
-then lands in *pending* with nobody to approve it; pending pairing requests
-are visible only inside one device's page although `DeviceFleet.refreshOne`
-already holds them for every TV; the phone lists nothing of what it holds;
-and the Disconnect cannot yet offer "everywhere", nor say what an older hub
-or a switched-off TV answered. The hub half and the revoked state landed
-(the Done bullets below).
+**Done** (0ad4e74..e0ae1fd; HOW-IT-WORKS §2.3 is the whole account). Every
+credential has its unmaking half and a caller (guard 90). A device takes
+itself off the hub with `POST /unenrol`, authenticated by the token it gives
+up (`HubTokens.revokeSelf`; not `/leave`, because the JDK server matches
+contexts by prefix and `/leave-hub` must stay a `DEVICE_ONLY` 404), and
+`LanClient.leave` says the word each peer understands, answering a
+`LeaveAnswer`. Disconnect asks "Stop using it everywhere" or "Just this
+phone", tells each managed device first (a TV told `/leave-hub` unenrols
+itself with its own token), owes the ones that were off (`hub_leave_owed`,
+settled by the sweep) and says "told 2 of 3". An unpair answered `409 last
+admin` keeps the TV and says the way out. A refusal is
+`StatusAnswer.Refused` → `DeviceSync.Revoked`, with one /24 sweep and one
+Diag line per episode; a revoked hub row, or a phone the hub filed as a kid's
+device, rejoins in place; a device whose hub refused it says `hub: false`.
+Pending requests show on the Devices header, the row and the root, and This
+phone lists what it holds, in amber where it is a TV's only manager. The
+first-admin bootstrap is `LanServer.pairVerdict`, pure and pinned (guard 89),
+and the TV's ungated settings screen is a recorded decision (HOW-IT-WORKS
+§2.1). The console approves nothing, lists codes read-only, shows each
+enrolment's kind and an hourly last-seen, and says a pinned recovery token
+rather than minting one that could never sign in. Diagnostics name the
+payload, the device and the code (55a84a2; guard 82 fails a log literal with
+a doubled space or a space against an argument's quote).
 
-**Design.**
+Deliberately left: co-parent phones stay on the hub until they disconnect,
+because "everywhere" means this phone's devices and removing another parent
+is the console's Remove, behind a session; an older hub (`/unenrol` 405,
+`NO_ROUTE`) or television leaves a row behind, which the phone names and the
+console shows going quiet (forward-only); a phone lost before a second was
+approved still strands a sole-admin TV, warned of in amber, because a TV-side
+"forget all phones" would hand the slot to whoever holds the remote; the
+emulator run of "everywhere", because a hub plus enrolment is too heavy for
+an unattended run (`HubIntegrationTest` leaves and rejoins against a real
+hub, and every dialog sentence is a pure function with a test); an `:app`
+test of the refusal Diag text, because `Diag`'s ring has no prefs under JVM
+tests and lifting the text out would take it from guard 82's reach.
 
-- **The first-admin bootstrap, decided in one place.** **Done** (0ad4e74):
-  `LanServer.pairVerdict` (KNOWN, PENDING, BOOTSTRAP, CLOSED; only BOOTSTRAP
-  grants), `pairGate` and `isPairToken`, pure and pinned by
-  `PairBootstrapTest`; `PairingWindow` takes its clock. Guard 89: one reader
-  of the window, on the verdict's line, and two callers of `approvePhone`.
-  The TV's ungated settings screen is a recorded decision (HOW-IT-WORKS §2.1).
-- **Self-revoke on the hub.** **Done** (0808aae, 4f785bc): `POST /unenrol`,
-  not `/leave` — the JDK server matches contexts by prefix, and `/leave-hub`
-  must stay a `DEVICE_ONLY` 404 — authenticated by the token it revokes,
-  JSON-only and `Origin`-free; `HubTokens.revokeSelf` removes the caller's
-  own enrolment and nobody else's, and the hub names it in the Device log.
-  `LanClient.leave` dispatches on `isHub` and answers a `LeaveAnswer`. A TV
-  told `/leave-hub` unenrols itself with its own token.
-  `HubEnrolment.leave(everywhere)` tells every managed device first and owes
-  the ones that were off (`hub_leave_owed`, settled by the sweep). Guard 90.
-  Left for the UI step: the two-choice dialog ("Stop using it everywhere" or
-  "Just this phone", reported as "told 2 of 3"); today's Disconnect is just
-  this phone, and the `LeaveAnswer` it gets is not yet shown.
-- **The sole-admin trap.** When `/admin-leave` answers 409 the phone keeps the
-  device and says why: "This phone is the only one that manages the TV.
-  Approve another phone first, or reinstall on the TV to start over."
-- **A fourth device state.** **Done** (4f785bc): `fullStatus` returns a
-  `StatusAnswer` (Ok, Refused, Unreachable) and the fleet holds a refusal as
-  `DeviceSync.Revoked`; rows read "No longer trusts this phone" ("No longer
-  knows this phone" for a hub) and the device page says to scan the QR again
-  or rejoin. A refusal earns one /24 sweep and one Diag line per episode
-  (`RefusalEpisodes`) — not zero, because a TV that moved can leave a sibling
-  answering 403 at its old address — and the line drains to the hub's Device
-  log. A device whose hub refuses it says `hub: false`, so Connect my TVs
-  introduces it again. Left for the UI step: an in-place Rejoin for a revoked
-  hub row, or for a phone the hub filed as a kid's device (`enrolledAs` is on
-  `/status` already).
-- **Diagnostics that name things.** **Done** (55a84a2): `LanClient.attempt`'s
-  refusal and unreachable lines name the payload, the device and the HTTP
-  code, and a 401/403 adds "it no longer trusts this phone"; `ChannelIndex`'s
-  quarantine names the channel and the kept copy's path, `PlaylistCrawlRun`'s
-  parked playlist the playlist and its channel, and two `:crawl` tests read
-  those values back. Guard 82 fails any log-call literal with two spaces in a
-  row or a space against an argument's quote, continuation lines included;
-  its canary strips a value from a single-line call and from a continuation
-  line, and fires in both gates. The lines were born blank, not broken later
-  (a shell string emptied the template on the way in; rename.js was not the
-  cause), so nothing was restored from history. Deliberately left: an `:app`
-  test of the refusal text, because `Diag`'s ring has no prefs under JVM tests
-  and lifting the text into a testable function would take it out of the
-  guard's reach; and messages built in a variable before they are logged,
-  which a line-based guard cannot follow and none of which is blank today.
-- **Pending requests where the parent is.** A count on the Devices header
-  and an "asks to manage this" chip on the device row, from the
-  `pendingByDevice` the section already fills.
 - **Typed identities.** **Done** (c42f052..0263a34): `PairingToken`,
   `EnrolmentToken` and `HubSelfToken` in `:core` `Identities.kt`, taken by
   type at `Whitelist.deviceProfiles`/`devicePaused`/`limitsFor`,
@@ -1312,6 +1288,9 @@ or a switched-off TV answered. The hub half and the revoked state landed
   the hub does not tie a `/usage` writer to its enrolment's recorded
   `deviceId`, so an enrolled device can write cells under any well-formed id;
   requiring `announcedId == device.deviceId` is a follow-up.
+
+**Still open:**
+
 - **A phone's identity is also its television credential** (found while
   typing; sketch). The pairing token a phone sends to `/pair-request` is what
   it then presents as `X-Token` (`LanServer`:
@@ -1324,29 +1303,6 @@ or a switched-off TV answered. The hub half and the revoked state landed
   phone that receives one presents it, and an older phone keeps presenting
   its pairing token, which the TV keeps accepting for entries approved before
   the change (forward-only).
-- **Two honest removals.** **Done** (0808aae): no Approve on the console and
-  no `approve` arm behind it (guard 90(e)); the pending list is read-only and
-  `/api/state` no longer carries the code. With `YOSEMITE_KIDS_ADMIN_TOKEN`
-  pinned the first password answers `pinned: true` and mints nothing, and
-  `/recovery` answers 409 `pinned`.
-- **An inventory.** The console's half is **done** (0808aae): each enrolment
-  shows its kind, and `HubTokens.noteSeen` re-dates `lastSeenAt` hourly, so
-  "last here" and "quiet" are honest (it moved only with the address). Still
-  open: the phone's "What this phone holds" — the hub enrolment and its kind,
-  each TV and the co-parents on it, with a warning when this phone is a TV's
-  only manager.
-
-**Proof.** Landed: `HubServerTest` (`/unenrol` revokes exactly the caller, a
-replay is 401, a browser and a plain POST are refused, a pinned recovery
-token is never replaced), `HubTokensTest` (`revokeSelf`, the hourly
-last-seen), `HubIntegrationTest` (the real client leaves, reads a console
-Remove as `Refused(401)` and a down hub as `Unreachable`), `LanAnswersTest`,
-`PairBootstrapTest`; guards 89 and 90 with canaries. Still to prove: the
-dialogs' sentences and the inventory's lines, as pure functions.
-
-**Cost.** What is left is the phone's UI, ~600 lines in `:app`. Forward-only:
-an older hub answers `/unenrol` with 405, which the phone reads as
-`NO_ROUTE`.
 
 ### 10.4 What one child sees has one owner
 
@@ -1757,7 +1713,6 @@ fires: confirm the work is done, then delete the item and its row.
 | §9B home-load honesty | `function loadHome()` | code |
 | §9A extractor canary reaches the owner | `.github/workflows/extractor-smoke.yml` | path |
 | §9F TV service on a real TV | `class LanService` | code |
-| §10.3 the unmaking half | `suspend fun clearHub(` | code |
 | §10.3 a phone's identity is its TV credential | `!pairingStore.isApproved(reqToken)` | code |
 | §10.5 the hub keeps its index fresh | `suspend fun harvestPage1(` | code |
 | §10.6 one clock vocabulary | `fun remainingShort(` | code |

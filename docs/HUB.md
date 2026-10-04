@@ -586,17 +586,24 @@ new one, and the console offers none to mint, because the pinned value
 overrides anything the hub could store. If you later remove it, mint a new
 recovery token from the console; the password keeps working throughout.
 
-**Removing a phone, or a television, from the hub.** On the phone, the hub's
-card (or its page) → Remove → Disconnect: the phone takes itself off the hub
-with the token the hub gave it (`POST /unenrol`), and the hub's Devices page
-loses it and names it in the Device log. Your televisions keep using the hub.
-A television told to leave the hub by a phone drops it and takes itself off
-the same way. A hub older than the phone does not have that route and keeps
-the phone listed, and a television older than the phone leaves its row
-behind; remove either on the Devices page, where each now shows when it last
-called. Removing a device there is the other way round: the phone then reads
-"No longer knows this phone" for the hub, and a television the console
-removed is introduced again by "Connect my TVs".
+**Removing a hub, or a phone from it.** On the phone, the hub's card →
+Remove (or the hub's page → Disconnect). With televisions paired it asks
+**Stop using it everywhere** or **Just this phone**. "Everywhere" tells each
+television this phone manages to leave the hub first, and each one takes
+itself off with the token the hub gave it; one that is switched off is told
+the next time it answers. "Just this phone" is for a co-parent's own phone and
+leaves the televisions on the hub. Either way the phone then takes itself off
+(`POST /unenrol`), the hub's Devices page loses it and names it in the Device
+log, and the phone says what happened ("Told 2 of 3 devices…"). Other parents'
+phones stay until they disconnect too. A hub older than the phone does not
+have that route and keeps the phone listed (the phone says so), and a
+television older than the phone leaves its row behind; remove either on the
+Devices page, where each shows when it last called. Removing a device there is
+the other way round: the phone then reads "No longer knows this phone" for the
+hub and rejoins in place from the hub card with the password, and a television
+the console removed is introduced again by "Connect my TVs". A phone the hub
+lists as a kid's device (one enrolled before kinds existed) is offered the
+same Rejoin, as a parent, so the hub starts handing it the AI key.
 
 ## The search index
 

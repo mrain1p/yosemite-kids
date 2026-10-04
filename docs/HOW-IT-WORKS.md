@@ -105,7 +105,7 @@ Everything else is a credential, and each is minted by the side granting access:
 
 | Credential | Minted where | Presented as | Stored | Lifetime, and how it is unmade |
 | --- | --- | --- | --- | --- |
-| A TV's **approved phone** | the TV, at `/pair-request` (first-admin bootstrap) or `/pair-approve` (an existing admin). It is the phone's own pairing token written into the TV's `approved` map | `X-Token` on every call to that TV | `pairing.xml` on the TV | never expires. `/admin-revoke` by another admin; `/admin-leave` by the phone itself (409 if it is the last admin) |
+| A TV's **approved phone** | the TV, at `/pair-request` (first-admin bootstrap) or `/pair-approve` (an existing admin). It is the phone's own pairing token written into the TV's `approved` map | `X-Token` on every call to that TV | `pairing.xml` on the TV | never expires. `/admin-revoke` by another admin; `/admin-leave` by the phone itself (the phone's Unpair), refused with 409 while it is the only admin, and the phone then keeps the TV and says how to hand it to a second phone. A managed TV never becomes claimable again — see §2.3 |
 | **Hub enrolment token** | the hub, at `POST /approve` (an 8-char code + the admin secret). The *approver* records `kind` = PARENT or DEVICE; unknown reads as DEVICE | `X-Token`, with `X-Device-Id` and `X-Device-Port` as claims | `devices.json` on the hub; the device's `paired` entry | never expires. The console's Devices → Remove, or the device itself with `POST /unenrol` and the token it revokes (`HubTokens.revokeSelf`): the phone's Disconnect, and a TV told `/leave-hub`. The console shows each one's kind and when it was last heard from, to the hour — see §2.3 |
 | **Hub admin password** | the parent, first run of the console. PBKDF2-HMAC-SHA256, 210 000 iterations | `POST /login` body | `devices.json` `password` record | changed with the current one; 10 wrong guesses lock the password path 15 min, doubling to 6 h |
 | **Hub recovery token** | the hub (24 hex) at first password set or `POST /recovery`; or pinned by `YOSEMITE_KIDS_ADMIN_TOKEN`, and then neither the first password nor `/recovery` mints one (`pinned`), because the pinned value overrides any stored token | `/login`; `X-Admin-Token` on `/approve` only while no password exists | `devices.json` `admin`; printed to the container log until a password exists | signs in and changes the password; cannot enrol a device once a password exists, so a leaked log line can take the hub over visibly but not quietly add a device |
@@ -178,65 +178,85 @@ preflight) and rate-limits one per caller per 10 s. The same JSON-and-no-Origin
 check is the whole drive-by defence on `/pair-request` and on the hub's
 `/enrol`, `/approve`, `/login`, `/password` and `/recovery`.
 
-### 2.3 Unmaking — the half that is half built
+### 2.3 Unmaking
 
 Minting is exercised every time anyone develops; unmaking is what a family
-needs when a phone is lost or a child grows out of a device. What works:
+needs when a phone is lost or a child grows out of a device. Every call that
+unmakes something runs phone to device or device to hub, each with the
+caller's own credential, so the hub still initiates nothing but the nudge
+(guard 7).
 
-- **Disconnect revokes.** `LanClient.leave` says the word each kind of peer
-  understands: `POST /unenrol` to a hub, authenticated by the very token it
-  revokes (`HubTokens.revokeSelf` removes the caller's own enrolment and
-  nobody else's; a replay is a 401), and `/admin-leave` to a television
-  (guard 90). Its answer is a `LeaveAnswer` — `LEFT`, `LAST_ADMIN`,
-  `ALREADY_GONE`, `NO_ROUTE` (an older hub's 405) or `UNREACHABLE` — not a
-  Boolean. The hub names a device that took itself off in its Device log.
-- **A television leaves the hub with its own token.** `POST /leave-hub` drops
-  the TV's hub entries and then, after answering, sends that hub `/unenrol`
-  with the token the hub gave the TV, so its row does not sit on the console
-  for ever. `HubEnrolment.leave(everywhere = true)` tells every device this
-  phone manages (`LanClient.clearHub`) before this phone leaves; a device that
-  was off is owed it (`hub_leave_owed` in `pairing` prefs), and the sweep tells
-  it when it next answers. Today's Disconnect is "just this phone": the
-  two-choice dialog that offers "everywhere" is still to come (ROADMAP §10.3).
-- **Revoked has a word.** `fullStatus` returns `StatusAnswer.Refused` for a
-  401 or 403, and the fleet holds it as `DeviceSync.Revoked`: the row reads
-  "No longer trusts this phone" ("No longer knows this phone" for a hub), the
-  device page says to scan its QR again (or rejoin the hub), and "Connect my
-  TVs" counts a refusing device apart from a switched-off one. A refusal earns
-  one /24 sweep per episode (`LanClient.RefusalEpisodes`) — a TV that moved can
-  leave a sibling answering 403 at its old address — and one Diag line
-  (`config sync: <device> answered HTTP 403: it no longer trusts this phone`),
-  which drains to a hub's Device log; then no more sweeps until it answers. A
-  device whose hub refuses its token reports `hub: false` on `/status`, so
-  Connect my TVs introduces it again after a console Remove.
-- **The console administers, it does not mint.** No Approve: a code is
-  approved by the joining phone where the secret is typed, and the pending
-  list is read-only, by name. Each enrolment shows its kind (a parent's phone
-  filed as a kid's device is never handed the key; `/status` tells that phone
-  `enrolledAs`) and an honest last-seen. A pinned `YOSEMITE_KIDS_ADMIN_TOKEN`
-  is said, not replaced by a recovery token that could never sign in.
-- Console Remove for a device or a browser; `/admin-revoke` between admins;
-  deleting a kid revokes their browsers.
+1. **Disconnect from the hub** (the hub card's Remove, or the hub page's
+   Disconnect; `DisconnectHubDialog`). With kid devices paired it asks "Stop
+   using it everywhere" or "Just this phone"; with none it is one Disconnect.
+   "Just this phone" is a co-parent's own phone, and leaves the household's
+   televisions on the hub. "Everywhere" (`HubEnrolment.leave`) first asks each
+   device this phone manages, sends `/leave-hub` (`LanClient.clearHub`) to
+   those still on the hub, and each of them drops it and then, after
+   answering, sends that hub `POST /unenrol` with the token the hub gave it,
+   so its row does not sit on the console for ever. A device that was off is
+   owed it (`hub_leave_owed` in `pairing` prefs, settled when the sweep next
+   reaches it; adding a hub clears the debt). Then this phone sends
+   `POST /unenrol`, authenticated by the very token it revokes
+   (`HubTokens.revokeSelf` removes the caller's own enrolment and nobody
+   else's; a replay is a 401), and the hub names it in its Device log. The
+   outcome is a sentence under the Devices header (`hubLeaveText`): "Told 2 of
+   3 devices to stop using it too; Kitchen TV was off and will be told the
+   next time it answers", a device that no longer trusts this phone named as
+   not told, and a hub that still lists this phone said so.
+2. **Unpair a television** (`UnpairDialog`): `/admin-leave` first, and the
+   TV is forgotten here only once it has let go (`unpairStep`). A `409 last
+   admin` keeps the device and says the way out: approve a second phone on
+   it, then unpair, or reinstall on the TV. Forgetting it anyway was the trap —
+   the TV's `approved` map stays non-empty, so the bootstrap never fires
+   again and a reinstalled phone lands in *pending* with nobody to approve
+   it. No answer, or a build too old for the route, offers "Forget it anyway"
+   or "Keep it", since the TV still lists this phone.
+3. **Revoked has a word.** `LanClient.leave` and every status read return
+   typed answers (`LeaveAnswer`; `StatusAnswer.Refused` for a 401 or 403), and
+   the fleet holds a refusal as `DeviceSync.Revoked`: the row reads "No longer
+   trusts this phone" ("No longer knows this phone" for a hub), and "Connect
+   my TVs" counts a refusing device apart from a switched-off one. A refusal
+   earns one /24 sweep per episode (`LanClient.RefusalEpisodes`) — a TV that
+   moved can leave a sibling answering 403 at its old address — and one Diag
+   line (`config sync: <device> answered HTTP 403: it no longer trusts this
+   phone`), which drains to a hub's Device log; then no more sweeps until it
+   answers. A hub row rejoins in place from the hub card (`rejoinPrompt`,
+   `HubEnrolment.rejoin`: join as a parent, give up the old enrolment with its
+   own token, re-point the entry keeping its name and identity, then connect
+   the TVs with the same secret). The same Rejoin upgrades a phone the hub
+   filed as a kid's device (`enrolledAs` on `/status`), which is never handed
+   the AI key. A device whose hub refuses its token reports `hub: false` on
+   `/status`, so Connect my TVs introduces it again after a console Remove.
+4. **What this phone holds**, on This phone (`holdings`, `HoldingsCard`):
+   the hub enrolment and its kind, each TV and who else manages it, and an
+   amber line when this phone is a TV's only manager — the early warning for
+   the 409 — which the TV's own Parents card repeats. Pending pairing
+   requests show where the parent looks: a count on the Devices header, an
+   ASKS TO MANAGE chip on the device row, and on the settings root
+   (`askingCount`, once per phone, from devices answering now). All of it is
+   read from the last sweep and adds no LAN call. The console's half: each
+   enrolment shows its kind and when it last called, to the hour.
+5. **The console administers, it does not mint.** No Approve: a code is
+   approved by the joining phone where the secret is typed, and the pending
+   list is read-only, by name. A pinned `YOSEMITE_KIDS_ADMIN_TOKEN` is said,
+   not replaced by a recovery token that could never sign in. Console Remove
+   for a device or a browser; `/admin-revoke` between admins; deleting a kid
+   revokes their browsers.
 
-What does not, today:
+What still does not unmake:
 
-- **A sole admin cannot hand a TV back.** `/admin-leave` answers `409 last
-  admin`, the phone forgets the TV anyway, and the TV's `approved` map is no
-  longer empty — so the bootstrap can never fire again. The same install can
-  return; a reinstalled phone lands in *pending* with nobody to approve it,
-  and the only recovery is reinstalling the TV app, which wipes the curation.
-- **No inventory on the phone.** Nothing on the phone lists what it holds:
-  the hub enrolment, the TVs' approvals and the co-parents on each are three
-  lists on three boxes. The console's half is there (kind and last seen).
-- **Pending pairing requests show only inside one TV's page.**
-  `DeviceFleet.refreshOne` holds them for every TV that answers; nothing else
-  reads them.
+- **Co-parent phones stay enrolled** on the hub until they disconnect
+  themselves, or the console removes them; "everywhere" means the devices
+  this phone manages, not the other parents' phones.
 - **Older builds on the other end.** A hub older than this build answers
   `/unenrol` with 405 from its page (`LeaveAnswer.NO_ROUTE`) and keeps the
-  phone enrolled, and the Disconnect does not yet say so: remove it on the
-  hub's Devices page. A television older than this build drops its hub entry
-  on `/leave-hub` but leaves its row on the hub, which the console now shows
-  going quiet.
+  phone enrolled; the Disconnect says to remove it on the hub's Devices page.
+  A television older than this build drops its hub entry on `/leave-hub` but
+  leaves its row on the hub, which the console shows going quiet.
+- **A phone lost before a second one was approved** still leaves a sole-admin
+  TV needing a reinstall. The amber line is the warning; nothing on the TV
+  can hand the slot on, by design (§2.1).
 
 Also worth knowing: `pairing.xml` and `settings.xml` ride Google cloud backup
 and device-to-device transfer (`backup_rules.xml`). The AI key is excluded
@@ -852,10 +872,9 @@ hub's own staleness, the one that destroys data, is invisible.
 
 Each is designed in `ROADMAP.md` §10; this is the index.
 
-- A sole admin still cannot hand a TV back, the phone lists nothing of what
-  it holds, and pending requests show only inside one TV's page (the
-  unmaking half and the revoked state landed, §2.3); a phone's pairing token
-  doubles as its credential at its televisions. → §10.3
+- The unmaking half, the revoked state and the phone's inventory landed
+  (§2.3); a phone's pairing token doubles as its credential at its
+  televisions. → §10.3
 - Two devices that edit one channel before they sync resolve it whole, by
   one stamp, so the restriction can lose to a note; a kid, a card or a row a
   parent did not touch is still written back from the form's copy; channel
