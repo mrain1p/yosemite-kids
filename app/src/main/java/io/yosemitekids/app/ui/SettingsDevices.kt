@@ -127,7 +127,9 @@ internal sealed interface DeviceSync {
          */
         val hashWithKey: String? = null,
         /** What a hub filed this phone as. [LanClient.DeviceStatus.enrolledAs]. */
-        val enrolledAs: String? = null
+        val enrolledAs: String? = null,
+        /** A hub's crawl standing aside for a watching child. [LanClient.DeviceStatus.crawlWaits]. */
+        val crawlWaits: Int = 0
     ) : DeviceSync {
         /** Which of the two to judge it on. [LanClient.DeviceStatus.hashFor]. */
         fun hashFor(keyless: Boolean): String = if (keyless) hash else (hashWithKey ?: hash)
@@ -142,7 +144,8 @@ internal fun syncStateOf(answer: LanClient.StatusAnswer): DeviceSync = when (ans
     is LanClient.StatusAnswer.Ok -> answer.status.let { s ->
         DeviceSync.Reachable(
             s.hash, s.updatedAt, PairingToken.parse(s.deviceToken), s.syncV, s.syncHash,
-            s.versionName, s.versionCode, s.kind, s.hashWithKey, s.enrolledAs
+            s.versionName, s.versionCode, s.kind, s.hashWithKey, s.enrolledAs,
+            crawlWaits = s.crawlWaits
         )
     }
     is LanClient.StatusAnswer.Refused -> DeviceSync.Revoked(answer.code)
@@ -754,9 +757,18 @@ internal fun deviceStatusLine(
     val update = if (last?.behind(isHub, myVersionCode, myVersionName) == true) {
         if (isHub) "older than this phone" else "update available"
     } else null
+    // A hub's crawl standing aside for a child watching in a browser, in the
+    // words of the console's Search index card. Only from an answer just now:
+    // an Offline hub's last count says nothing about this minute. Not amber,
+    // because it is the crawl doing what it should, and it ends by itself.
+    val crawl = if (isHub && sync is DeviceSync.Reachable) {
+        sync.crawlWaits.takeIf { it > 0 }?.let { n ->
+            "crawl standing aside for a watching child, " + (if (n == 1) "1 turn" else "$n turns") + " in a row"
+        }
+    } else null
     return when (sync) {
         is DeviceSync.Reachable ->
-            listOfNotNull(if (inSync) "In sync" else "Out of sync", version, update)
+            listOfNotNull(if (inSync) "In sync" else "Out of sync", version, update, crawl)
                 .joinToString(" · ") to !inSync
         is DeviceSync.Offline -> listOfNotNull(
             "Offline",

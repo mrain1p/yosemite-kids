@@ -396,6 +396,11 @@ class HubServer(
                 // hub holds; the drop is HubStore.edit's. Additive: a peer
                 // that does not read it is unaffected.
                 .put("hubVersion", HubBuild.VERSION)
+                // The crawl's ticks in a row stood aside for a child watching
+                // in a browser, while it stands aside: the phone's hub row
+                // says it, as the console's Search index card does. Absent at
+                // zero, so the common case and an older phone carry nothing.
+                .apply { (crawl?.stoodAside ?: 0).takeIf { it > 0 }?.let { put("crawlWaits", it) } }
                 .put("holdsKey", shared)
                 .apply { if (shared) put("hashWithKey", store.fingerprintWithKey()) }
                 // What this caller's own enrolment was filed as: "parent" or

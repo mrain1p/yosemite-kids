@@ -41,6 +41,19 @@ class DeviceFleetTest {
     }
 
     @Test
+    fun aHubWhoseCrawlStandsAsideSaysSoAndATelevisionNeverDoes() {
+        val hub = DeviceSync.Reachable("h", 0L, versionName = "0.12.2-fork", crawlWaits = 3)
+        val (line, amber) = deviceStatusLine(
+            sync = hub, last = hub, seenAt = now, inSync = true, isHub = true,
+            myVersionName = "0.12.2-fork", now = now
+        )
+        assertEquals("In sync · 0.12.2-fork · crawl standing aside for a watching child, 3 turns in a row", line)
+        assertFalse("the crawl doing what it should is not a fault", amber)
+        val tv = deviceStatusLine(sync = hub, last = hub, seenAt = now, inSync = true, myVersionCode = 49, now = now)
+        assertEquals("In sync · 0.12.2-fork", tv.first)
+    }
+
+    @Test
     fun outOfSyncIsAmber() {
         val (line, amber) = deviceStatusLine(
             sync = answer(), last = answer(), seenAt = now, inSync = false, myVersionCode = 49, now = now

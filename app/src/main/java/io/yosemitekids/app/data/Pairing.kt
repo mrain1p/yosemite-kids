@@ -1569,7 +1569,13 @@ object LanClient {
          * "device"; null from a television, and from a hub older than the key.
          * A parent's phone filed as a device is never handed the API key.
          */
-        val enrolledAs: String? = null
+        val enrolledAs: String? = null,
+        /**
+         * A hub's crawl ticks in a row stood aside for a child watching in a
+         * browser, while it does; 0 otherwise, and from every television and
+         * every hub older than the key. The hub row says it.
+         */
+        val crawlWaits: Int = 0
     ) {
         /**
          * Which of the two fingerprints to judge this peer on.
@@ -1901,7 +1907,8 @@ object LanClient {
                     kind = json.optString("kind").ifEmpty { null },
                     holdsKey = json.optBoolean("holdsKey", false),
                     hashWithKey = json.optString("hashWithKey").ifEmpty { null },
-                    enrolledAs = json.optString("enrolledAs").ifEmpty { null }
+                    enrolledAs = json.optString("enrolledAs").ifEmpty { null },
+                    crawlWaits = json.optInt("crawlWaits", 0)
                 ))
             }
         }.getOrDefault(StatusAnswer.Unreachable)

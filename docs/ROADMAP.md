@@ -1602,16 +1602,28 @@ declaration (10.15 moved the displaced ones; the fifteen comment-on-KDoc
 pairs left are file-level notes or same-declaration splits, and the guard
 would have to allow them).
 
-### 10.9 Every silent state gets a sentence
+### 10.9 Every silent state gets a sentence — done
 
-The diagnostics drain exists (`Diag` ring → `POST /report` → the hub's
-Devices page and the phone's "What went wrong" card); what is missing is five
-states that today have no words anywhere (*this peer revoked us* has its
-words since 10.3's revoked state, 4f785bc): *the hub is behind* (10.7); *the crawl has stood aside N ticks for a
-watching child*; *hidden: no verdict yet* versus *blocked*, on the parent's
-channel page; *needs a home zone*, on the console (today `todayJson` skips
-the kid and shows no bar); *a nudge was dropped mid-sweep*. One report line
-each, one row each on both Devices pages.
+**Done** (e2f2402..c86cfd6 and the commit carrying this note). *Revoked*:
+10.3's row on both Devices pages, and one Device-log line per refusal
+episode from the sweep. *Hub behind*: 10.7. *Crawl stood aside*: the
+console's Search index card, and now the phone's hub row through `/status`
+`crawlWaits`. *Waiting versus held versus blocked*: each channel page on both
+faces (`KidFilter.tally`, `GET /api/channel-screening`). *Needs a home zone*:
+a banner on every console page and on the kid's day bar, naming the kids,
+and the zone is a control on both faces (guard 94). *A nudge mid-sweep*: no
+longer dropped, so nothing to say; it is owed one config-only pass
+(`SweepGate`, guard 95).
+
+Deliberately left: no Diag.wOnce, since the sweep already writes one line
+per refusal episode. No hub log line for a play refused for want of a zone,
+which would print once per press while the console now says it
+continuously. The settings blob stays one stamp unit, so a phone form
+holding a stale zone still writes it back with an unrelated toggle; a
+per-scalar stamper is sync-core work and would reverse
+`ConfigStampTest.anUntouchedSettingsToggleKeepsWhatDiskHolds`. A westward
+zone change holds a device's day once, because `FamilyDay.rollover` only
+moves forward.
 
 ### 10.10 The parent's faces
 
