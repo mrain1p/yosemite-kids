@@ -168,13 +168,23 @@ curl http://<nas>:8765/health
 is refused until it is fixed (a restore still works — see "When the hub cannot
 read its own settings" below).
 
-The same number is on the admin page's **This hub** card, and it is worth
-reading whenever a setting made on a phone does not stick here. The hub is
-never the authority on the configuration, but it does rewrite the document
-whenever a parent saves something on this page — so an image older than a
-setting will quietly drop that setting's field on the next save. New fields
-are held back a release for exactly this reason; the version is how you tell
-whether this box is behind.
+The same number is on the console's **This hub** card, and both faces act on
+it. On the phone, the hub's row on Devices & sync and its card show the
+version, amber with *older than this phone* when the hub is behind the phone
+looking at it, and a banner over the device list says what that costs. On the
+console, a banner names the device and both versions when a phone or a TV
+newer than the hub has called it.
+
+Why it matters: the hub never decides the configuration, but it does rewrite
+the document — on every save on its page, on a restore, when the AI key is
+set, and every six hours on its own while it builds the search index — and it
+writes only the fields its build knows. So a hub older than a phone that has
+written a newer setting can drop that setting, and the next sync can carry the
+loss to every device. New fields are held back a release so that one release
+behind is usually survivable, but nothing enforces that; update the hub when
+either face says it is behind. Pushing from the phone is not the risk — a push
+is merged as JSON and drops nothing the hub holds — so the phone keeps syncing
+with an older hub and only warns.
 
 Before the first run as a project, remove the container the old compose
 folder started, or the new one fails on the name and the port:

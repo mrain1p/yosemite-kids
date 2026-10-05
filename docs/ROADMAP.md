@@ -1562,21 +1562,24 @@ for the sitting/day sentences; the TV walk for first focus.
 
 **Cost.** UI-only, ~500 lines; nothing on the wire.
 
-### 10.7 A stale hub is visible, and its image is gated
+### 10.7 A stale hub is visible, and its image is gated — done
 
-The hub is the one peer whose staleness destroys data (`HubStore.edit`
-re-serialises and drops unknown fields) and the one whose version nothing
-reads. The phone's sweep already receives `/status.hubVersion`: show it on
-the hub card with the same "older build than this phone" treatment devices
-get, and have the phone refuse to *push* a document whose `rulesVersion`
-gate the hub cannot hold. `hub-image.yml` runs on `workflow_run` of
-`build.yml` succeeding, so `:latest` cannot publish from a failed gate;
-`:<sha>` stays the rollback. The compose file's image name is computed from
-the repo owner or documented as the one thing a fork edits; `HUB.md`'s
-volume list gains the seven files it is missing and its `/health` sample is
-current; `linux/arm64` is added or the "a Pi" sentence goes. Also
-`hub/build.gradle.kts`'s header, which still says the hub does not feed the
-TVs.
+**Done** (ce3da64..e507b6c; HOW-IT-WORKS §11). Both faces judge the hub's
+build by name through `BuildSkew` in `:core`: the phone's hub row and card
+say *older than this phone*, with a banner and Push naming the cause, and the
+console warns when a newer device has called (`X-Device-Build`,
+`hub.behind`). `hub-image.yml` waits for a green Build on a push to main,
+builds the tested commit once for amd64 and arm64, skips unchanged inputs and
+moves `:latest` only to a green tip (guards 92, 93); the compose image is
+`YOSEMITE_KIDS_IMAGE`, and `mem_limit` is labelled an estimate. A5 had
+already fixed `HUB.md`'s volume list and `/health` sample and the gradle
+header.
+
+Deliberately left: no refusal to push to an older hub. The drop is
+`HubStore.edit`'s, a push is merged as JSON and drops nothing, and the
+"`rulesVersion` gate" does not exist, so refusing would only stall every
+device that sweeps the hub; the cure is §10.18. The workflow's first run is
+the push that lands it, and `mem_limit` waits for a measured crawl.
 
 ### 10.8 Second copies are the maintainability bill
 
@@ -1750,6 +1753,20 @@ Apple strategy. A native client would be a thin shell over the kid routes and
 front-end), a Mac and a yearly account to keep it alive — not worth it while
 the PWA can be made good.
 
+### 10.18 Every face keeps what it does not model
+
+`HubStore.edit`, `ConfigStore.save` and `ConfigStore.update` write the
+document back through `ConfigJson.toJson`, so any peer older than the newest
+field in use drops it on its next local write: the hub on a console save, a
+restore, a key change or its six-hourly index heartbeat; a phone or a TV on
+any save. §10.7 made the hub's case visible on both faces; this is the cure.
+Apply a local edit to the stored JSON — the delta between `toJson(previous)`
+and `toJson(stamped)`, id-aware inside arrays — so a field this build has no
+name for survives every write that did not touch it. It changes the one write
+path on every face, so it wants property tests over documents carrying
+unknown fields at every depth (the shape of `MergeConvergenceTest`), and it
+only protects from the release that ships it onward.
+
 ## Anchors
 
 Each row names code an item above depends on. **`scripts/check.*` fails if one
@@ -1771,3 +1788,4 @@ fires: confirm the work is done, then delete the item and its row.
 | §10.3 a phone's identity is its TV credential | `!pairingStore.isApproved(reqToken)` | code |
 | §10.5 the hub screens its own catalogue | `Nothing in :hub calls it` | code |
 | §10.6 one clock vocabulary | `fun remainingShort(` | code |
+| §10.18 every face keeps what it does not model | `commit(ConfigJson.toJson(stamped.config)` | code |

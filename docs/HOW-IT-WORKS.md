@@ -106,7 +106,7 @@ Everything else is a credential, and each is minted by the side granting access:
 | Credential | Minted where | Presented as | Stored | Lifetime, and how it is unmade |
 | --- | --- | --- | --- | --- |
 | A TV's **approved phone** | the TV, at `/pair-request` (first-admin bootstrap) or `/pair-approve` (an existing admin). It is the phone's own pairing token written into the TV's `approved` map | `X-Token` on every call to that TV | `pairing.xml` on the TV | never expires. `/admin-revoke` by another admin; `/admin-leave` by the phone itself (the phone's Unpair), refused with 409 while it is the only admin, and the phone then keeps the TV and says how to hand it to a second phone. A managed TV never becomes claimable again — see §2.3 |
-| **Hub enrolment token** | the hub, at `POST /approve` (an 8-char code + the admin secret). The *approver* records `kind` = PARENT or DEVICE; unknown reads as DEVICE | `X-Token`, with `X-Device-Id` and `X-Device-Port` as claims | `devices.json` on the hub; the device's `paired` entry | never expires. The console's Devices → Remove, or the device itself with `POST /unenrol` and the token it revokes (`HubTokens.revokeSelf`): the phone's Disconnect, and a TV told `/leave-hub`. The console shows each one's kind and when it was last heard from, to the hour — see §2.3 |
+| **Hub enrolment token** | the hub, at `POST /approve` (an 8-char code + the admin secret). The *approver* records `kind` = PARENT or DEVICE; unknown reads as DEVICE | `X-Token`, with `X-Device-Id`, `X-Device-Port` and `X-Device-Build` as claims | `devices.json` on the hub; the device's `paired` entry | never expires. The console's Devices → Remove, or the device itself with `POST /unenrol` and the token it revokes (`HubTokens.revokeSelf`): the phone's Disconnect, and a TV told `/leave-hub`. The console shows each one's kind and when it was last heard from, to the hour — see §2.3 |
 | **Hub admin password** | the parent, first run of the console. PBKDF2-HMAC-SHA256, 210 000 iterations | `POST /login` body | `devices.json` `password` record | changed with the current one; 10 wrong guesses lock the password path 15 min, doubling to 6 h |
 | **Hub recovery token** | the hub (24 hex) at first password set or `POST /recovery`; or pinned by `YOSEMITE_KIDS_ADMIN_TOKEN`, and then neither the first password nor `/recovery` mints one (`pinned`), because the pinned value overrides any stored token | `/login`; `X-Admin-Token` on `/approve` only while no password exists | `devices.json` `admin`; printed to the container log until a password exists | signs in and changes the password; cannot enrol a device once a password exists, so a leaked log line can take the hub over visibly but not quietly add a device |
 | **Console session** | the hub at `/login` (48 hex) | `X-Session` header — never a cookie (guard 59) | memory only | 12 h; a container restart signs everyone out |
@@ -815,6 +815,7 @@ this is the table nobody had.
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
 | A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
 | The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up, and only until a phone is approved (a managed TV never re-arms it) | physical possession of the remote is the gate | `LanServer.pairVerdict` (guard 89), `PairingWindow` |
+| A hub older than a peer that syncs with it | **warned, never blocked**, on the phone and on the console | the loss happens in the hub's own rewrite (`HubStore.edit`), not in a push, so refusing to sync protects nothing and stalls every device that sweeps the hub | `BuildSkew`, `DeviceFleet.hubBehind`, `HubWeb.behindJson` |
 | `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict` |
 | The hub's outbound allow-list | **closed** at every hop of a call, not only the request as asked: a redirect to a name is refused before DNS, one to a bare address before any byte of its request. A refusal is never retried, and one met under the extractor reads as a bot wall | a redirect is a second request, to wherever YouTube's answer says; refused, it must not make the hub ask YouTube more often than the wall it usually is | `Http.HostAllowList`, `Http.Refused`, `OkHttpDownloader` (guard 7(g)); `HubAllowListLiveTest` in the extractor canary arms it against real YouTube |
 
@@ -886,12 +887,13 @@ GHCR already holds an image of exactly that content (`:in-<hash>`) the commit
 only gets tags, otherwise it builds from the repo root (the image carries
 `:core` and `:crawl`) — the Gradle stage once, natively, on `$BUILDPLATFORM`,
 the runtime stage per platform — for `linux/amd64` and `linux/arm64`. Every
-run tags its commit `:<sha>`, the rollback (`YOSEMITE_KIDS_IMAGE` in the compose `.env`);
-`:latest` moves only to a commit that is still main's tip and whose gate
-passed. Runs take turns in one queue that holds a single waiting run, so a
-commit whose run was displaced by a newer one has no `:<sha>`: a rollback
-takes a tag GHCR lists. Guards 92 and 93 hold that shape. The NAS only pulls (`docker
-compose pull && up -d`). On start the entrypoint runs as root, *proves* `/data`
+run tags its commit `:<sha>`, the rollback (`YOSEMITE_KIDS_IMAGE` in the
+compose `.env`); `:latest` moves only to a commit that is still main's tip
+and whose gate passed. Runs take turns in one queue that holds a single
+waiting run, so a commit whose run was displaced by a newer one has no
+`:<sha>`: a rollback takes a tag GHCR lists. Guards 92 and 93 hold that
+shape. The NAS only pulls (`docker compose pull && up -d`). On start the
+entrypoint runs as root, *proves* `/data`
 writable by creating a file under each candidate identity (a Synology share can
 be mode 000 with an ACL carrying the real permissions, where `chown` lies),
 then `setpriv`s so the JVM is PID 1; `DataDir` repeats the probe in-process;
@@ -910,14 +912,26 @@ press it. `Updater` never installs an older `versionCode`, so a config format
 can never walk back — **plan every format change forward-only.**
 
 **Skew.** `HubStore.edit` re-serializes the whole document through the model,
-so a hub one release behind does not merely lack a control — it *drops* the
-field behind it the first time a parent saves anything on the console; new
-fields ride a two-release gate so that window is survivable. `hubVersion` is
-advertised on `/health`, `/status` and `/api/state` and read by nothing — a
-human notices. A legacy device's `GET /config` re-serializes through *its*
-model and launders the sync blob out, so a delete does not cross a legacy hop
-(the change log makes it visible). The Devices page shows device skew; the
-hub's own staleness, the one that destroys data, is invisible.
+and it is not only the console that calls it: a restore, setting the AI key
+and — while the hub holds the search-index slot — its own six-hourly
+heartbeat (`HubMaster`) do too. So a hub behind a peer that has written a
+newer field drops it; the unit's stamp does not move, and the next merge with
+a phone settles that unit by the tie-break (`ConfigMerge.pickValue`), which
+can carry the loss to the family. New fields ride a two-release gate, which
+nothing enforces. The hub's version is read on both faces, through one rule
+in `:core` (`BuildSkew`, by name: the hub has no versionCode). The phone
+folds `/status.hubVersion` into the peer's `versionName` and judges the peer
+it filed as the hub by it: the hub's row and card say *older than this phone*
+in amber, a banner over Devices & sync says what that costs, and Push names an
+older hub as the reason a pair stays apart. Every device sends
+`X-Device-Build` on each LAN call, the hub keeps it per enrolment
+(`HubTokens.noteSeen`), and `/api/state` carries `hub.behind`, which the
+console draws as a banner. Neither face blocks anything: a push is merged as
+JSON and drops nothing the hub holds, so the phone keeps syncing and warns.
+The cure, every face keeping what it does not model, is ROADMAP §10.18. A
+legacy device's `GET /config` re-serializes through *its* model and launders
+the sync blob out, so a delete does not cross a legacy hop (the change log
+makes it visible).
 
 ---
 
@@ -938,7 +952,8 @@ Each is designed in `ROADMAP.md` §10; this is the index.
 - A child meets two "left" clocks with no unit, a teal stop after an amber
   warning, a page that stays lit during a break, a ▶ that opens a list, a
   corner window that autoplays through a channel on the day's budget. → §10.6
-- A stale hub is invisible and its image is ungated; "fifteen minutes" is
-  spelled four times; eleven atomic writes; two config stores; four
-  hand-rolled throttles (the per-kid one is `GuessLock` now); two code state
-  machines. → §10.7, §10.8
+- "Fifteen minutes" is spelled four times; eleven atomic writes; two config
+  stores; four hand-rolled throttles (the per-kid one is `GuessLock` now);
+  two code state machines. → §10.8
+- A peer older than the newest field in use drops it on its next local write;
+  the hub's case is now seen on both faces, not cured. → §10.18
