@@ -321,6 +321,12 @@ canary 7 "$HTTP" \
   "which is not one of YouTube's hosts" \
   'sed -i "s/\"ytimg.com\"/\"canary.example\"/" "$HTTP"'
 
+# 7(g): the list checking the request as asked and no redirect after it.
+canary 7 "$HTTP" \
+  "the allow-list checking only the first hop" \
+  "checks only the first hop" \
+  'sed -i "s/[.]addNetworkInterceptor(HostAllowList)//" "$HTTP"'
+
 canary 9 "$BACKUP" \
   "the AI API key included in a cloud backup" \
   "backs up the AI API key store" \

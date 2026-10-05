@@ -357,6 +357,16 @@ foreach ($h in $hosts) {
         Fail-Guard "Http.HUB_HOSTS names $h, which is not one of YouTube's hosts. The hub reaches YouTube and nothing else."
     }
 }
+#    (g) every hop of a call is checked, not only the first. OkHttp follows
+#    a redirect below the interceptors a call passes through once, so with
+#    HostAllowList registered only there a 3xx from an allowed host was
+#    followed to any host at all. A fifth clause, lettered (g) because (e)
+#    and (f) are held for the one AI host ROADMAP 10.5 leaves to its owner.
+#    A code line, not a mention: a comment naming the call would satisfy a
+#    plain substring match.
+if (-not ($httpSrc | Where-Object { $_ -cmatch '^\s*\.addNetworkInterceptor\(HostAllowList\)' })) {
+    Fail-Guard "Http's allow-list checks only the first hop: a redirect from an allowed host would carry the hub anywhere. Register HostAllowList as a network interceptor too."
+}
 # 6. A worker that nothing schedules is dead code that reads as shipped.
 $mainActivity = Get-Content "app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt" -Raw
 foreach ($w in @("IndexCrawlWorker", "ConfigSyncWorker", "ContentWarmWorker")) {
@@ -3002,9 +3012,9 @@ saying what the file is for; grouping several on one line with slashes is fine."
 
 
 # 77. A test that reaches real YouTube says so in its own first lines.
-#     Two tests here call the extractor against live YouTube, and both gates
-#     and the PR build exclude them: a bot wall must not fail a check for
-#     something the change being tested did not do.
+#     Some tests here reach live YouTube, and both gates and the PR build
+#     exclude them: a bot wall must not fail a check for something the
+#     change being tested did not do.
 #
 #     That exclusion used to be two class names spelled out in check.sh, in
 #     check.ps1 and in build.yml. Three copies of one list is three chances

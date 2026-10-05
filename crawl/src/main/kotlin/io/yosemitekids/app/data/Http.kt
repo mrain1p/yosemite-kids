@@ -27,10 +27,33 @@ object Http {
      * The hub's outbound allow-list. Null on a phone or TV, where the client
      * fetches whatever the kid's screen needs; the hub arms it at startup
      * with [HUB_HOSTS], and from then on this client reaches YouTube and
-     * nothing else — before DNS, before a socket. Guard 7 in scripts/check.*
-     * checks the hub arms it and that the list names only YouTube's hosts.
+     * nothing else, at every hop of a call. A 3xx from an allowed host is a
+     * second request to wherever that host says, and OkHttp follows it below
+     * the interceptors a call passes through once, so checking the request
+     * as asked was checking only the first hop.
+     *
+     *  - the request as asked: before DNS ([HostAllowList], first in line);
+     *  - a redirect to a name: before DNS ([ResilientDns]);
+     *  - a redirect to an address, which needs no lookup: after the
+     *    connection opens (and, for https, its handshake), before any byte of
+     *    the request ([HostAllowList] again, on the network side).
+     *
+     * A refusal is a [Refused] and is never retried. Guard 7 in scripts/check.*
+     * checks the hub arms it, that the list names only YouTube's hosts, and
+     * that the redirect hops are checked too.
      */
     @Volatile private var allowedHosts: Set<String>? = null
+
+    /**
+     * A host the armed list does not name. An [java.net.UnknownHostException]
+     * because that is what a resolver may throw, and to this hub such a host
+     * is unknown on purpose. Callers that care tell it apart by type:
+     * [OkHttpDownloader] reads a redirect refused here as a bot wall, and the
+     * retry below never asks again, because the answer cannot change and the
+     * request it would repeat is the allowed first hop, a request to YouTube.
+     */
+    class Refused(val host: String) :
+        java.net.UnknownHostException("refused: $host is not on this hub's allow-list")
 
     /** YouTube and the CDNs its pages and thumbnails come from. Bare domains; subdomains match. */
     // youtubei.googleapis.com is the PLAYER endpoint. The crawl reaches
@@ -54,13 +77,21 @@ object Http {
     fun hostAllowed(host: String, allowed: Set<String>): Boolean =
         allowed.any { host == it || host.endsWith(".$it") }
 
+    /** Throws [Refused] when the list is armed and does not name [host]; a phone or TV passes everything. */
+    private fun enforce(host: String) {
+        val allowed = allowedHosts ?: return
+        if (!hostAllowed(host, allowed)) throw Refused(host)
+    }
+
+    /**
+     * Registered twice on [client]. As an application interceptor it sees a
+     * call once, as asked, before DNS. As a network interceptor it sees every
+     * request the call sends, each redirect included, which is the only place
+     * a redirect to a bare address can be stopped, since no lookup precedes it.
+     */
     private object HostAllowList : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
-            val allowed = allowedHosts ?: return chain.proceed(chain.request())
-            val host = chain.request().url.host
-            if (!hostAllowed(host, allowed)) {
-                throw IOException("refused: $host is not on this hub's allow-list")
-            }
+            enforce(chain.request().url.host)
             return chain.proceed(chain.request())
         }
     }
@@ -103,7 +134,13 @@ object Http {
         override fun lookup(hostname: String): List<InetAddress> {
             // An armed client is the hub: it has a resolver of its own, and
             // DNS-over-HTTPS would make 1.1.1.1 a silent third outbound host.
-            if (allowedHosts != null) return Dns.SYSTEM.lookup(hostname)
+            // A name reaches here unchecked only as a redirect's target (the
+            // request as asked was checked first), so it is refused before
+            // the lookup tells anyone the hub was asked to go there.
+            if (allowedHosts != null) {
+                enforce(hostname)
+                return Dns.SYSTEM.lookup(hostname)
+            }
             val now = System.currentTimeMillis()
             cache[hostname]?.let { (ts, addrs) -> if (now - ts < CACHE_TTL_MS) return addrs }
 
@@ -160,7 +197,9 @@ object Http {
                     chain.proceed(request)
                 } else response
             } catch (e: IOException) {
-                if (request.method != "GET") throw e
+                // A refusal is the allow-list's answer, not a hiccup: asking
+                // again re-sends the first hop to YouTube for the same no.
+                if (request.method != "GET" || e is Refused) throw e
                 Thread.sleep(400)
                 chain.proceed(request)
             }
@@ -183,6 +222,8 @@ object Http {
         // First, so a refused host never reaches the retry or the network.
         .addInterceptor(HostAllowList)
         .addInterceptor(RetryInterceptor)
+        // And again below the redirect loop, where every hop passes.
+        .addNetworkInterceptor(HostAllowList)
         // Short connect timeout: a dead address (broken IPv6 route) fails over
         // to the next one quickly instead of stalling the whole request.
         .connectTimeout(5, TimeUnit.SECONDS)

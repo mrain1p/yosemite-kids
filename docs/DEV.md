@@ -61,7 +61,9 @@ or on a POSIX shell `scripts/check.sh`. It runs:
 2. `gradlew :core:test` — the config model and merge, plain JVM.
 3. `gradlew :crawl:test` — the network layer, index and crawler, plain JVM.
 4. `gradlew :hub:test` — the container's store, routes, GUI, election, crawl.
-5. `gradlew :app:testDebugUnitTest` minus `ExtractorSmokeTest` (live YouTube).
+5. `gradlew :app:testDebugUnitTest` minus the tests marked LIVE-YOUTUBE in their
+   first lines (`ExtractorSmokeTest`, `SingleChannelProbeTest`,
+   `HubAllowListLiveTest`: live YouTube; guard 77).
 6. `node --test worker/test/*.test.mjs` — the Cloudflare Worker's pure helpers.
 
 CI (`.github/workflows/build.yml`) runs the same on every PR.

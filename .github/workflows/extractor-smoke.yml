@@ -37,11 +37,18 @@ jobs:
       # skip succeeds - which used to close the breakage issue saying the
       # canary was green again. A green light from a run that never reached
       # an assertion is worse than a red one: nobody checks a green light.
+      #
+      # HubAllowListLiveTest rides along: the same channel pages and a poster,
+      # with the hub's allow-list armed. It is the only place a YouTube
+      # redirect off that list shows up before a hub's crawl starts failing
+      # on it. It prints no CANARY-CONCLUSIVE of its own: that marker means the
+      # streams were checked, and this test checks no stream.
       - name: Run extractor smoke tests against live YouTube
         id: test
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest --tests "io.yosemitekids.app.ExtractorSmokeTest" -i 2>&1 \
+          ./gradlew :app:testDebugUnitTest --tests "io.yosemitekids.app.ExtractorSmokeTest" \
+            --tests "io.yosemitekids.app.HubAllowListLiveTest" -i 2>&1 \
             | tee "$RUNNER_TEMP/canary.log"
 
       - name: Was the run conclusive?
@@ -92,6 +99,8 @@ jobs:
           2. Bump \`newpipeextractor\` in \`gradle/libs.versions.toml\` to the newest release — or the fix's commit SHA via JitPack.
           3. Re-run this workflow (Actions → Extractor canary → Run workflow) to verify; it closes this issue automatically once green.
           4. Ship a self-update release.
+
+          If the only red test is \`HubAllowListLiveTest\`, extraction works and the runbook above is not the fix: YouTube sent the hub somewhere off \`Http.HUB_HOSTS\`, and the test's message names the host. Widening that list is a decision (guard 7 in \`scripts/check.sh\`), not a bump.
 
           Bot-check walls from the runner's datacenter IP are skipped as inconclusive (not failures), so a red run is more likely a real change — but still wait for a second consecutive red before acting.
           EOF

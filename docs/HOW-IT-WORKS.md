@@ -421,7 +421,7 @@ path, and is incomplete there:
 | catalogue screening | a parent's phone that turned on "Also screen the hub's catalogue" (a pref on that phone, never config) | after `ConfigSync.reconcile` releases its claim, on any of its callers; at most one batch of 30 per 15 min (`CatalogueSweep.before`, guard 91) | `GET /index-unscreened` leases the rows no current verdict covers (`CatalogueQueue.waiting`, `HubCatalogue`) → the phone's `Screener` judges them under each row's note → every verdict back through `POST /verdicts` (`cq`), the held and blocked kept on the phone. No YouTube request |
 | deep check | device | first play press per video per rules version | transcript verdict; fail-open unless `reviewIncompleteChecks` |
 | update check | device | once per process, plus the button | `version.json` |
-| extractor canary | CI | 05:17 and 17:17 UTC | opens or closes the breakage issue |
+| extractor canary | CI | 05:17 and 17:17 UTC | opens or closes the breakage issue; also takes a channel's pages and a poster through the hub's armed allow-list, so a YouTube redirect off it is seen here first |
 | hub image | CI | push to `main` touching hub/core/crawl/gradle | `:latest` and `:<sha>` to GHCR — **not gated on `build.yml`** |
 
 The enforcer mirror has one writer, `SessionGuard.mirrorEveryKid` (guard 81),
@@ -816,6 +816,7 @@ this is the table nobody had.
 | A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
 | The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up, and only until a phone is approved (a managed TV never re-arms it) | physical possession of the remote is the gate | `LanServer.pairVerdict` (guard 89), `PairingWindow` |
 | `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict` |
+| The hub's outbound allow-list | **closed** at every hop of a call, not only the request as asked: a redirect to a name is refused before DNS, one to a bare address before any byte of its request. A refusal is never retried, and one met under the extractor reads as a bot wall | a redirect is a second request, to wherever YouTube's answer says; refused, it must not make the hub ask YouTube more often than the wall it usually is | `Http.HostAllowList`, `Http.Refused`, `OkHttpDownloader` (guard 7(g)); `HubAllowListLiveTest` in the extractor canary arms it against real YouTube |
 
 ---
 

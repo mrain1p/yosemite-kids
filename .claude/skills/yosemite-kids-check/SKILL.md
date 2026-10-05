@@ -18,9 +18,10 @@ POSIX shell: `scripts/check.sh [--quick]`.
 
 1. `gradlew --no-daemon -q assembleDebug` — needs JDK 17 and `local.properties`
    with `sdk.dir`. Never `assembleRelease` here: it needs the real keystore.
-2. `gradlew :app:testDebugUnitTest` for every test except
-   `io.yosemitekids.app.ExtractorSmokeTest` (that one hits live YouTube and belongs
-   to the scheduled canary, not the PR gate).
+2. `gradlew :app:testDebugUnitTest` for every test except the ones marked
+   LIVE-YOUTUBE in their first lines (`ExtractorSmokeTest`, `HubAllowListLiveTest`
+   and the hand probe `SingleChannelProbeTest`): they hit live YouTube and belong
+   to the scheduled canary, not the PR gate.
 3. `node --test worker/test/*.test.mjs` if Node is installed.
 
 Results: `app/build/test-results/testDebugUnitTest/*.xml`; a failing class has

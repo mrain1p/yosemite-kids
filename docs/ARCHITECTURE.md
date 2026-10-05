@@ -279,7 +279,8 @@ core/src/main/kotlin/io/yosemitekids/app/ui/       what both faces draw, as data
 
 crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plain JVM
 ├── Http.kt             The one OkHttpClient, and restrictTo() — the hub arms it
-│                       at startup so the crawler can reach YouTube and nothing else
+│                       at startup so the crawler can reach YouTube and nothing else,
+│                       at every redirect hop as well as the first
 ├── YouTubeRepository.kt / Extractor.kt / OkHttpDownloader.kt   NewPipeExtractor
 ├── SavedListStore.kt / QueueStore.kt   the kid's lists and lineup, here rather
 │                                       than in :app since R3 so the hub shares
@@ -417,7 +418,7 @@ Other top-level directories:
 
 | Path | What |
 | --- | --- |
-| `app/src/test/` | JVM unit tests (pure logic, org.json real impl). `ExtractorSmokeTest` hits live YouTube — excluded from the PR gate. |
+| `app/src/test/` | JVM unit tests (pure logic, org.json real impl). The tests marked LIVE-YOUTUBE (`ExtractorSmokeTest`, `SingleChannelProbeTest`, `HubAllowListLiveTest`) hit live YouTube — excluded from the PR gate and both local gates (guard 77); the extractor canary runs the first and the last. |
 | `core/src/test/`, `crawl/src/test/`, `hub/src/test/` | The shared rules' tests, each its own gate step. The merge's tests live in `:core` on purpose: in `:app` they would prove it works *on Android* and leave the container's copy uncovered. |
 | `worker/` | Cloudflare Worker: suggestion form → PR, contact form → issue/discussion, app whole-list submission. `worker/test/` is `node --test`. |
 | `site/` | pickwick.tv static site + `site/directory/*.json` (the community directory the app reads). |
