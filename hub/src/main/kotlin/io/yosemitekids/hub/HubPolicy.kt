@@ -60,6 +60,11 @@ import io.yosemitekids.app.data.WhitelistEntry
  * and log — reads as working right up until a bedtime silently stops applying,
  * which is the failure a parent would actually be hurt by; and unlike a device
  * the hub has no honest fallback zone of its own to reach for.
+ *
+ * Refusing is only honest because the refusal is said and can be cured where
+ * the parent is: the console names the refused kids in a banner and on their
+ * day bars (`HubWeb`, from `Whitelist.needsHomeZoneFor`, the predicate the
+ * refusal asks), and offers the browser's own zone in one click (guard 94).
  */
 class HubPolicy(
     private val store: HubStore,

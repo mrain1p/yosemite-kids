@@ -855,6 +855,20 @@ canary 93 "$DOCKERFILE" \
   "is not pinned to --platform" \
   'sed -i "s|^FROM --platform=[^ ]* eclipse-temurin:17-jdk|FROM eclipse-temurin:17-jdk|" "$DOCKERFILE"'
 
+# The console no longer reading the sentence that names the kids a missing
+# home zone stops: the banner and the day bar fall silent again. Renamed to a
+# word that does not contain the old one, or the guard would stay green.
+canary 94 "$CONSOLE" \
+  "a console that never says a kid needs a home zone" \
+  "the console never reads homeZoneNeeded" \
+  'sed -i "s/homeZoneNeeded/homeZoneUnsaid/g" "$CONSOLE"'
+
+# The hub storing whatever zone a page sends, one nothing can read included.
+canary 94 "$HUBWEB" \
+  "a hub that stores a zone it cannot read" \
+  "refuses no zone it cannot read" \
+  'sed -i "s/FamilyDay[.]zoneOrNull(/FamilyDay.zoneOrNullCanary(/" "$HUBWEB"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

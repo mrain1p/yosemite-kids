@@ -8,6 +8,7 @@ import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
+import io.yosemitekids.app.data.TimeWindow
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.ui.FormSave
@@ -62,16 +63,75 @@ class SettingsFormSaveTest {
     )
 
     /** A store over a fresh file holding [seed], as the family's phone would open it. */
-    private fun opened(config: Whitelist = seed()): Triple<ConfigStore, SettingsForm, Whitelist> {
-        val store = ConfigStore(File(tmp.root, "config.json"))
+    private fun opened(config: Whitelist = seed(), file: String = "config.json"): Triple<ConfigStore, SettingsForm, Whitelist> {
+        val store = ConfigStore(File(tmp.root, file))
         store.save(config)
         val onDisk = store.load()
         return Triple(store, SettingsForm.of(onDisk), onDisk)
     }
 
     /** One tap's worth of the screen's save path. */
-    private fun save(store: ConfigStore, form: SettingsForm, baseline: Whitelist): FormSave =
-        saveForm(store, form.toConfig(baseline), baseline, who = "Mum's phone", by = MUM)
+    private fun save(
+        store: ConfigStore,
+        form: SettingsForm,
+        baseline: Whitelist,
+        zoneHere: String? = "Europe/London"
+    ): FormSave =
+        saveForm(store, form.toConfig(baseline), baseline, who = "Mum's phone", by = MUM, zoneHere = zoneHere)
+
+    /** [seed] with a bedtime on Leo: a rule that needs the family's clock. */
+    private fun seedWithBedtime() = seed().let { s ->
+        s.copy(profiles = s.profiles.map {
+            it.copy(limits = it.limits.copy(windows = listOf(TimeWindow(id = "w1", label = "Bedtime", startMin = 19 * 60, endMin = 7 * 60))))
+        })
+    }
+
+    @Test
+    fun aZoneIsNamedFromThisPhoneOnlyWhenTheFamilyNeedsOneAndNothingNamesOne() {
+        val (store, opened, baseline0) = opened(seedWithBedtime())
+        assertEquals("opening a form names nothing", null, store.load().homeZone)
+        val tap = save(store, opened.copy(sponsorSkip = false), baseline0, zoneHere = "Europe/London")
+        assertEquals("Europe/London", store.load().homeZone)
+        assertEquals("and the form adopts it", "Europe/London", tap.form.homeZone)
+
+        // A family with no rule that needs a day is not given one.
+        val (store2, opened2, baseline2) = opened(file = "other.json")
+        save(store2, opened2.copy(sponsorSkip = false), baseline2, zoneHere = "Europe/London")
+        assertEquals(null, store2.load().homeZone)
+    }
+
+    @Test
+    fun aZoneTheConsoleSetUnderTheOpenFormSurvivesTheFormsNextSave() {
+        val (store, opened, baseline0) = opened(seedWithBedtime())
+        // The console names the family's clock while this form sits open.
+        store.update(who = "hub", by = "hub") { it.copy(homeZone = "Pacific/Auckland") }
+        val consoleStamp = store.load().sync.at.getValue(ConfigStamp.SETTINGS)
+
+        val tap1 = save(store, opened.copy(blockedVideoIds = setOf("v1", "v9")), baseline0, zoneHere = "Europe/London")
+        assertEquals("Pacific/Auckland", store.load().homeZone)
+        assertEquals("a zone nobody here touched mints no stamp", consoleStamp, store.load().sync.at.getValue(ConfigStamp.SETTINGS))
+        assertEquals("the form now holds it", "Pacific/Auckland", tap1.form.homeZone)
+
+        // And a later edit to the same blob of settings carries it, too.
+        save(store, tap1.form.copy(sponsorSkip = false), tap1.baseline, zoneHere = "Europe/London")
+        assertEquals("Pacific/Auckland", store.load().homeZone)
+    }
+
+    @Test
+    fun aZoneThePhonePicksIsSavedAndThreeSavesAreOne() {
+        val (store, opened, baseline0) = opened(seedWithBedtime())
+        val first = save(store, opened.copy(homeZone = "Asia/Tokyo"), baseline0)
+        assertEquals("Asia/Tokyo", store.load().homeZone)
+        var form = first.form
+        var baseline = first.baseline
+        repeat(2) { n ->
+            val again = save(store, form, baseline)
+            assertEquals("save ${n + 2}: the sync block holds still", first.baseline.sync, again.baseline.sync)
+            form = again.form
+            baseline = again.baseline
+        }
+        assertEquals("Asia/Tokyo", store.load().homeZone)
+    }
 
     @Test
     fun threeSavesOfAnUnchangedFormAreOneSave() {

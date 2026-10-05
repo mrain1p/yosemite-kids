@@ -118,7 +118,10 @@ moment after you make it and goes to the TV on its own.
    bedtime under *Blocked times*. A kid you add after the first starts with
    **Same rules as** your first kid ticked; untick it to start from no
    rules, or change any rule to make it their own. **Copy rules from** a
-   sibling is still on every kid's page.
+   sibling is still on every kid's page. Under the kids, **Home time zone**
+   names the clock those rules follow on every screen: the phone fills in its
+   own the first time a kid gets a bedtime or a daily limit, so check it names
+   where the kids live.
 4. **Optional — lock a profile**: Kids → the kid → **Set code**. The code is
    four presses of the remote's arrows/OK button, entered blind (only dots
    show on the TV) — so a younger sibling can't pick an older kid's profile.

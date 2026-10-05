@@ -255,12 +255,18 @@ class ConfigStore internal constructor(
      *
      * Returns the bytes that were written, so a caller that also pushes sends
      * exactly what it saved — there is one wire shape for a config, not two.
+     *
+     * [homeZoneHere] is this device's own zone, offered for the family's
+     * clock: named only when the document holds none, the disk holds none,
+     * and a rule needs one (`Whitelist.needsHomeZone`). Null, as every caller
+     * but the settings form passes, names nothing.
      */
     fun save(
         whitelist: Whitelist,
         base: Whitelist? = null,
         who: String = "",
-        by: String = ""
+        by: String = "",
+        homeZoneHere: String? = null
     ): Saved? = runCatching {
         synchronized(FILE_LOCK) {
             // Read under the same lock as the write. A co-parent's push can
@@ -276,8 +282,8 @@ class ConfigStore internal constructor(
             val onDisk = runCatching {
                 if (file.exists()) withSecrets(ConfigJson.fromJson(file.readText())) else null
             }.getOrNull() ?: Whitelist(emptyList(), emptySet())
-            val w = registered(whitelist)
-            rememberSecrets(w)
+            val handed = registered(whitelist)
+            rememberSecrets(handed)
             // withSecrets overlays the key only once AI is in use (it is a
             // Keystore round trip on the cold-start path), so a key typed
             // before the model is picked reads back blank here while the form
@@ -286,9 +292,26 @@ class ConfigStore internal constructor(
             // `ai` section untouched, hands the form a keyless copy to adopt,
             // and the save that then picks the model stores that blank over
             // the real key.
-            val previous = if (onDisk.ai.apiKey.isBlank() && w.ai.apiKey.isNotBlank()) {
-                onDisk.copy(ai = onDisk.ai.copy(apiKey = w.ai.apiKey))
+            val previous = if (onDisk.ai.apiKey.isBlank() && handed.ai.apiKey.isNotBlank()) {
+                onDisk.copy(ai = onDisk.ai.copy(apiKey = handed.ai.apiKey))
             } else onDisk
+            // The family's clock has no clear on any face (the hub refuses an
+            // empty one and no control offers one), so a document handed in
+            // with no zone never meant to remove the disk's: it was opened
+            // before a zone existed, or by a build that knew none. It is told
+            // the disk's on both sides of the stamper's comparison, so a zone
+            // the console set while this form was open survives, and no stamp
+            // is minted for a zone nobody here touched (the settings scalars
+            // are one blob to the stamper, so a null here would otherwise
+            // write over it on any unrelated toggle). Only when neither names
+            // one and a rule needs one does this device name its own, which
+            // is a real addition and stamped as one. Decided here, under the
+            // lock and against the disk as it is, because the form's baseline
+            // is as old as the form.
+            val knew = base ?: previous
+            val w = if (handed.homeZone != null) handed
+            else handed.copy(homeZone = previous.homeZone ?: homeZoneHere?.takeIf { handed.needsHomeZone() })
+            val b = if (handed.homeZone != null) knew else knew.copy(homeZone = previous.homeZone)
             // A grant expires after the FAMILY's day, because that is the day
             // it was dated by (UsageSync.today at the tap) and the day every
             // enforcer keeps it for. Judged by this phone's own day, a phone
@@ -297,7 +320,7 @@ class ConfigStore internal constructor(
             // document being written names.
             val stamped = ConfigStamp.stamped(
                 previous = previous,
-                base = base ?: previous,
+                base = b,
                 next = w,
                 now = System.currentTimeMillis(), today = UsageSync.today(w),
                 who = who,

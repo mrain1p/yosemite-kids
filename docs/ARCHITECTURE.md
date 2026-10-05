@@ -182,7 +182,8 @@ app/src/main/java/io/yosemitekids/app/
     │                         and leaving it (everywhere or just this phone)
     │                         or rejoining it in place
     ├── SettingsImportExport.kt  whitelist.txt in and out, and the directory offer
-    ├── SettingsScreenTime.kt The kid's recurring rules, in one card
+    ├── SettingsScreenTime.kt The kid's recurring rules, in one card, and the
+    │                         family's home time zone (HomeZoneRow)
     ├── KidsSettings.kt       Kid profile editor
     ├── KidStats.kt           The ranges the stats chips offer — only what
     │                         SessionGuard.history can honestly answer
@@ -400,6 +401,7 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubSessions.kt      Browser sessions and the escalating sign-in lockout
 ├── HubRate.kt          The window in front of /enrol, which checks no credential
 ├── HubWeb.kt           The GUI's data layer: /api/state, the patch allow-list
+│                       (a home zone it cannot read is refused, zoneRefused)
 ├── HubVersions.kt      The five-snapshot restore ring, and the restore: a
 │                       stamped edit, over an unreadable file against the
 │                       newest version that still reads
@@ -534,6 +536,16 @@ and reads its windows and weekend in it too. The day only ever moves forward:
 device whose clock steps backwards no longer zeroes the tally and hands out a
 second budget. Guard 43 keeps one spelling of a day in `:core` and in the two
 stores that enforce with it.
+
+A parent names that zone on either face (the home-zone control, guard 94):
+`HomeZoneRow` on the phone's Kids page, and the console's home-zone card on its
+Kids page with a banner on every page while a kid is refused for want of one.
+`ConfigStore.save` fills in the phone's own zone the first time a save finds a
+rule that needs one, and carries the disk's into a form that holds none, so a
+zone set on the console while Settings is open survives the phone's next save.
+One predicate decides when it is owed: `Whitelist.needsHomeZone` /
+`needsHomeZoneFor`, over `Budget.dayMatters`, which ScreenTime's refusal asks
+too.
 
 ## Parent-side flow
 

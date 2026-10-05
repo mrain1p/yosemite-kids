@@ -300,6 +300,18 @@ a dozen places), so removing it is how a rule is cleared; a literal null would
 throw where absence means "no rule". `HubWeb.PATCHABLE` still gates which root
 keys a browser may name at all.
 
+`homeZone` is the one patchable key that cannot be removed. A zone
+`FamilyDay.zoneOrNull` cannot resolve, a blank, or a null is dropped from the
+patch (the stored zone stays, the rest of the patch lands) and the reply is
+`{"saved": <whether anything else landed>, "why": "UNKNOWN_ZONE"}`, a 200 even
+when it was the only key, so the page can ask for the nearest city when this
+box's zone database is older than the browser's. The console reads it back from
+`/api/state`'s `config.homeZone`, and is told who waits on it:
+`hub.homeZoneNeeded` is the parent's sentence naming every kid the hub refuses
+for want of a zone (`SettingsSurface.homeZoneNeeded`), or empty, and
+`today[kid]` is `{needsHomeZone: true}` for each of them in place of the day's
+figures (guard 94).
+
 And the third: the routes that are not a config patch at all.
 
 | Route | Auth | Body | Reply | Notes |

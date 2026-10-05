@@ -789,6 +789,12 @@ Either way, that browser now carries a cookie for six months and plays as
 cannot become another child: the credential carries the profile, and there is
 no parameter on any request that names one.
 
+A bedtime or a daily budget needs the family's **home time zone**, because
+this container's clock is not the household's: until one is named the hub
+refuses that child's plays rather than guess. The console says so on every
+page, names the children it affects, and offers this browser's own zone in one
+click; the Kids page has the same control, with a list of every zone.
+
 **What that browser can and cannot do.** It can see that child's home screen,
 search it, and play from it. It cannot reach the console, the family's
 configuration, the backup, the AI key, or any device route: the parents'

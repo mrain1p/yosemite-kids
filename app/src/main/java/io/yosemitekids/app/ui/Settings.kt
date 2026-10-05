@@ -584,6 +584,7 @@ private fun AdminScreen(
     var showVideoAge by remember(initial) { mutableStateOf(initial.showVideoAge) }
     var pins by remember(initial) { mutableStateOf(initial.pins) }
     var homeRows by remember(initial) { mutableStateOf(initial.homeRows) }
+    var homeZone by remember(initial) { mutableStateOf(initial.homeZone) }
     var baseline by remember(initial) { mutableStateOf(initial) }
     /** Entries added by this session's URL import — shown with a NEW tag for review. */
     var newIds by remember { mutableStateOf(setOf<String>()) }
@@ -726,7 +727,8 @@ private fun AdminScreen(
             pageSize = pageSize,
             showVideoAge = showVideoAge,
             pins = pins,
-            homeRows = homeRows
+            homeRows = homeRows,
+            homeZone = homeZone
         ).toConfig(baseline)
     }
 
@@ -770,6 +772,7 @@ private fun AdminScreen(
             showVideoAge = f.showVideoAge
             pins = f.pins
             homeRows = f.homeRows
+            homeZone = f.homeZone
             baseline = result.baseline
         }
     }
@@ -1270,6 +1273,17 @@ private fun AdminScreen(
                     // same card (full-02-kids.png), not a button under it.
                     SettingsCard(padded = false) {
                         KidsSection(profiles, familyLimits = limits, onOpen = { kid, isNew -> openKid = kid to isNew })
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    // The family's clock, beside the kids whose rules it times:
+                    // bedtimes and daily limits follow it on every screen.
+                    SettingsCard {
+                        HomeZoneRow(
+                            zone = current.homeZone,
+                            needed = current.needsHomeZone(),
+                            kids = current.profiles.filter { current.needsHomeZoneFor(it.id) }.map { it.name },
+                            onChanged = { homeZone = it }
+                        )
                     }
                     Spacer(Modifier.height(12.dp))
                     // Where the pause is, because that is the question a

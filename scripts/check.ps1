@@ -3968,6 +3968,54 @@ if ($invitesPi93 -and -not $platforms93.Contains("linux/arm64")) {
     Fail-Guard "docs/HUB.md or the phone's hub card invites a Pi, and hub-image.yml does not build linux/arm64 for it."
 }
 
+# 94. The family's clock is a parent's to name on either parent face, and the console says when it is missing.
+#     Whitelist.homeZone is the day every budget counts in and the clock every
+#     blocked time reads: on the hub always, and on a phone or a television
+#     since 10.2. For a season nothing offered it. It sat in NOT_A_CONTROL, a
+#     phone's save stamped it once, and a family whose only admin surface is
+#     the console set a bedtime and turned every browser into "Something is not
+#     set up. Ask a grown-up" - with no switch anywhere, and no bar on the
+#     console to say why, because todayJson skipped the kid.
+#     (a) SettingsSurface declares it as a control, not an exemption.
+#     (b) The phone draws that control. It is CUSTOM, so guard 26(c) does not
+#         ask for it; this does.
+#     (c) The hub stores only a zone it can read: HubWeb's patch path names
+#         homeZone and refuses one FamilyDay.zoneOrNull cannot resolve.
+#     (d) The console is told, and says it: HubWeb sends needsHomeZone per kid
+#         and homeZoneNeeded for the family, and index.html reads both.
+#     Code lines only: a comment that names a field is not the field.
+$hzCode = { param($p) ((Get-Content $p) | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n" }
+$hzManifest = & $hzCode "core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt"
+$hzWeb = & $hzCode "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt"
+$hzPage = & $hzCode "hub/src/main/resources/web/index.html"
+if (-not $hzManifest -or -not $hzWeb -or -not $hzPage) {
+    Fail-Guard "guard 94 could not read SettingsSurface.kt, HubWeb.kt or index.html; it is blind."
+}
+if (-not $hzManifest.Contains('writes = "homeZone"')) {
+    Fail-Guard "SettingsSurface declares no control that writes homeZone. The family's clock decides every bedtime and every daily limit on all three kid faces; a field no face offers is the dead end a console-only family walks into."
+}
+if ($hzManifest.Contains('"homeZone" to ')) {
+    Fail-Guard "SettingsSurface exempts homeZone in NOT_A_CONTROL again. It has an editor on both parent faces (the home-zone control); the exemption is the excuse that kept it unreachable."
+}
+$hzPhone = @(Get-ChildItem -Recurse -Include *.kt -Path app/src/main/java/io/yosemitekids/app/ui | Select-String -Pattern 'ctl("home-zone")' -SimpleMatch | Where-Object { $_.Line -notmatch '^\s*//' })
+if ($hzPhone.Count -eq 0) {
+    Fail-Guard "no phone screen asks for the home-zone control (ctl(`"home-zone`")). It is CUSTOM, so guard 26(c) does not ask; the phone must still show the zone it named and let a parent change it."
+}
+if (-not $hzWeb.Contains('"homeZone"')) {
+    Fail-Guard "HubWeb no longer patches homeZone, so the console cannot name the family's clock and a console-only family has no way out of a refused browser."
+}
+if (-not $hzWeb.Contains('FamilyDay.zoneOrNull(')) {
+    Fail-Guard "HubWeb stores homeZone and refuses no zone it cannot read (FamilyDay.zoneOrNull). Every reader resolves it that way; a name that resolves to nothing is a family with no clock on this box."
+}
+foreach ($k in @("needsHomeZone", "homeZoneNeeded")) {
+    if (-not $hzWeb.Contains($k)) {
+        Fail-Guard "HubWeb no longer sends $k, so the console cannot say a kid needs a home zone - todayJson used to skip them and draw no bar at all."
+    }
+    if (-not $hzPage.Contains($k)) {
+        Fail-Guard "the console never reads $k. The hub refuses every browser play for a kid with a bedtime or a daily limit until a zone is named; the page has to say so where the parent is looking."
+    }
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

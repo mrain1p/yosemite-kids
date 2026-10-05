@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.ALL_DAYS
 import io.yosemitekids.app.data.DAY_LABELS
+import io.yosemitekids.app.data.FamilyDay
+import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.LISTEN_MULTIPLIERS
 import io.yosemitekids.app.data.LanClient
 import io.yosemitekids.app.data.Limits
@@ -1277,6 +1281,116 @@ internal fun PauseTodayRow(
         )
     }
 }
+
+/**
+ * The family's clock on the Kids page: where it is, the time there now, and
+ * a way to change it (the home-zone control). Bedtimes and daily limits
+ * follow it on every screen, and the hub's browsers refuse a kid with either
+ * while none is named, which is what [needed] says, in the console's words
+ * ([SettingsSurface.homeZoneNeeded], naming [kids]). CUSTOM, because a place
+ * is not a value a generic row could offer; the words are still the
+ * manifest's. Mostly a confirmation: this phone fills in its own the first
+ * time a save finds a rule that needs one (ConfigStore.save).
+ */
+@Composable
+internal fun HomeZoneRow(zone: String?, needed: Boolean, kids: List<String>, onChanged: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val control = ctl("home-zone")
+    val use24h = rememberUse24h()
+    val resolved = FamilyDay.zoneOrNull(zone)
+    val summary = when {
+        resolved != null && zone != null -> zoneName(zone) + " · " +
+            formatMinuteOfDay(FamilyDay.clockAt(System.currentTimeMillis(), resolved).second, use24h) + " there now"
+        needed -> SettingsSurface.homeZoneNeeded(kids)
+        else -> "Not set yet. This phone fills in its own the first time a kid gets a bedtime or a daily limit."
+    }
+    ValueRow(
+        title = control.label,
+        summary = summary,
+        value = if (zone == null) "Set" else "Change",
+        onClick = { open = true },
+        // A decision the parent still owes, as Reserved is on a channel.
+        summaryColor = if (needed) WarningAmber else null
+    )
+    Text(
+        control.sub,
+        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 8.dp)
+    )
+    if (open) HomeZoneDialog(
+        current = zone,
+        here = java.util.TimeZone.getDefault().id,
+        onPick = { onChanged(it); open = false },
+        onDismiss = { open = false }
+    )
+}
+
+/**
+ * The places a parent picks the family's clock from, with this phone's own
+ * one tap away. No clear: a zone is needed the moment a kid has a bedtime or
+ * a daily limit, and a family with none of those is not asked for one.
+ */
+@Composable
+private fun HomeZoneDialog(current: String?, here: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    // Read once per dialog: the JVM's list is a few hundred names and fixed.
+    val all = remember { offeredZones(java.time.ZoneId.getAvailableZoneIds()) }
+    val shown = remember(query) { all.filter { zoneName(it).contains(query.trim(), ignoreCase = true) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(ctl("home-zone").label) },
+        text = {
+            Column {
+                Text(
+                    ctl("home-zone").sub + " Changing it moves when every screen's day begins.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (here != current && FamilyDay.zoneOrNull(here) != null) {
+                    TextButton(onClick = { onPick(here) }, modifier = Modifier.tvFocusHighlight()) {
+                        Text("Use this phone's: ${zoneName(here)}")
+                    }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Search for a city") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(shown, key = { it }) { z ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPick(z) }
+                                .tvFocusHighlight()
+                                .padding(horizontal = 4.dp, vertical = 10.dp)
+                        ) {
+                            Text(zoneName(z), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            if (z == current) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/**
+ * The zones the picker offers: places, never offsets. A fixed offset
+ * ("Etc/GMT+5", "SystemV/EST5", a bare "UTC") does not follow summer time,
+ * so a family that picked one would find every bedtime an hour out for half
+ * the year.
+ */
+internal fun offeredZones(all: Collection<String>): List<String> =
+    all.filter { '/' in it && !it.startsWith("Etc/") && !it.startsWith("SystemV/") }.sorted()
+
+/** "America/New_York" as a parent reads it. */
+internal fun zoneName(id: String): String = id.replace('_', ' ')
 
 /** Midnight tonight. Internal so the root card and this page cannot drift
  *  about what "pause" means — an unbounded pause is one a parent forgets. */

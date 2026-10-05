@@ -1,7 +1,6 @@
 package io.yosemitekids.app.ui
 
 import io.yosemitekids.app.data.AiConfig
-import io.yosemitekids.app.data.Budget
 import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.PairingToken
@@ -54,7 +53,13 @@ internal data class SettingsForm(
      */
     val pins: List<Pin>,
     /** The home screens' rows — every kid's in one list, carried whole for the reason [pins] is. */
-    val homeRows: List<io.yosemitekids.app.data.HomeRow> = emptyList()
+    val homeRows: List<io.yosemitekids.app.data.HomeRow> = emptyList(),
+    /**
+     * The family's clock, as the Kids page shows and changes it (the
+     * home-zone control). Null is a form that never knew one: ConfigStore.save
+     * reads that as "keep the disk's", never as a clear.
+     */
+    val homeZone: String? = null
 ) {
     /**
      * The form as a config, shaped for saving. [baseline] is what disk holds
@@ -94,17 +99,14 @@ internal data class SettingsForm(
             sources = sources,
             blockedVideoIds = blockedVideoIds,
             limits = limits,
-            // Stamped by the phone that first sets a bedtime or a budget, and
-            // never changed afterwards. Before this nothing in the product
-            // wrote the field at all, so the first parent to set either rule
-            // turned the browser into a dead end: the hub fails closed without
-            // a household timezone, and the child was told "Something is not
-            // set up. Ask a grown-up" about a switch no face offered. See
-            // Budget.dayMatters and HubPolicy.NEEDS_HOME_ZONE.
-            homeZone = baseline.homeZone
-                ?: java.util.TimeZone.getDefault().id.takeIf {
-                    Budget.dayMatters(limits, profiles.map { p -> p.limits })
-                },
+            // The form's own copy. Filling in this phone's zone used to happen
+            // here, from the form's baseline, which is as old as the form: a
+            // zone the console set while Settings was open was overwritten on
+            // the next save, and just opening the page saved. ConfigStore.save
+            // decides it now, under the file lock against the disk as it is:
+            // it never lets a form clear the zone, and names this phone's only
+            // when the family needs one and nothing names one.
+            homeZone = homeZone,
             ai = finalAi,
             aiAllowedVideoIds = aiAllowedVideoIds,
             profiles = profiles,
@@ -167,7 +169,8 @@ internal data class SettingsForm(
             pageSize = c.pageSize,
             showVideoAge = c.showVideoAge,
             pins = c.pins,
-            homeRows = c.homeRows
+            homeRows = c.homeRows,
+            homeZone = c.homeZone
         )
     }
 }
@@ -199,9 +202,15 @@ internal fun saveForm(
     current: Whitelist,
     baseline: Whitelist,
     who: String,
-    by: String
+    by: String,
+    /**
+     * This phone's own zone, which the save names for the family only when
+     * a rule needs one and neither the form nor the disk names one. A
+     * parameter so a test can be in any zone.
+     */
+    zoneHere: String? = java.util.TimeZone.getDefault().id
 ): FormSave {
-    val saved = store.save(current, base = baseline, who = who, by = by)
+    val saved = store.save(current, base = baseline, who = who, by = by, homeZoneHere = zoneHere)
     val adopted = saved?.config ?: current
     return FormSave(SettingsForm.of(adopted), adopted, saved?.json)
 }
