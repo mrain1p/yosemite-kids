@@ -1368,8 +1368,9 @@ verdict clears it, and verdicts are minted only on devices. The phone's half
 of keeping every face fresh (an unpaced foreground warm that cut each
 channel's cache back to page 1), the hub's (an index that froze at the
 crawl's high-water mark) and screening the hub's catalogue from a parent's
-phone are done (below). What is left is the household with no Android phone,
-whose catalogue nothing screens.
+phone are done (below), and so is an allow-list that checks every redirect
+hop. What is left is the household with no Android phone, whose catalogue
+nothing screens, and that waits for the owner's decision (below).
 
 **Design** — the footprint goes down, not up:
 
@@ -1450,28 +1451,52 @@ whose catalogue nothing screens.
   (`KidFilter.familyNotes`); the hub keeps 24,000 verdicts, stops offering at
   20,000 and hands devices none of the catalogue's. The console's card and the
   AI page say how many wait, which phone screens and what it cost, in one set
-  of words (`CatalogueWords`). Guard 91, two canary cases. **Left, on
-  purpose:** the hub screening its own catalogue for a household with no
-  Android phone (`YOSEMITE_KIDS_AI_HOST=<host>`, one operator-set host,
-  admitted only for `AiScreener`'s requests while the family's connection
-  points at exactly it) widens guard 7's outbound boundary, so it waits for
-  the owner's say, and should rest on an allow-list that checks every redirect
-  hop first: `HostAllowList` sees only a call's first request today, so a 3xx
-  from an allowed host is followed anywhere, which wants its own change and a
-  test against real YouTube's redirects. Also left: with nobody screening, a
-  channel-note edit still darkens that channel on the browser until the next
-  rules bump; a phone's whole-store verdict push passes the 1 MB request cap
-  at about 3,500 entries and is refused silently (its own unit); leases are in
-  memory, so a restart costs at most one duplicate call.
+  of words (`CatalogueWords`). Guard 91, two canary cases. **Open, and the
+  owner's decision:** the hub screening its own catalogue, for a household
+  with no parent Android phone (C4c.2, designed and not built). The design:
+  one host named by whoever runs the container, `YOSEMITE_KIDS_AI_HOST`, read
+  once in `Main` and never a field of the synced document, so a phone or the
+  console that edits `ai.baseUrl` cannot send the key elsewhere; the
+  allow-list admits that host only for requests `AiScreener` tags, and
+  `HubScreen` calls it only while the family's AI connection points at
+  exactly that host; one batch of 30 a quarter hour on its own scheduler, a
+  pause on the console, the spend shown, and phones standing aside while it
+  screens; guard 7 gains clauses (e) and (f) holding the hub to that one read
+  and that one host. It is the one change that widens the hub's outbound
+  boundary, and it helps only a household whose televisions arm the hub with
+  no Android phone to screen, so it waits for an explicit yes; the anchor
+  below marks it. Also left: with nobody screening, a channel-note edit still
+  darkens that channel on the browser until the next rules bump; a phone's
+  whole-store verdict push passes the 1 MB request cap at about 3,500 entries
+  and is refused silently (its own unit); leases are in memory, so a restart
+  costs at most one duplicate call.
+- **Every hop on the allow-list.** **Done** (2b02320): `HostAllowList` is a
+  network interceptor as well as the first application one, so a redirect to
+  a bare address is refused before any byte of its request, and
+  `ResilientDns` refuses a name off the list before the lookup. A refusal
+  (`Http.Refused`) is never retried, and one met under the extractor reads as
+  a bot wall, so YouTube's captcha redirect costs no more requests than when
+  it was followed to a 429. Guard 7(g), canary 7b in both gates;
+  `HttpHostAllowListTest` on a loopback server; `HubAllowListLiveTest`
+  (LIVE-YOUTUBE) arms `HUB_HOSTS` as `Main` does and takes a channel's
+  uploads, its playlists, a playlist page and one poster through
+  `/kid/thumb`, in the extractor canary, so a redirect off the list shows
+  there rather than as hub crawl failures. Deliberately left: a redirect to
+  an address still opens a connection (and an https handshake) before it is
+  refused, because nothing precedes the connection for an address; a refused
+  poster is `/kid/thumb`'s generic 500, with the reason in the hub's log.
 
 **Proof.** The phone's batch round trip is done
 (`HubIntegrationTest.aParentsPhoneClearsTheCatalogueRowsItScreened`,
-`CatalogueSweepTest`, `HubCatalogueTest`, canary 91); guard 7's canary
-against the env read comes with the hub's own screener.
+`CatalogueSweepTest`, `HubCatalogueTest`, canary 91); the every-hop list by
+canary 7b and `HttpHostAllowListTest`, and against real YouTube by
+`HubAllowListLiveTest`; guard 7's canary against the env read comes with the
+hub's own screener.
 
 **Cost.** The phone's half was about 2,400 lines of Kotlin, a thousand of
-them tests, and asks YouTube for nothing; the every-hop allow-list and the
-hub's own screener are about 950 more.
+them tests, and asks YouTube for nothing; the every-hop allow-list was about
+400, most of them tests, and asks YouTube for nothing outside the canary; the
+hub's own screener would be about 720 more.
 
 ### 10.6 The child's clock and state, legible on every face
 
