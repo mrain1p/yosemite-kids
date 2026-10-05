@@ -255,6 +255,10 @@ class HubKidHome(
         out.put("block", clock.block)
         out.put("stop", clock.stop)
         out.put("windows", windowsJson(kidId, h24))
+        // How often the page says "still watching". The page times its beat
+        // with this, so the cadence the watch meter's arithmetic assumes and
+        // the one a browser keeps are one number (guard 61(d)).
+        out.put("beatMs", HubKidServer.BEAT_SECONDS * 1000L)
         // The rows a parent added by hand (HomeRowKind: a playlist or a channel
         // as a home row), each resolved to a name and its first videos this kid
         // may see; the section list borrows the name so the page draws it. A

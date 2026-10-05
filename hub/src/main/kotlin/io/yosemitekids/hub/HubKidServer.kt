@@ -1514,6 +1514,10 @@ class HubKidServer(
          * of three tablets is writing this box's disk every few seconds for
          * nothing; [HubKidHistory.WRITE_INTERVAL_MS] is what keeps the history
          * file out of that loop.
+         *
+         * The live value: `/kid/home` sends it as `beatMs` and the page beats
+         * at that, with no cadence of its own (guard 61(d)). The page used to
+         * carry its own 20000 while this was read by nothing.
          */
         const val BEAT_SECONDS = 20
 

@@ -2221,6 +2221,27 @@ foreach ($decl in $shelfDecls) {
         Fail-Guard "HomeShelf.$name (`"$shelf`") is a shelf homeShelfTitle in HomeSections.kt never names, so every face would draw it untitled. Give it a title there."
     }
 }
+#     (d) The page beats at the hub's cadence. How often a playing page says
+#         "still watching" is HubKidServer.BEAT_SECONDS, which /kid/home sends
+#         as beatMs. The page used to carry its own 20000 while BEAT_SECONDS
+#         was read by nothing: two copies of one number, and the one the
+#         meter's arithmetic assumes was the one nobody saw.
+$beatTimers = @(Get-Content $kidPage | Select-String -CaseSensitive -Pattern 'setInterval\(.*beat\(')
+if ($beatTimers.Count -eq 0) {
+    Fail-Guard "guard 61(d) finds no beat timer in $kidPage; it is blind."
+}
+$ownCadence = @($beatTimers | Where-Object { -not $_.Line.Contains("beatMs()") } | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($ownCadence.Count -gt 0) {
+    Fail-Guard "the kid page beats at a cadence of its own:
+$($ownCadence -join "`n")
+How often a playing page says still watching is HubKidServer.BEAT_SECONDS, sent on /kid/home as beatMs. Time the beat with beatMs()."
+}
+if (-not $kidPageText.Contains("state.home.beatMs")) {
+    Fail-Guard "the kid page's beatMs() no longer reads beatMs from /kid/home, so its beat is a number of its own again."
+}
+if ($kidHomeText -cnotmatch '"beatMs", *HubKidServer\.BEAT_SECONDS') {
+    Fail-Guard "HubKidHome no longer sends beatMs from HubKidServer.BEAT_SECONDS on /kid/home; the page's beat has nothing to read."
+}
 
 
 # 62. Every kid-facing surface is declared, and the browser's gaps are named.

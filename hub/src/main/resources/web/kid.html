@@ -635,7 +635,16 @@
 (function () {
   "use strict";
 
-  var BEAT_MS = 20000;
+  // How often a playing page says "still watching" is the hub's number
+  // (HubKidServer.BEAT_SECONDS, sent on /kid/home as beatMs), so the meter's
+  // arithmetic and this page's cadence cannot drift apart (guard 61(d)). The
+  // fallback only covers a play that starts before the home has arrived, so
+  // a timer never runs as fast as the browser lets it.
+  var BEAT_FALLBACK_MS = 20000;
+  function beatMs() {
+    var every = state.home && state.home.beatMs;
+    return every >= 1000 ? every : BEAT_FALLBACK_MS;
+  }
   // "When does the countdown turn amber" used to be a 5 here, beside a
   // LOW_SECONDS in :core that the phone reads. Two copies of one promise. The
   // hub sends `low` with every time payload now, so there is one answer.
@@ -1622,7 +1631,7 @@
   function startBeating(video, meta) {
     stopBeating();
     beat(video, meta);
-    state.beat = setInterval(function () { beat(video, meta); }, BEAT_MS);
+    state.beat = setInterval(function () { beat(video, meta); }, beatMs());
   }
 
   function stopBeating() {

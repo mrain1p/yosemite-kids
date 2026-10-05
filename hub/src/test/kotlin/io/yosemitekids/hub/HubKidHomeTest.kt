@@ -187,6 +187,14 @@ class HubKidHomeTest {
         assertFalse("tinyclip001" in everythingOn(home))
     }
 
+    @Test
+    fun `the home tells the page how often to beat`() {
+        // The page has no cadence of its own (guard 61(d)): the number the
+        // watch meter's arithmetic assumes is the number a browser keeps.
+        val home = setUp().home(leo, null)
+        assertEquals(HubKidServer.BEAT_SECONDS * 1000L, home.getLong("beatMs"))
+    }
+
     // --- the shelves ------------------------------------------------------
 
     @Test

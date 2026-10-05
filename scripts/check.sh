@@ -1926,6 +1926,23 @@ for pair in $shelf_pairs; do
   grep -qF "HomeShelf.$name" core/src/main/kotlin/io/yosemitekids/app/ui/HomeSections.kt ||
     guard_fail "HomeShelf.$name (\"$shelf\") is a shelf homeShelfTitle in HomeSections.kt never names, so every face would draw it untitled. Give it a title there."
 done
+#     (d) The page beats at the hub's cadence. How often a playing page says
+#         "still watching" is HubKidServer.BEAT_SECONDS, which /kid/home sends
+#         as beatMs. The page used to carry its own 20000 while BEAT_SECONDS
+#         was read by nothing: two copies of one number, and the one the
+#         meter's arithmetic assumes was the one nobody saw.
+beat_timers=$(grep -nE "setInterval\(.*beat\(" "$kidpage" || true)
+[ -n "$beat_timers" ] ||
+  guard_fail "guard 61(d) finds no beat timer in $kidpage; it is blind."
+own_cadence=$(grep -vF "beatMs()" <<<"$beat_timers" || true)
+[ -z "$own_cadence" ] ||
+  guard_fail "the kid page beats at a cadence of its own:
+$own_cadence
+How often a playing page says still watching is HubKidServer.BEAT_SECONDS, sent on /kid/home as beatMs. Time the beat with beatMs()."
+grep -qF "state.home.beatMs" "$kidpage" ||
+  guard_fail "the kid page's beatMs() no longer reads beatMs from /kid/home, so its beat is a number of its own again."
+grep -qE '"beatMs", *HubKidServer\.BEAT_SECONDS' "$shelves" ||
+  guard_fail "HubKidHome no longer sends beatMs from HubKidServer.BEAT_SECONDS on /kid/home; the page's beat has nothing to read."
 
 
 # 62. Every kid-facing surface is declared, and the browser's gaps are named.

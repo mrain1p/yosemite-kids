@@ -449,6 +449,11 @@ canary 61 "$KIDPAGE" \
   "the kid page names a colour" \
   'printf "\n<style>.canary { color: #ff00aa; }</style>\n" >> "$KIDPAGE"'
 
+canary 61 "$KIDPAGE" \
+  "the kid page timing its beat with a number of its own" \
+  "beats at a cadence of its own" \
+  'sed -i "s/}, beatMs());/}, 20000);/" "$KIDPAGE"'
+
 canary 62 "$HOMESTATE" \
   "a kid screen nobody decided about" \
   "it must be exactly one" \
