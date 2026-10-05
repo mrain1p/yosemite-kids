@@ -612,6 +612,22 @@ object SettingsSurface {
                     kind = ControlKind.TOGGLE, writes = "ai.reviewIncompleteChecks",
                     honouredBy = KID_FACES,
                     honouredVia = listOf("KidFilter.of")
+                ),
+                // A phone volunteering, not a family policy: a pref on the
+                // phone that turned it on (CatalogueSweep), never a field of
+                // config.json, so it writes nothing.
+                SettingsControl(
+                    "ai-hub-catalogue", "Also screen the hub's catalogue",
+                    sub = "This phone sends up to 30 titles every 15 minutes to your AI until every " +
+                        "video the hub's browser page can show has a verdict. It spends your API balance.",
+                    kind = ControlKind.TOGGLE, where = Where.PHONE,
+                    why = "A phone volunteers its own key, battery and network after its sweep, and the " +
+                        "console has no phone to run it on. The hub mints no verdict of its own (guard 7); " +
+                        "its console shows how many videos wait and which phone last asked instead.",
+                    honouredBy = PARENT_ONLY,
+                    honourWhy = "Which phone spends calls screening the hub's catalogue. " +
+                        "A child meets screening only through the verdicts it mints, which ai-enabled " +
+                        "declares; this decides only who pays to mint them for the browser."
                 )
             )),
         SettingsSection("ai-review", "Waiting for your OK", Page.SCREENING, "AiReviewSection",

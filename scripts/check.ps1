@@ -3776,8 +3776,11 @@ if ((Get-Content "hub/src/main/resources/web/index.html" -Raw) -cmatch '[{,] *ap
 #     empty page and a queue that loops spends the parent's money. (a) one
 #     queue, on the one row rule: KidFilter.of and KidFilter.awaits in
 #     CatalogueQueue.waiting, and no needsScreening of the hub's own; (b) the
-#     route is registered, authorised(ex), parents only; (d) the count
-#     reaches the console. (c), the phone's side, lands with the phone.)
+#     route is registered, authorised(ex), parents only; (c) a phone spends
+#     only where a parent turned it on, at most once per
+#     CatalogueQueue.MIN_GAP_MS - CatalogueSweep.before decides both, run asks
+#     it first, and nothing else in :app asks the hub for its rows; (d) the
+#     count reaches the console.)
 # Case-sensitive throughout (.Contains, -cmatch), as grep is.
 $cmt91 = '^\s*(//|\*)'
 $cqPath91 = "crawl/src/main/kotlin/io/yosemitekids/app/data/CatalogueQueue.kt"
@@ -3809,6 +3812,26 @@ if (-not $iu91.Value.Contains('authorised(ex)')) {
 }
 if (-not $iu91.Value.Contains('!= HubTokens.Kind.PARENT) return respond(ex, 403')) {
     Fail-Guard "/index-unscreened no longer refuses a caller that is not a parent's phone. Only a parent's phone is handed the key to screen with; a television that leased rows would sit on them unscreened."
+}
+#    (c)
+$sweepPath91 = "app/src/main/java/io/yosemitekids/app/data/CatalogueSweep.kt"
+if (-not (Test-Path $sweepPath91)) { Fail-Guard "$sweepPath91 is gone; guard 91 is blind. A phone's share of the catalogue lives there." }
+$asks91 = @(Get-ChildItem -Recurse -File -Include *.kt -Path app/src/main/java | Where-Object { $_.Name -ne "CatalogueSweep.kt" -and (Get-Content $_.FullName -Raw).Contains('LanClient.indexUnscreened(') })
+if ($asks91.Count -gt 0) {
+    Fail-Guard "something other than CatalogueSweep asks the hub for its unscreened rows (in $(($asks91 | ForEach-Object { $_.Name }) -join ' ')). One door, so the opt-in and the gap cannot be walked around."
+}
+$swText91 = (@(Get-Content $sweepPath91) | Where-Object { $_ -cnotmatch $cmt91 }) -join "`n"
+$gate91 = [regex]::Match($swText91, '(?sm)^        internal fun before\(.*?^        \}')
+if (-not $gate91.Success) { Fail-Guard "guard 91 cannot find CatalogueSweep.before( in $sweepPath91; it is blind." }
+if (-not $gate91.Value.Contains('!optedIn -> Outcome.OFF')) {
+    Fail-Guard "CatalogueSweep no longer refuses to run without the parent's opt-in. Screening the hub's catalogue spends the parent's API balance, so it runs only on a phone where a parent turned it on."
+}
+if (-not $gate91.Value.Contains('CatalogueQueue.MIN_GAP_MS')) {
+    Fail-Guard "CatalogueSweep no longer waits CatalogueQueue.MIN_GAP_MS between batches. One call a quarter hour is the ceiling the AI page promises."
+}
+$run91 = [regex]::Match($swText91, '(?sm)^        suspend fun run\(.*?^        \}')
+if (-not ($run91.Success -and $run91.Value.Contains('before(sweep.optedIn'))) {
+    Fail-Guard "CatalogueSweep.run no longer asks before(sweep.optedIn, ...) first; the opt-in and the gap are decided there."
 }
 #    (d)
 if (-not (Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt" -Raw).Contains('.put("catalogue"')) {

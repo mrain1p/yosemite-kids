@@ -79,8 +79,9 @@ object ConfigSync {
         if (devices.isEmpty()) return false
         if (!inFlight.compareAndSet(false, true)) return false
         onSweeping(true)
+        var hubs: List<PairedDevice> = emptyList()
         try {
-            withContext(Dispatchers.IO) {
+            hubs = withContext(Dispatchers.IO) {
                 sweep(store, pairing, devices, syncNotices, onConfigApplied, mergeLooks, onChanged, index, context)
             }
         } finally {
@@ -89,9 +90,24 @@ object ConfigSync {
             inFlight.set(false)
             onSweeping(false)
         }
+        // This phone's share of screening the hub's catalogue, if a parent
+        // turned it on here (CatalogueSweep decides, and mostly says "not
+        // yet"). After the claim is released, never inside it: an AI reply
+        // can take two minutes, and the ring round the avatar and every
+        // other caller of the sweep would wait on it.
+        if (context != null && hubs.isNotEmpty()) {
+            withContext(Dispatchers.IO) { CatalogueSweep.run(context, store, hubs.first()) }
+        }
         return true
     }
 
+    /**
+     * One pass over every paired peer. Returns the hubs that answered, for a
+     * parent's phone whose store is readable - the hubs whose catalogue this
+     * phone could screen once the claim is released - and nothing otherwise.
+     * Picked by [PairedDevice.isHub], the identity this phone recorded at
+     * enrolment, never by what a peer says about itself.
+     */
     private suspend fun sweep(
         store: ConfigStore,
         pairing: PairingStore,
@@ -102,7 +118,7 @@ object ConfigSync {
         onChanged: () -> Unit,
         index: ChannelIndex?,
         context: Context?
-    ) {
+    ): List<PairedDevice> {
         val isParent = pairing.role() != PairingStore.Role.KID
         val me = pairing.deviceToken()
         // Every peer that answered this sweep, for the election and the
@@ -412,6 +428,8 @@ object ConfigSync {
                 android.util.Log.i("YosemiteKids", "usage: traded the watch ledger with $shared peer(s)")
             }
         }
+
+        return if (isParent && !store.degraded) answered.keys.filter { it.isHub } else emptyList()
     }
 
     // --- what every arrival path has to do ---------------------------------

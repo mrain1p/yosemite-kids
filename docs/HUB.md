@@ -376,7 +376,19 @@ screening them and when it last asked, or that nobody is. With screening on,
 the browser shows a video only once a verdict clears it, and this box mints
 none: a parent's phone asks the hub for the unscreened videos, screens them
 with its own key and sends the verdicts back (`GET /index-unscreened` in
-`docs/LAN-API.md`).
+`docs/LAN-API.md`). It does that only where a parent turned it on, on that
+phone: *Content screening* → *Also screen the hub's catalogue*. Before you
+turn it on, the switch says how many videos wait and roughly how many calls
+that is; after, what the last week cost, in calls, videos and tokens. It is
+at most thirty videos every fifteen minutes, about 96 calls a day, until
+every video has a verdict, and changing your rules starts it again. A video
+handed out three times in a day with no answer waits a day before it is
+offered again, and the hub stops offering any once it holds 20,000 verdicts.
+The card and the phone say the same sentences, written once for both.
+
+A household with no Android phone has nothing to screen the catalogue with
+yet: the hub screening it with a host its operator names is designed
+(`docs/ROADMAP.md` §10.5) and not built.
 
 **This page makes third-party requests, and it is the only page here that
 does.** The thumbnails are loaded by *your browser*, directly from YouTube's

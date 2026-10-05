@@ -1570,6 +1570,15 @@ private fun AdminScreen(
                     SettingsCard(padded = false) {
                         Column(Modifier.padding(horizontal = 12.dp)) {
                             AiScreeningSection(ai, profiles, onChanged = { ai = it })
+                            // The browser's half of screening: what this phone
+                            // may screen for the hub, when there is one and
+                            // screening is on.
+                            if (ai.enabled) {
+                                fleet.hub?.let { hub ->
+                                    SettingsDivider()
+                                    HubCatalogueToggle(hub, configStore)
+                                }
+                            }
                             SettingsDivider()
                             // What screening has actually produced, stated on the
                             // row rather than a tap inside it. Both were buried:

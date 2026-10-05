@@ -111,9 +111,11 @@ class SettingsSurfaceTest {
     fun parentOnlyIsTheScreenersConnectionAndNothingElse() {
         // The cheap way out of "say which kid faces obey it" is to say none.
         // Pinned, so a kid-facing control filed as parent-only fails here as
-        // well as at the gate.
+        // well as at the gate. The fourth is which phone pays to screen the
+        // hub's catalogue: a child meets only the verdicts, which ai-enabled
+        // declares.
         assertEquals(
-            setOf("ai-base-url", "ai-model", "ai-api-key"),
+            setOf("ai-base-url", "ai-model", "ai-api-key", "ai-hub-catalogue"),
             controls.filter { it.honouredBy.isEmpty() }.map { it.id }.toSet()
         )
     }

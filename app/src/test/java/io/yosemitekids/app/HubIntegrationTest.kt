@@ -618,4 +618,46 @@ class HubIntegrationTest {
         assertTrue(device.state("UCa")!!.complete)
         assertTrue("asking is what arms the hub", tokens.armed(T))
     }
+
+    @Test
+    fun aParentsPhoneClearsTheCatalogueRowsItScreened() {
+        // The browser's half of screening, end to end on the real client and
+        // server: the rows the hub hands a parent's phone, the verdicts that
+        // phone posts back, and the count going down by exactly those.
+        store.edit("test", T) {
+            Whitelist(
+                sources = listOf(entry("UCa")),
+                blockedVideoIds = emptySet(),
+                ai = io.yosemitekids.app.data.AiConfig(enabled = true, model = "m", rulesVersion = 7)
+            )
+        }
+        index.addVideos(
+            "UCa",
+            (1..40).map { ChannelIndex.IndexedVideo("v" + it.toString().padStart(10, '0'), "Title $it", "Chan", null, 300, "UCa") },
+            complete = true
+        )
+        val phone = joined("Mum's phone")
+        val reply = runBlocking { LanClient.indexUnscreened(phone, 30) }!!
+        assertEquals(200, reply.code)
+        val page = reply.page!!
+        assertEquals(7, page.rulesVersion)
+        assertEquals(40, page.waiting)
+        assertEquals(30, page.rows.size)
+
+        val results = page.rows.map {
+            io.yosemitekids.app.data.AiScreener.Result(it.video.videoId, io.yosemitekids.app.data.AiScreener.Verdict.ALLOW, "fine")
+        }
+        val verdicts = io.yosemitekids.app.data.ScreeningStore.toWire(
+            io.yosemitekids.app.data.CatalogueQueue.entries(results, page.rows, 7, T)
+        )
+        assertTrue(runBlocking { LanClient.pushVerdicts(phone, verdicts) })
+        assertEquals(10, runBlocking { LanClient.indexUnscreened(phone, 0) }!!.page!!.waiting)
+
+        // A television's enrolment is refused, and reads as no page at all.
+        val tv = runBlocking { HubEnrolment.tokenFor("127.0.0.1", port, admin, "Living room TV") }.getOrThrow()
+        val asTv = PairedDevice("Living room TV's hub", "127.0.0.1", port, tv, isHub = true)
+        val refused = runBlocking { LanClient.indexUnscreened(asTv, 30) }!!
+        assertEquals(403, refused.code)
+        assertEquals(null, refused.page)
+    }
 }

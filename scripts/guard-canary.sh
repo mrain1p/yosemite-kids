@@ -289,6 +289,7 @@ PICKER=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
 SETTINGSUI=app/src/main/java/io/yosemitekids/app/ui/Settings.kt
 MERGE=core/src/main/kotlin/io/yosemitekids/app/data/ConfigMerge.kt
 FORM=app/src/main/java/io/yosemitekids/app/ui/SettingsForm.kt
+SWEEP=app/src/main/java/io/yosemitekids/app/data/CatalogueSweep.kt
 PLANFILE=docs/PLAN-canary
 
 echo "== breaking things on purpose, one at a time"
@@ -811,6 +812,13 @@ canary 91 "$HUBSRV" \
   "the hub handing its catalogue to a device that cannot screen it" \
   "no longer refuses a caller that is not a parent" \
   'sed -i "s/!= HubTokens.Kind.PARENT) return respond(ex, 403/!= null) return respond(ex, 403/" "$HUBSRV"'
+
+# A phone screening the hub's catalogue on a phone where nobody turned it
+# on: every quarter hour, on the parent's API balance.
+canary 91 "$SWEEP" \
+  "a phone screening the hub's catalogue nobody asked it to" \
+  "without the parent's opt-in" \
+  'sed -i "s/!optedIn -> Outcome.OFF/false -> Outcome.OFF/" "$SWEEP"'
 
 echo
 if [ "$failed" -gt 0 ]; then

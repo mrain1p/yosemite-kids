@@ -410,6 +410,116 @@ internal fun AiScreeningSection(
     }
 }
 
+/**
+ * "Also screen the hub's catalogue": this phone's share of screening what the
+ * browser can show ([io.yosemitekids.app.data.CatalogueSweep]). A pref on this
+ * phone, never a config field, so the switch writes straight to it rather
+ * than through the form.
+ *
+ * Under the switch, what waits and what it would take, asked of the hub with
+ * a count that leases nothing - before a parent spends anything - and, once
+ * it is on, what the last week cost. The words are CatalogueWords, the ones
+ * the console's card says about the same hub.
+ *
+ * Disabled where turning it on could do nothing: the hub already screens its
+ * own catalogue, knows this phone as a television, or is older than the
+ * route. The sentence says which.
+ */
+@Composable
+internal fun HubCatalogueToggle(hub: io.yosemitekids.app.data.PairedDevice, configStore: io.yosemitekids.app.data.ConfigStore) {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var on by remember(hub.key) { mutableStateOf(false) }
+    var reply by remember(hub.key) { mutableStateOf<LanClient.CatalogueReply?>(null) }
+    var asked by remember(hub.key) { mutableStateOf(false) }
+    var spend by remember(hub.key) { mutableStateOf(io.yosemitekids.app.data.CatalogueSpend()) }
+    var working by remember(hub.key) { mutableStateOf(false) }
+    // Prefs and the LAN, both off the main thread.
+    LaunchedEffect(hub.key) {
+        val sweep = io.yosemitekids.app.data.CatalogueSweep(context)
+        on = withContext(kotlinx.coroutines.Dispatchers.IO) { sweep.optedIn }
+        spend = withContext(kotlinx.coroutines.Dispatchers.IO) { sweep.spend() }
+        reply = io.yosemitekids.app.data.CatalogueSweep.peek(hub)
+        asked = true
+    }
+    val cannot = asked && reply != null && io.yosemitekids.app.data.CatalogueSweep.of(
+        reply, io.yosemitekids.app.data.AiConfig(rulesVersion = reply?.page?.rulesVersion ?: 0)
+    ) in CANNOT_SCREEN
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 10.dp)
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(ctl("ai-hub-catalogue").label, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                ctl("ai-hub-catalogue").sub,
+                style = MaterialTheme.typography.bodySmall
+                    .copy(fontSize = 12.sp, lineHeight = 17.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            modifier = Modifier.tvFocusHighlight(),
+            checked = on,
+            enabled = asked && !working && (on || !cannot),
+            onCheckedChange = { want ->
+                on = want
+                working = want
+                // The app's own scope, not this screen's: a batch already
+                // asked for is paid for whether or not the page stays open,
+                // and its verdicts must still reach the hub.
+                io.yosemitekids.app.data.LanPushScope.scope.launch {
+                    val sweep = io.yosemitekids.app.data.CatalogueSweep(context)
+                    sweep.optedIn = want
+                    // One turn at once, so a parent sees it work; after that
+                    // the sweep's own cadence, at most one a quarter hour.
+                    if (want) io.yosemitekids.app.data.CatalogueSweep.run(context, configStore, hub)
+                    val fresh = io.yosemitekids.app.data.CatalogueSweep.peek(hub)
+                    val spent = sweep.spend()
+                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        reply = fresh
+                        spend = spent
+                        working = false
+                    }
+                }
+            },
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                uncheckedTrackColor = SettingsStrongBorder,
+                uncheckedThumbColor = SettingsTextTertiary,
+                uncheckedBorderColor = androidx.compose.ui.graphics.Color.Transparent
+            )
+        )
+    }
+    if (asked) {
+        Text(
+            io.yosemitekids.app.data.CatalogueSweep.line(reply),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = if (on) 4.dp else 12.dp)
+        )
+    }
+    if (on) {
+        val now = System.currentTimeMillis()
+        val week = spend.window(now, io.yosemitekids.app.data.CatalogueSpend.WEEK_MS)
+        Text(
+            io.yosemitekids.app.data.CatalogueWords.spend("This phone", 7, week),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+            color = SettingsPlaceholder,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+    }
+}
+
+/** What the hub answered that no turn of this phone's could change: the switch stays off. */
+private val CANNOT_SCREEN = setOf(
+    io.yosemitekids.app.data.CatalogueSweep.Outcome.NOT_A_PARENT,
+    io.yosemitekids.app.data.CatalogueSweep.Outcome.HUB_OLDER,
+    io.yosemitekids.app.data.CatalogueSweep.Outcome.HUB_SCREENS
+)
+
 // --- AI review queue ---------------------------------------------------------
 
 /**

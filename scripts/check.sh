@@ -3388,8 +3388,11 @@ fi
 #     and the screeners disagree. (b) Only a parent's enrolment is handed
 #     rows: the route is registered, its handler calls authorised(ex), and it
 #     refuses any other kind - guards 22 and 29 walk only routes a device also
-#     answers, so this hub-only route is nobody else's. (d) The count reaches
-#     the console. Clause (c), the phone's side, lands with the phone.
+#     answers, so this hub-only route is nobody else's. (c) A phone spends
+#     only where a parent turned it on, at most once per
+#     CatalogueQueue.MIN_GAP_MS: CatalogueSweep.before decides both,
+#     CatalogueSweep.run asks it first, and nothing else in :app asks the hub
+#     for its rows. (d) The count reaches the console.
 cq_src=crawl/src/main/kotlin/io/yosemitekids/app/data/CatalogueQueue.kt
 hubsrv91=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
 [ -f "$cq_src" ] || guard_fail "$cq_src is gone; guard 91 is blind. The hub's catalogue queue lives there."
@@ -3412,6 +3415,21 @@ grep -qF "authorised(ex)" <<<"$iu_body" ||
   guard_fail "the hub answers /index-unscreened without calling authorised(ex). Guard 29 covers only routes a device also answers; this one is the hub's own."
 grep -qF "!= HubTokens.Kind.PARENT) return respond(ex, 403" <<<"$iu_body" ||
   guard_fail "/index-unscreened no longer refuses a caller that is not a parent's phone. Only a parent's phone is handed the key to screen with; a television that leased rows would sit on them unscreened."
+#    (c)
+sweep_src=app/src/main/java/io/yosemitekids/app/data/CatalogueSweep.kt
+[ -f "$sweep_src" ] || guard_fail "$sweep_src is gone; guard 91 is blind. A phone's share of the catalogue lives there."
+cq_asks=$(grep -rlF "LanClient.indexUnscreened(" app/src/main/java | grep -v "/CatalogueSweep[.]kt$" | tr "\n" " " || true)
+[ -z "$cq_asks" ] ||
+  guard_fail "something other than CatalogueSweep asks the hub for its unscreened rows (in $cq_asks). One door, so the opt-in and the gap cannot be walked around."
+cq_gate=$(awk 'index($0, "        internal fun before(") == 1 { f = 1 } f { print } f && /^        }/ { exit }' "$sweep_src" | grep -vE "^[[:space:]]*(//|[*])" || true)
+[ -n "$cq_gate" ] || guard_fail "guard 91 cannot find CatalogueSweep.before( in $sweep_src; it is blind."
+grep -qF "!optedIn -> Outcome.OFF" <<<"$cq_gate" ||
+  guard_fail "CatalogueSweep no longer refuses to run without the parent's opt-in. Screening the hub's catalogue spends the parent's API balance, so it runs only on a phone where a parent turned it on."
+grep -qF "CatalogueQueue.MIN_GAP_MS" <<<"$cq_gate" ||
+  guard_fail "CatalogueSweep no longer waits CatalogueQueue.MIN_GAP_MS between batches. One call a quarter hour is the ceiling the AI page promises."
+cq_run=$(awk 'index($0, "        suspend fun run(") == 1 { f = 1 } f { print } f && /^        }/ { exit }' "$sweep_src" | grep -vE "^[[:space:]]*(//|[*])" || true)
+grep -qF "before(sweep.optedIn" <<<"$cq_run" ||
+  guard_fail "CatalogueSweep.run no longer asks before(sweep.optedIn, ...) first; the opt-in and the gap are decided there."
 #    (d)
 grep -qF ".put(${q}catalogue${q}" hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt ||
   guard_fail "GET /api/state no longer carries the catalogue block. The console is where a household learns how many of the hub's videos are hidden for want of a verdict."

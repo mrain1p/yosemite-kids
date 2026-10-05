@@ -67,6 +67,46 @@ class Screener(val store: ScreeningStore) {
         private val RETRY_DELAYS_MS = longArrayOf(30_000, 120_000)
     }
 
+    /** What one catalogue call produced: every verdict in the wire shape, for the hub, and what it used. */
+    data class CatalogueBatch(val json: String, val count: Int, val usage: AiScreener.Usage?)
+
+    /**
+     * Screens rows the hub handed this phone ([CatalogueSweep]), each judged
+     * under the note the row came with, through the same two-call semaphore
+     * and the same verdict shape as the feed.
+     *
+     * Every verdict goes back to the hub, where the browser needs it. This
+     * phone keeps only what a parent may need to rule on - the held and the
+     * blocked - because its review queue is built from its own store, and
+     * the allowed are the bulk of a catalogue: keeping them would push the
+     * store past what a phone keeps and evict its own feed's verdicts. A
+     * deep verdict still current here is not overwritten, as in [screenBatch].
+     *
+     * Null when the call failed: nothing is stored, nothing is sent.
+     */
+    suspend fun screenCatalogue(
+        cfg: AiConfig,
+        profiles: List<Profile>,
+        rows: List<CatalogueQueue.Row>
+    ): CatalogueBatch? {
+        val videos = rows.map { it.video.toVideo() }
+        val noteById = rows.associate { it.video.videoId to it.note }
+        val batch = try {
+            aiCalls.withPermit { AiScreener.screenBatch(cfg, videos, profiles) { noteById[it.videoId] } }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Diag.w("AI screening of the hub's catalogue failed for ${rows.size} videos", e)
+            return null
+        }
+        val entries = CatalogueQueue.entries(batch.results, rows, cfg.rulesVersion, System.currentTimeMillis())
+        val kept = entries.filter { (id, e) ->
+            e.verdict != AiScreener.Verdict.ALLOW && Screening.mayReplace(store.get(id), cfg.rulesVersion, e.noteHash)
+        }
+        if (kept.isNotEmpty()) store.putAll(kept)
+        return CatalogueBatch(ScreeningStore.toWire(entries), entries.size, batch.usage)
+    }
+
     /** Whether the kid may see this video right now. See [Screening.isVisible]. */
     fun isVisible(video: Video): Boolean = Screening.isVisible(store, rules, video)
 

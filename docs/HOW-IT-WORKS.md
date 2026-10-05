@@ -417,7 +417,8 @@ path, and is incomplete there:
 | browser beat | hub | every `beatMs` while playing — `/kid/home` sends `HubKidServer.BEAT_SECONDS` × 1000 (20 s) and the page times its beat with it (guard 61(d)) | ledger credit for the gap the hub observed (≤ 2 min); the countdown. The *stop* comes from the next 2 MB chunk's gate, not the beat |
 | console poll | browser | 20 s while visible and nothing is being typed | `/api/state` |
 | midnight | device | on the next read | today's counters roll over in the **device's** zone; the ledger files under `homeZone` |
-| title screening | device | every refresh (each visible channel's newest 30 cached rows, at no cost to YouTube), warm, channel open, search window; 30 per batch, 2 in flight | verdicts for every kid in one call. **The hub never calls the provider** (guard 7) |
+| title screening | device | every refresh (each visible channel's newest 30 cached rows, at no cost to YouTube), warm, channel open, search window; 30 per batch, 2 in flight | verdicts for every kid in one call. **The hub never calls the provider** (guard 7): a parent's phone screens its catalogue for it (next row) |
+| catalogue screening | a parent's phone that turned on "Also screen the hub's catalogue" (a pref on that phone, never config) | after `ConfigSync.reconcile` releases its claim, on any of its callers; at most one batch of 30 per 15 min (`CatalogueSweep.before`, guard 91) | `GET /index-unscreened` leases the rows no current verdict covers (`CatalogueQueue.waiting`, `HubCatalogue`) → the phone's `Screener` judges them under each row's note → every verdict back through `POST /verdicts` (`cq`), the held and blocked kept on the phone. No YouTube request |
 | deep check | device | first play press per video per rules version | transcript verdict; fail-open unless `reviewIncompleteChecks` |
 | update check | device | once per process, plus the button | `version.json` |
 | extractor canary | CI | 05:17 and 17:17 UTC | opens or closes the breakage issue |
@@ -586,9 +587,22 @@ three playlists each, about 100 to 60 and 250 to 149. The one source that
 costs more is a playlist a parent added directly: one request a week, where
 nothing asked about it before.
 
-Verdicts are minted only on devices, over what a device cached: with
-screening on, the browser shows only what some phone has already screened,
-and that gap grows with the index. → `ROADMAP.md` §10.5.
+Verdicts are minted only on devices. With screening on, the browser shows an
+indexed video only once a verdict clears it, so the hub's catalogue is
+screened for it: a parent's phone that turned on "Also screen the hub's
+catalogue" asks the hub for 30 rows no current verdict covers at most every
+quarter hour (`GET /index-unscreened`, each row leased to it for ten minutes,
+so two co-parents never pay for one video), judges them with its own key and
+posts every verdict back; the hub takes the answer to its own question over a
+verdict a note edit made stale (`HubCatalogue.answers`), so a note edit is
+re-screened once, not every quarter hour. Channel notes are one per uploader
+on both faces (`KidFilter.familyNotes`: a channel's note covers its uploads on
+a parent's playlist too, and a playlist's note covers nothing), so a verdict
+minted on either face is current or stale on both. The console's Content
+screening page says how many indexed videos are still hidden and which phone
+last asked, in the words the phone's AI page uses (`CatalogueWords`). A
+household with no Android phone still has nothing to screen with: the hub's
+own screener is designed, not built. → `ROADMAP.md` §10.5.
 
 Shelves, shared from `:core`/`:crawl` and fed differently per face:
 `KidHome` (Keep watching, suggestions by title-keyword overlap with history —
@@ -781,6 +795,8 @@ this is the table nobody had.
 | A lifted block (family or per kid) | **present** | lifting needs proof of having *seen* the block; a re-block from a phone that never saw the lift is honoured | `ConfigMerge.safeState`, `decide` |
 | A video the family blocked, allowed for some kids | **closed** for every kid who exists and was left out (the block becomes one per kid); **screened**, not blocked, for a kid added later or a device that resolves to no kid | the format cannot name "everyone but these"; the alternative was an allow that never took effect. Both faces say so before the answer | `VideoRulings.allow`, `SettingsSurface.RULING_SPLIT_NOTE` |
 | A verdict missing on a shelf | **closed** (hidden) | not yet proven safe | `Screening.isVisible` |
+| An index row with no verdict, in the browser | **closed** (hidden), and counted on the console | not yet proven safe; the count is what tells a parent nobody is screening | `Screening.isVisible`, `HubCatalogue.summary` |
+| A phone screening the hub's catalogue | **off** unless a parent turned it on, on that phone; at most one call a quarter hour | it spends the parent's API balance | `CatalogueSweep.before` (guard 91) |
 | A deep check that cannot finish at play time | **open** (plays once, caches nothing) unless `reviewIncompleteChecks` | the child is not punished for an outage | `DeepCheck` |
 | Autoplay, "More from" and Similar in the player | **closed**, as on every shelf | the rows run `KidFilter` over this kid's channels only; the deep check still runs at the press, and only that fails open. The browser's autoplay draws from `catalogueFor`, the same filter | `KidFilter`, `PlayerActivity.channelCandidates` / `loadSimilar`, `HubKidHome.nextAfter` |
 | A parent-added home row whose source this kid cannot see, or a playlist none of their channels is known to own | **closed**, on every face: not drawn, not fetched, and its id not sent to the browser | a row is the parent's arrangement, never a way round who a channel is for | `HomeRows.rowSource`, `MainViewModel.customRows`, `HubKidHome.customRowsJson` |
@@ -809,8 +825,8 @@ this is the table nobody had.
 | --- | --- | --- |
 | One device, the phone is the kid's too | everything local | never elects a master, so the deep crawl never runs; search covers browsed depth only; nothing to sync with |
 | Phone(s) + TVs, no hub | push and pull, grants, the ledger relayed by the phone, co-parents meeting on a TV | convergence while nobody is home; the browser face; the five-slot rollback ring; the diagnostics drain; playlists in any browser |
-| Phone(s) + TVs + hub, Android parents | everything | — (the browser's few deliberate rule differences, §7: no device pause, no sound-only window, a stricter minimum length; verdicts only as fresh as a phone's screening) |
-| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser); `homeZone` is never stamped, so any window or budget refuses every browser play |
+| Phone(s) + TVs + hub, Android parents | everything | — (the browser's few deliberate rule differences, §7: no device pause, no sound-only window, a stricter minimum length; the catalogue is screened at 30 a quarter hour by a phone that opted in) |
+| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser; the console says how many videos wait for a phone, and the hub's own screener is designed, not built); a household with no Android device at all never arms the hub, so it has no index either; `homeZone` is never stamped, so any window or budget refuses every browser play |
 | Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock | per-device pause, favourites that travel to the TV. AirPlay covers the television |
 
 ---
@@ -831,7 +847,9 @@ minutes), `channel_usage{sfx}`, `kid_prefs{sfx}`, `search_history{sfx}`,
 `profile_ns`, `active_profile`, `profile_looks`, `source_cache`,
 `source_first_seen`, `sync_notices`, `updater`, `downloads`, `diag`, `backup`,
 `player`, `guess_lock` (the picker's and the parent PIN's counts of wrong
-guesses — device-local, not backed up), and `secrets` / `secrets_plain` (the
+guesses — device-local, not backed up), `hub_catalogue` (a parent's phone's
+opt-in to screening the hub's catalogue, its last batch and spend — not
+backed up), and `secrets` / `secrets_plain` (the
 key; excluded from backup, guard 9). Three different things are called "usage". Cloud backup includes ten
 paths: it misses every sibling's suffixed stores and the watch-later and
 channels lists for everyone.
@@ -905,7 +923,8 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   parent did not touch is still written back from the form's copy; channel
   notes and two phone lookups still join by tile name, which a label
   renames. → §10.4, which is done and names these as what it left
-- The browser sees only what a phone screened. → §10.5
+- The hub's catalogue is screened only by a parent's Android phone that opted
+  in; a household with none has nothing to screen it with. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber
   warning, a page that stays lit during a break, a ▶ that opens a list, a
   corner window that autoplays through a channel on the day's budget. → §10.6

@@ -2239,6 +2239,29 @@ object LanClient {
             }.getOrNull()
         }
 
+    /**
+     * What a hub answered to `GET /index-unscreened`: its status, and the page
+     * when it sent one. A hub older than the route answers it from its
+     * `/index` context with a 400, or older still with the console's HTML;
+     * both are a null page ([CatalogueQueue.parse]).
+     */
+    data class CatalogueReply(val code: Int, val page: CatalogueQueue.Page?)
+
+    /**
+     * Up to [limit] of [device]'s unscreened catalogue rows, leased to this
+     * phone, or only the count for a [limit] of 0. Null when the hub did not
+     * answer. Only [CatalogueSweep] asks (guard 91): the parent's opt-in and
+     * the gap between batches are decided there.
+     */
+    suspend fun indexUnscreened(device: PairedDevice, limit: Int): CatalogueReply? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                request(device, "GET", "/index-unscreened?limit=$limit", null).use { resp ->
+                    CatalogueReply(resp.code, if (resp.isSuccessful) CatalogueQueue.parse(resp.text()) else null)
+                }
+            }.getOrNull()
+        }
+
     /** Push one indexed source (state line + video array) to a device. */
     suspend fun pushIndexSource(device: PairedDevice, sourceId: String, body: String): Boolean =
         withContext(Dispatchers.IO) {

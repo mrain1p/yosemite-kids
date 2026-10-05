@@ -144,4 +144,17 @@ class AiScreenerTest {
         assertEquals(original.sources, reparsed.sources)
         assertEquals(original.blockedVideoIds, reparsed.blockedVideoIds)
     }
+
+    @Test
+    fun usageIsReadWhenTheProviderReportsIt() {
+        // What the AI page shows a parent screening the hub's catalogue costs.
+        val openAi = """{"choices":[{"message":{"content":"{}"}}],
+            "usage":{"prompt_tokens":1200,"completion_tokens":340,"total_tokens":1540}}"""
+        assertEquals(AiScreener.Usage(1200, 340), AiScreener.parseUsage(openAi))
+        val anthropicNames = """{"usage":{"input_tokens":90,"output_tokens":12}}"""
+        assertEquals(AiScreener.Usage(90, 12), AiScreener.parseUsage(anthropicNames))
+        assertEquals(null, AiScreener.parseUsage("""{"choices":[]}"""))
+        assertEquals(null, AiScreener.parseUsage("""{"usage":{"prompt_tokens":"lots"}}"""))
+        assertEquals(null, AiScreener.parseUsage("not json"))
+    }
 }

@@ -39,6 +39,17 @@ object AiScreener {
         val perProfile: Map<String, Verdict> = emptyMap()
     )
 
+    /**
+     * What one call used, as the provider's own `usage` block says: every
+     * OpenAI-compatible endpoint (OpenRouter, OpenAI, Anthropic, Ollama)
+     * reports it, and tokens are the honest unit when prices vary by provider
+     * and by model. What screening the hub's catalogue costs is shown in it.
+     */
+    data class Usage(val promptTokens: Long, val completionTokens: Long)
+
+    /** One screening call's verdicts, and what it used when the provider said. */
+    data class Batch(val results: List<Result>, val usage: Usage?)
+
     /** BLOCK dominates REVIEW dominates ALLOW. */
     fun strictest(verdicts: Collection<Verdict>): Verdict = when {
         Verdict.BLOCK in verdicts -> Verdict.BLOCK
@@ -291,8 +302,24 @@ object AiScreener {
                 .put("cache_control", JSONObject().put("type", "ephemeral")))
         } else system
 
+    /**
+     * The `usage` block of a chat-completions reply, or null when the provider
+     * sent none or sent it in a shape this does not know. `input_tokens` and
+     * `output_tokens` are the same two numbers under Anthropic's own names.
+     */
+    fun parseUsage(reply: String): Usage? = runCatching {
+        val u = JSONObject(reply).optJSONObject("usage") ?: return null
+        val sent = if (u.has("prompt_tokens")) u.getLong("prompt_tokens") else u.optLong("input_tokens", -1)
+        val got = if (u.has("completion_tokens")) u.getLong("completion_tokens") else u.optLong("output_tokens", -1)
+        if (sent < 0 || got < 0) null else Usage(sent, got)
+    }.getOrNull()
+
     /** One chat-completions round trip; returns the assistant's text content. */
     private suspend fun chatCompletion(cfg: AiConfig, system: String, user: String): String =
+        chatCompletionWithUsage(cfg, system, user).first
+
+    /** [chatCompletion], and what the call used when the provider said ([parseUsage]). */
+    private suspend fun chatCompletionWithUsage(cfg: AiConfig, system: String, user: String): Pair<String, Usage?> =
         withContext(Dispatchers.IO) {
             requireSafeEndpoint(cfg)
             val body = JSONObject()
@@ -318,9 +345,10 @@ object AiScreener {
                 }
                 text
             }
-            JSONObject(reply)
+            val content = JSONObject(reply)
                 .getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").getString("content")
+            content to parseUsage(reply)
         }
 
     /**
@@ -335,15 +363,20 @@ object AiScreener {
         videos: List<Video>,
         profiles: List<Profile> = emptyList(),
         noteFor: (Video) -> String? = { null }
-    ): List<Result> {
+    ): List<Result> = screenBatch(cfg, videos, profiles, noteFor).results
+
+    /** [screen], and what the call used: the catalogue's screener shows a parent its spend. */
+    suspend fun screenBatch(
+        cfg: AiConfig,
+        videos: List<Video>,
+        profiles: List<Profile> = emptyList(),
+        noteFor: (Video) -> String? = { null }
+    ): Batch {
         val ids = videos.mapNotNull { it.videoId }.toSet()
-        if (ids.isEmpty()) return emptyList()
+        if (ids.isEmpty()) return Batch(emptyList(), null)
         val hasNotes = videos.any { !noteFor(it).isNullOrBlank() }
-        return parseVerdicts(
-            chatCompletion(cfg, systemPrompt(cfg, profiles, hasNotes), userPrompt(videos, noteFor)),
-            ids,
-            profileKeys(profiles)
-        )
+        val (content, usage) = chatCompletionWithUsage(cfg, systemPrompt(cfg, profiles, hasNotes), userPrompt(videos, noteFor))
+        return Batch(parseVerdicts(content, ids, profileKeys(profiles)), usage)
     }
 
     // --- Deep check: one video, full metadata, run once before it first plays ---
