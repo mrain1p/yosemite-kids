@@ -952,8 +952,15 @@ class HubServer(
                 // browsers with them: a credential naming a profile that no
                 // longer exists would otherwise keep playing under the family
                 // default, which is the loosest rule set in the house.
-                if (HubWeb.applyPatch(store, WHO, now(), body, browsers)) JSONObject().put("saved", true)
-                else null
+                //
+                // A home zone this box cannot read is named rather than
+                // dropped in silence, even when it was the only key: 200 with
+                // the reason, like /api/grant, so the page can ask for the
+                // nearest city instead of saying nothing happened.
+                val refused = HubWeb.zoneRefused(body)
+                val saved = HubWeb.applyPatch(store, WHO, now(), body, browsers)
+                if (!saved && !refused) null
+                else JSONObject().put("saved", saved).apply { if (refused) put("why", "UNKNOWN_ZONE") }
             }
 
             // The one config field with a route of its own, because it is the

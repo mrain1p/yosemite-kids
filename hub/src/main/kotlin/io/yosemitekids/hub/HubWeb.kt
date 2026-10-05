@@ -119,14 +119,39 @@ object HubWeb {
      * immediately before every pin edit, because a card missing from a copy
      * fetched two minutes ago is an unpin nobody asked for; and the ranks in
      * an incoming `home` are ignored entirely — see [normalisedPins].
+     *
+     * `homeZone` is the family's clock (the home-zone control), and only a
+     * zone this box can read is taken: see [zoneRefused].
      */
     private val PATCHABLE = setOf(
         "entries", "blocked", "profiles", "limits", "ai", "deviceProfiles",
         "sponsorSkip", "autoplay", "suggest", "listen",
         "qualityTv", "qualityPhone",
         "showVideoAge", "pageSize", "channelLayout", "channelOrder",
-        "aiAllowed", "blockedFor", "allowedFor", "home"
+        "aiAllowed", "blockedFor", "allowedFor", "home", HOME_ZONE
     )
+
+    private const val HOME_ZONE = "homeZone"
+
+    /** The zone a patch names, or null when it names none this box can read. */
+    private fun namedZone(patch: JSONObject): String? =
+        if (patch.isNull(HOME_ZONE)) null
+        else patch.optString(HOME_ZONE).takeIf { FamilyDay.zoneOrNull(it) != null }
+
+    /**
+     * Whether [patch] names a home zone this hub will not store: one
+     * FamilyDay.zoneOrNull cannot read, or none at all. The key is dropped
+     * from the patch and the rest of it lands ([applyPatch]); the route says
+     * why (UNKNOWN_ZONE), so the page can ask for the nearest city when this
+     * box's zone database is older than the browser's.
+     *
+     * A name nobody can read is no zone, because every reader resolves it
+     * that way, and clearing it from a page would only put every browser back
+     * behind "Something is not set up". Neither face offers a clear. The page
+     * proposes the browser's own zone and never this container's, which is
+     * not the family's (guard 27).
+     */
+    fun zoneRefused(patch: JSONObject): Boolean = patch.has(HOME_ZONE) && namedZone(patch) == null
 
     /** Everything the page renders, in one round trip. */
     fun state(
@@ -158,8 +183,8 @@ object HubWeb {
          * itself: `bonusToday()` in index.html re-implemented `Grants.forKid`
          * plus `Budget.bonusMs` in JavaScript, bucketed by `new Date()` — the
          * PARENT's clock, in whatever zone that phone is in, where every
-         * other face buckets by `homeZone`. index.html contains no mention of
-         * homeZone at all. A parent travelling, or opening the console either
+         * other face buckets by `homeZone`, which index.html did not then
+         * read at all. A parent travelling, or opening the console either
          * side of local midnight, was reading a bonus for a different day than
          * the one the hub was enforcing.
          */
@@ -418,6 +443,12 @@ object HubWeb {
                     // in which a save here can drop a setting. Same rule and
                     // words as the phone's (BuildSkew).
                     .put("behind", behindJson(HubBuild.VERSION, enrolled))
+                    // The kids a browser cannot play for until the family
+                    // names its clock, as the parent's sentence (empty when
+                    // none): the banner on every console page. Asked of the
+                    // predicate ScreenTime's refusal asks, kid by kid, so the
+                    // banner names exactly the children who are refused.
+                    .put("homeZoneNeeded", homeZoneNeeded(config))
                     .put("dataDir", dataDir)
                     // The one state in which the console must not be believed:
                     // a config.json that is there and will not parse reads as
@@ -710,6 +741,14 @@ object HubWeb {
         val out = JSONObject()
         policy ?: return out
         config.profiles.forEach { p ->
+            // Said, not skipped. The skip below drew a child who cannot watch
+            // at all as a child with no rules; asked of the predicate rather
+            // than read off the verdict's reason, because a paused kid's
+            // verdict says PAUSED while the zone is still missing.
+            if (config.needsHomeZoneFor(p.id)) {
+                out.put(p.id, JSONObject().put("needsHomeZone", true))
+                return@forEach
+            }
             val verdict = runCatching { policy.timeFor(p.id, viewer = null) }.getOrNull() ?: return@forEach
             val today = verdict.today ?: return@forEach
             out.put(
@@ -727,6 +766,16 @@ object HubWeb {
             )
         }
         return out
+    }
+
+    /**
+     * The console's sentence for the kids refused for want of a home zone,
+     * or "" when none is. Only kids: with none added, no browser can be
+     * claimed, and the zone card on the Kids page says what a zone is for.
+     */
+    private fun homeZoneNeeded(config: Whitelist): String {
+        val names = config.profiles.filter { config.needsHomeZoneFor(it.id) }.map { it.name }
+        return if (names.isEmpty()) "" else SettingsSurface.homeZoneNeeded(names)
     }
 
     /**
@@ -811,7 +860,10 @@ object HubWeb {
          */
         browsers: HubBrowsers? = null
     ): Boolean {
-        val keys = patch.keys().asSequence().filter { it in PATCHABLE }.toList()
+        // A zone this box cannot read is dropped here, before anything is
+        // written, so the stored zone stays and the rest of the patch lands.
+        val keys = patch.keys().asSequence().filter { it in PATCHABLE }
+            .filterNot { it == HOME_ZONE && namedZone(patch) == null }.toList()
         if (keys.isEmpty()) return false
 
         // Read before the edit, so the comparison below is against what this

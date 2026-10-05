@@ -383,6 +383,17 @@
       <div class="line"><button class="primary" id="nopassGo">Set a password</button></div>
     </div>
     <!--
+      While a kid with a bedtime or a daily limit is refused for want of the
+      family's clock. The sentence is the hub's (it names the kids); the first
+      button proposes this browser's own zone, and nothing is sent until it is
+      pressed. Not dismissible: a child is being refused for as long as it shows.
+    -->
+    <div class="warn" id="needzone" hidden>
+      <strong>Set your home time zone.</strong>
+      <span id="needzoneWhat"></span>
+      <div class="line"><button class="primary" id="needzoneUse" hidden></button> <button id="needzoneGo">Choose a time zone</button></div>
+    </div>
+    <!--
       Where a failure goes. Every save, every button and every uncaught error
       writes here, because the alternative this replaced was a control that
       flipped back and said nothing - a parent cannot act on a change that did
@@ -682,6 +693,17 @@
     $("stalehub").hidden = !behind;
     // As text: the sentence carries a device's name, and a name is never markup.
     $("stalehubWhat").textContent = behind ? behind.say + " " + behind.update : "";
+    // The family's clock, while a kid is refused for want of it. The hub's
+    // words, as text for the reason above (they carry kids' names); the
+    // proposal is this browser's own zone, sent only by the click.
+    var needs = (hub && hub.homeZoneNeeded) || "";
+    $("needzone").hidden = !needs;
+    $("needzoneWhat").textContent = needs;
+    var here = needs ? browserZone() : null;
+    var use = $("needzoneUse");
+    use.hidden = !here;
+    use.dataset.zone = here || "";
+    use.textContent = here ? "Use " + zoneName(here) + (clockIn(here) ? " (" + clockIn(here) + " now)" : "") : "";
   }
 
   /**
@@ -1250,10 +1272,10 @@
    * This used to be `bonusToday`, which re-implemented `Grants.forKid` plus
    * `Budget.bonusMs` in JavaScript and bucketed them by `todayLocal()` — the
    * PARENT's clock, in whatever zone that phone is in, where every other face
-   * buckets by the family's `homeZone`. This file contains no mention of
-   * homeZone at all. A parent travelling, or opening the console either side
-   * of local midnight, was reading a bonus for a different day than the one
-   * the hub was enforcing, with nothing on the page to say so.
+   * buckets by the family's `homeZone`, which this file did not then read at
+   * all. A parent travelling, or opening the console either side of local
+   * midnight, was reading a bonus for a different day than the one the hub
+   * was enforcing, with nothing on the page to say so.
    *
    * The hub answers it now (`/api/state`'s `today` block, built by the same
    * `Budget.today` the kid page's countdown comes from), so the console and
@@ -1266,6 +1288,125 @@
    */
   function todayFor(kidId) {
     return (state.today || {})[kidId];
+  }
+
+  // --- the family's clock ----------------------------------------------
+  //
+  // `homeZone` is the day every budget counts in and the clock every blocked
+  // time reads. This container may not guess it (guard 27), so the page
+  // PROPOSES the zone this browser is in and sends one only on a click. The
+  // zone is drawn here and decides nothing: no day this page shows comes
+  // from it, and the hub refuses a name it cannot read.
+
+  /**
+   * The zone this browser says it is in, or null when there is nothing worth
+   * proposing. A privacy-hardened browser reports UTC (or an Etc/ offset)
+   * whatever the household's clock is, and a one-click proposal of that would
+   * put a family's evenings hours out with nothing to show for it.
+   */
+  function browserZone() {
+    var z = null;
+    try { z = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { z = null; }
+    if (!z || z.indexOf("/") < 0 || z.indexOf("Etc/") === 0) return null;
+    return z;
+  }
+
+  /** Every zone this browser can name, for the picker; [] where it cannot list them (an older Safari). */
+  function zoneChoices(zone, here) {
+    var all = [];
+    try {
+      if (typeof Intl.supportedValuesOf === "function") all = Intl.supportedValuesOf("timeZone").slice();
+    } catch (e) { all = []; }
+    if (!all.length) return [];
+    [zone, here].forEach(function (z) { if (z && all.indexOf(z) < 0) all.push(z); });
+    return all.sort();
+  }
+
+  /** "America/New_York" as a parent reads it. */
+  function zoneName(z) { return String(z || "").replace(/_/g, " "); }
+
+  /** The time now in [z], for a sentence; "" when this browser cannot say. Display only. */
+  function clockIn(z) {
+    try { return new Date().toLocaleTimeString([], { timeZone: z, hour: "numeric", minute: "2-digit" }); }
+    catch (e) { return ""; }
+  }
+
+  /**
+   * Name the family's zone. A zone this hub cannot read comes back named
+   * (UNKNOWN_ZONE) and nothing is stored, which is a failure a parent must
+   * see: thrown, so `saving` says it where every failed save is said.
+   */
+  function setZone(z) {
+    return api("/api/config", { homeZone: z }).then(function (r) {
+      if (r && r.why === "UNKNOWN_ZONE") {
+        throw new Error("This hub does not know the time zone " + zoneName(z) + ". Pick the nearest city.");
+      }
+      flashSaved();
+      return refresh();
+    });
+  }
+
+  /**
+   * The home-zone control: where the family's clock is, the time there now,
+   * and a way to change it. Hand-built (CUSTOM), because a place is not a
+   * value the generic renderer could offer. One click takes this browser's
+   * zone; the list is every zone the browser knows, and a text field stands
+   * in where it cannot list them. Nothing here clears it: a zone is needed
+   * the moment a kid has a bedtime or a daily limit, and the hub refuses an
+   * empty one.
+   */
+  function homeZoneCard() {
+    var c = controlById("home-zone");
+    var box = card(c.label, c.sub);
+    box.dataset.control = "home-zone";
+    var zone = cfg().homeZone || "";
+    var here = browserZone();
+    var needs = (state.hub && state.hub.homeZoneNeeded) || "";
+    var now = zone ? clockIn(zone) : "";
+    box.appendChild(el("p", null, zone
+      ? zoneName(zone) + (now ? " · " + now + " there now" : "")
+      : needs || "Not set yet. It is needed once a kid has a bedtime or a daily limit."));
+    var line = el("div", "line");
+    if (here && here !== zone) {
+      line.appendChild(button("Use " + zoneName(here), zone ? null : "primary", function () { return setZone(here); }));
+    }
+    var choices = zoneChoices(zone, here);
+    if (choices.length) {
+      var sel = el("select");
+      sel.style.maxWidth = "280px";
+      if (!zone) {
+        var none = el("option", null, "Choose…");
+        none.value = "";
+        sel.appendChild(none);
+      }
+      choices.forEach(function (z) {
+        var o = el("option", null, zoneName(z));
+        o.value = z;
+        if (z === zone) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.onchange = function () {
+        if (!sel.value || sel.value === zone) return;
+        sel.disabled = true;
+        saving(setZone(sel.value), function () { sel.value = zone; }).then(function () { sel.disabled = false; });
+      };
+      line.appendChild(sel);
+    } else {
+      var typed = el("input");
+      typed.placeholder = "Area/City, like Europe/London";
+      typed.value = zone;
+      typed.style.maxWidth = "240px";
+      line.appendChild(typed);
+      line.appendChild(button("Save", null, function () {
+        var v = typed.value.trim();
+        return v && v !== zone ? setZone(v) : Promise.resolve();
+      }));
+    }
+    box.appendChild(line);
+    if (zone && here && here !== zone) {
+      box.appendChild(el("p", "hint", "This browser is on " + zoneName(here) + ". Every screen follows " + zoneName(zone) + "."));
+    }
+    return box;
   }
 
   /**
@@ -1591,8 +1732,11 @@
   /** What a kid's row says without opening it: the rule in force right now. */
   function kidLine(k) {
     var lim = k.limits || {};
-    if ((lim.pausedUntil || 0) > Date.now()) return "Paused until midnight";
-    var parts = [];
+    // First, because until it is set this kid cannot watch in a browser at
+    // all, whatever the rest of the line says.
+    var zone = (todayFor(k.id) || {}).needsHomeZone ? "Needs your home time zone" : null;
+    if ((lim.pausedUntil || 0) > Date.now()) return zone ? zone + " · Paused until midnight" : "Paused until midnight";
+    var parts = zone ? [zone] : [];
     if (lim.session) parts.push(lim.session + " min a sitting");
     if (lim.weekdaySessions || lim.weekendSessions) {
       parts.push(
@@ -1795,6 +1939,7 @@
     }));
     c.appendChild(add);
     out.appendChild(c);
+    out.appendChild(homeZoneCard());
 
     // The family-wide block, and only while it is the one in force: with no
     // kids added, Whitelist.limitsFor falls back to it for the whole house.
@@ -2676,6 +2821,19 @@
    */
   function todayBar(k) {
     var t = todayFor(k.id);
+    // A kid the hub refuses for want of the family's clock is said, not left
+    // blank: no bar read as "no rules", which is the opposite of the truth.
+    if (t && t.needsHomeZone) {
+      var need = el("div", "daybar");
+      need.appendChild(el("div", "sub", (state.hub && state.hub.homeZoneNeeded) || "Needs your home time zone."));
+      var fix = el("div", "line");
+      fix.style.marginTop = "6px";
+      var set = el("button", null, "Set it");
+      set.onclick = function () { go("#/kids"); };
+      fix.appendChild(set);
+      need.appendChild(fix);
+      return need;
+    }
     if (!t || typeof t.spentFraction !== "number") return document.createDocumentFragment();
 
     var box = el("div", "daybar");
@@ -3890,6 +4048,13 @@
   $("badconfigGo").onclick = function () { go("#/backup"); showApp(); };
   $("repairedOk").onclick = function () { $("repaired").hidden = true; };
   $("nopassGo").onclick = function () { go("#/backup"); showApp(); };
+  $("needzoneUse").onclick = function () {
+    var b = $("needzoneUse"), z = b.dataset.zone;
+    if (!z) return;
+    b.disabled = true;
+    saving(setZone(z)).then(function () { b.disabled = false; });
+  };
+  $("needzoneGo").onclick = function () { go("#/kids"); };
 
   // The system Back button, which on an installed page is the only navigation
   // there is. Guarded on the signed-out cards: a parent pressing Back on the

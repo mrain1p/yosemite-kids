@@ -524,10 +524,11 @@ data class Whitelist(
      * ([FamilyDay.zoneOf]) rather than throwing: a typo on a phone must not
      * take a television off the air.
      *
-     * Nothing on the phone reads it yet. It rides the wire a release ahead of
-     * the shared-budget switch that will offer to set it, the way `pins` rode
-     * a release ahead of its editor — so the fleet already agrees on the bytes
-     * before anything depends on them.
+     * A device's day follows it too (10.2: SessionGuard's mirror carries it),
+     * and a parent names it on either face (the home-zone control: the
+     * phone's Kids page, the console's Kids page and its banner). The phone
+     * fills in its own the first time a save finds a rule that needs one
+     * ([needsHomeZone], decided in ConfigStore.save); nothing ever clears it.
      */
     val homeZone: String? = null,
     /**
@@ -598,6 +599,29 @@ data class Whitelist(
         // the very object the caller would have got before this existed.
         return if (latest <= 0L) base else base.copy(pausedUntilMillis = latest)
     }
+
+    /**
+     * Whether a rule in this family waits on a home zone it has not got: a
+     * bedtime or a daily budget, for the family or any kid, and no zone that
+     * [FamilyDay.zoneOrNull] can read.
+     *
+     * One predicate for the three places that ask it - the phone's fill
+     * (ConfigStore.save), the console's banner, and the hub's refusal
+     * (ScreenTime's NEEDS_HOME_ZONE, through [Budget.dayMatters]) - so the
+     * banner a parent reads and the refusal a child meets cannot disagree.
+     * A name nobody can read is no zone, because every reader resolves it
+     * that way. Read-only: not a field, not serialized, not stamped.
+     */
+    fun needsHomeZone(): Boolean =
+        FamilyDay.zoneOrNull(homeZone) == null && Budget.dayMatters(limits, profiles.map { it.limits })
+
+    /**
+     * [needsHomeZone] for one kid, on the rules [limitsFor] resolves for
+     * them: which kid a browser cannot play for, and which name the console
+     * puts in its sentence.
+     */
+    fun needsHomeZoneFor(profileId: String?): Boolean =
+        FamilyDay.zoneOrNull(homeZone) == null && Budget.dayMatters(limitsFor(profileId))
 
     /**
      * The pinned hero for one kid, in the parent's order. Resolved the way

@@ -346,7 +346,9 @@ object ScreenTime {
 
         if (paused(l, now)) return Decision(Kind.PAUSED, state, today = today)
         if (week == null) {
-            if (l.windows.isNotEmpty() || Budget.configured(l)) return Decision(Kind.NEEDS_HOME_ZONE, state)
+            // Budget.dayMatters, the predicate the console's banner asks
+            // (Whitelist.needsHomeZoneFor), so the kid it names is this kid.
+            if (Budget.dayMatters(l)) return Decision(Kind.NEEDS_HOME_ZONE, state)
         } else {
             activeWindow(l, windowPassUntil, now, week, listening)?.let { w ->
                 // From the chain of windows rather than this one's own end:

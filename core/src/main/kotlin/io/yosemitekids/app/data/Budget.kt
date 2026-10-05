@@ -182,17 +182,26 @@ object Budget {
      * A bedtime window and a daily budget both do: "today" has to mean one
      * thing on the television, the phone and the hub, or a child's evening
      * ends at a different moment on each. That is what `Whitelist.homeZone`
-     * is for - and until a rule of this kind exists there is nothing for it
-     * to decide, which is why it is filled in at the moment one appears
-     * rather than offered as a switch nobody would go looking for
-     * (SettingsSurface's own note on the field).
+     * is for, and until a rule of this kind exists there is nothing for it to
+     * decide. So a phone names its own zone the first time a save finds one
+     * (ConfigStore.save, under the file lock), and the console proposes the
+     * browser's with a banner (the home-zone control); either face can change
+     * it afterwards.
      *
-     * The hub fails closed without it (HubPolicy.NEEDS_HOME_ZONE) because a
-     * container's clock is not a household's; a phone knows its own zone, so
-     * the phone is what stamps it.
+     * The hub fails closed without it (ScreenTime's NEEDS_HOME_ZONE) because a
+     * container's clock is not a household's. `Whitelist.needsHomeZone` asks
+     * this with the zone, and it is the one predicate the phone's fill, the
+     * console's banner and that refusal share.
      */
     fun dayMatters(family: Limits, perKid: List<Limits>): Boolean =
-        (listOf(family) + perKid).any { it.windows.isNotEmpty() || configured(it) }
+        (listOf(family) + perKid).any { dayMatters(it) }
+
+    /**
+     * [dayMatters] for one set of rules: a bedtime window, or a budget on any
+     * day. A sitting with no daily count is neither: it is measured from when
+     * the child sat down, and no calendar decides it.
+     */
+    fun dayMatters(l: Limits): Boolean = l.windows.isNotEmpty() || configured(l)
 
     /**
      * Whether a budget binds on **any** day of the week.

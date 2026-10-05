@@ -180,6 +180,28 @@ class SettingsSurfaceTest {
     }
 
     @Test
+    fun `the home zone is a control on both faces, not an exemption`() {
+        // It sat in NOT_A_CONTROL for a season, "offered when the shared-budget
+        // switch exists", and a console-only family that set a bedtime had no
+        // way to give the hub a clock at all.
+        val c = SettingsSurface.control("home-zone")
+        assertEquals("homeZone", c.writes)
+        assertEquals(ControlKind.CUSTOM, c.kind)
+        assertEquals(Where.BOTH, c.where)
+        assertEquals(SettingsSurface.KID_FACES, c.honouredBy)
+        assertTrue("homeZone" !in SettingsSurface.NOT_A_CONTROL.keys)
+        assertTrue("it is on the hub's list", SettingsSurface.hubControls().any { it.id == "home-zone" })
+    }
+
+    @Test
+    fun `the parent's words name the kids`() {
+        assertTrue(SettingsSurface.homeZoneNeeded(listOf("Leo", "Ada")).startsWith("Leo and Ada can't watch"))
+        assertTrue(SettingsSurface.homeZoneNeeded(listOf("Leo", "Ada", "Mia")).startsWith("Leo, Ada and Mia can't watch"))
+        assertTrue(SettingsSurface.homeZoneNeeded(listOf("Leo")).startsWith("Leo can't watch"))
+        assertTrue(SettingsSurface.homeZoneNeeded(emptyList()).startsWith("Your kids can't watch"))
+    }
+
+    @Test
     fun theHubIsOfferedExactlyTheControlsItsGroupsClaim() {
         // hubControls() is what /api/state ships. A control in a group that is
         // not hubReady must not reach the browser, or the page would render an

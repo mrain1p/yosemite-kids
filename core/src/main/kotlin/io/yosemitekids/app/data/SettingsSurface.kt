@@ -224,6 +224,25 @@ object SettingsSurface {
     const val RESERVED_THESE = "Reserved for a kid who is gone — pick who gets these"
     const val RESERVED_THIS = "Reserved for a kid who is gone — pick who gets it"
 
+    /**
+     * What both parent faces say while a kid cannot watch for want of the
+     * family's home zone (ScreenTime's NEEDS_HOME_ZONE, asked through
+     * Whitelist.needsHomeZoneFor): the console's banner and day bar, and the
+     * phone's Kids page. [kidNames] are the kids it stops, in the family's
+     * order; none is a family whose rules are still the house's own, which
+     * the phone can hold before a kid is added. Parent words, not a child's:
+     * a child reads KidWords' refusal.
+     */
+    fun homeZoneNeeded(kidNames: List<String>): String {
+        val who = when (kidNames.size) {
+            0 -> "Your kids"
+            1 -> kidNames[0]
+            else -> kidNames.dropLast(1).joinToString(", ") + " and " + kidNames.last()
+        }
+        return "$who can't watch in a browser until you set your home time zone. " +
+            "The hub needs it to know when your day starts."
+    }
+
     /** What removing a kid does to their channels, said in both faces' removal confirmations. */
     const val KID_REMOVAL_NOTE =
         "Channels only they could see stay hidden, under Reserved, until you pick who gets them."
@@ -405,6 +424,25 @@ object SettingsSurface {
                     kind = ControlKind.CUSTOM, writes = "grants",
                     // The hub reads today's grants itself (grantsFor) and hands
                     // them to the engine as its bonus and its window pass.
+                    honouredBy = KID_FACES
+                )
+            )),
+        SettingsSection("home-zone", "Home time zone", Page.KIDS, "", listOf("homeZone"),
+            Where.BOTH, true,
+            "One clock for the family: the day every budget counts in and the clock " +
+                "every blocked time reads, on the phones, the televisions and the hub's " +
+                "browsers. The hub may not guess it (guard 27), so a parent names it: the " +
+                "phone names its own the first time a save finds a rule that needs one, " +
+                "and the console proposes the browser's with a banner while a kid is " +
+                "waiting on it. Its own group because it is the family's, where the " +
+                "screen-time groups are drawn per kid.",
+            controls = listOf(
+                SettingsControl(
+                    "home-zone", "Home time zone",
+                    sub = "Bedtimes and daily limits follow this clock on every screen.",
+                    kind = ControlKind.CUSTOM, writes = "homeZone",
+                    // The hub reads it on the kid path (HubPolicy's clock), a
+                    // device through its mirror's zone (SessionGuard, 10.2).
                     honouredBy = KID_FACES
                 )
             )),
@@ -879,16 +917,11 @@ object SettingsSurface {
             "control that could would break causality for the whole household",
         "masterDeviceToken" to "elected between peers by MasterElection, never chosen " +
             "by a parent. Both faces show who holds it and neither offers to set it",
-        "homeZone" to "not a switch a parent goes looking for. It is offered, filled " +
-            "in from the editing phone's own zone, the first time a parent shares a " +
-            "budget across devices — which is the only thing that needs every device " +
-            "to agree what day it is. Until that switch exists this build only carries, " +
-            "stamps and merges it, the way pins shipped a release ahead of their editor",
         "limits.budgetScope" to "enforced everywhere it is set — the device folds peers' " +
             "minutes into today's budget, and the hub refuses a kid who is out of them — " +
             "but not yet a switch a parent can reach. Turning it on has to confirm with " +
             "the number (\"Leo has used 47 minutes today, 32 on the Living Room TV; " +
-            "sharing leaves him 43\") and offer homeZone in the same breath, or the first " +
+            "sharing leaves him 43\") and confirm the home zone in the same breath, or the first " +
             "thing a family learns about it is a television stopping early. Carried, " +
             "stamped and merged a release ahead of that dialog, the way pins shipped " +
             "ahead of their editor. docs/ROADMAP.md item J",
