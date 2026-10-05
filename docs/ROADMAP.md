@@ -1363,19 +1363,12 @@ goes home.
 
 ### 10.5 Every face stays fresh, and the app gets quieter at YouTube
 
-**Why.** The page-1 harvest that keeps the search index current
-(`IndexCrawler.harvestPage1`, `harvestHistory`) runs only in `:app`, on a
-feed refresh and as a kid scrolls. The hub never calls it, `IndexCrawlRun`
-skips `complete` sources, and only an append-harvest clears `complete` — so
-on a hub-mastered family (the common one: a hub preempts a phone) the
-browser's home, search and Surprise freeze at the crawl's high-water mark
-while the phone's page-1 cache stays fresh. Verdicts are minted only on
-devices, over what a device cached, so with screening on the browser shows
-only what some phone already screened, and the gap grows with the index.
-The phone's half — an unpaced foreground warm that cut each channel's cache
-back to page 1 — is done (below). The hub re-parses the whole
-index per request and per 2 MB chunk (`ChannelIndex.loadSource` has no memo;
-`HubStoreCacheTest` already records why the config got one).
+**Why.** Verdicts are minted only on devices, over what a device cached, so
+with screening on the browser shows only what some phone already screened,
+and the gap grows with the index. The phone's half of keeping every face
+fresh (an unpaced foreground warm that cut each channel's cache back to page
+1) and the hub's (an index that froze at the crawl's high-water mark) are
+done (below).
 
 **Design** — the footprint goes down, not up:
 
@@ -1409,15 +1402,39 @@ index per request and per 2 MB chunk (`ChannelIndex.loadSource` has no memo;
   and skip `channelInfo`, which would halve every walk's fetches; it touches
   extractor-sensitive code (Topic channels, non-UC ids, upstream bumps), so it
   belongs in a change of its own.
-- **The hub keeps its own index current, inside the budget it already
-  spends.** `HubCrawl` runs a `RefreshRun` after the index pass: one
-  `uploadsPage` per channel per 24 h, 4 s apart, and a new video clears
-  `complete` exactly as `harvestPage1` does. It is paid for by the playlist
-  pass, which today re-fetches every playlist of every channel daily (1 + N
-  fetches per channel); re-list a channel's playlists only when its page 1
-  changed, and re-fetch a playlist only when its `videoCount` moved (the
-  listing already carries it). Net: roughly one fetch per channel per day
-  from the hub instead of one plus its playlists.
+- **The hub keeps its own index current, inside the budget it already spent.**
+  **Done** (efc1dc5, 55d914a, a57ef32, 3e7d197): `RefreshRun` in `:crawl` asks
+  for page 1 of up to four finished sources a tick, 4 s apart through
+  `WarmPace.walk`: a channel daily, one whose listing holds no playlist every
+  other day, a playlist source weekly, a failure after 6 h. A page merges on
+  top as `harvestPage1` merges and `complete` clears only for a gap (a full
+  page sharing nothing with the index); a finished channel YouTube deletes is
+  now marked gone, and a refresh that meets a wall backs the hub off. The
+  playlist pass pays: the four come out of its twelve, the refresh's channels
+  go first while their info is warm, a listing is re-taken at a weekly floor
+  or on a page-1 move the refresh just saw when it holds three or more
+  playlists, and a playlist is re-read only when its count moved or after a
+  month. `CrawlPacingTest` models one finished channel's day and holds that
+  none costs more than before, with none to twenty playlists, uploading never,
+  three days in ten or daily; with every channel finished and three in ten
+  uploading, 20 channels of ten playlists go from ~240 requests a day to ~64,
+  50 from ~600 to ~161, and with three playlists ~100 to ~60 and ~250 to ~149.
+  The residual: a playlist a parent added directly costs one request a week
+  where nothing asked about it before. Guard 72 holds `HubCrawl` to running
+  the refresh and the production hub to wiring it (two canary cases).
+  `ChannelIndex.loadSource` keeps each parse on (mtime, length) on the hub
+  (`IndexReadCacheTest`); `HubKidHome` joins playlists over one row map per
+  request; `/kid/home` carries `beatMs` and the page times its beat with it
+  (guard 61(d)); the crawl's stand-aside for a watching child is counted on
+  the console's Search index card and bounded (eight ticks, then one 12-page
+  index-only turn). Deliberately left: a channel with one or two playlists
+  sees a playlist's new video at the weekly floor, not the next day, because a
+  re-take on every move costs more than the daily re-read it replaced; a
+  channel with no playlists gains its uploads every other day, for the same
+  reason; a gap re-walks that channel's back catalogue inside the index pass's
+  budget, and the hole's videos land after the old rows; and the figures are a
+  model (one playlist moved per upload, counts known), to be checked against a
+  day of the hub's `refresh:` and `playlists:` log lines.
 - **Screening the hub's catalogue without the hub calling anyone.** The hub
   exposes `GET /index-unscreened?kid=…&limit=…` to PARENT enrolments: ids in
   the index with no current verdict. The phone's sweep screens one batch (30)
@@ -1429,19 +1446,13 @@ index per request and per 2 MB chunk (`ChannelIndex.loadSource` has no memo;
   one host at runtime and lets `HubCrawl` run the same batch after a crawl.
   Off by default; guard 7 holds the list to `HUB_HOSTS` plus that single
   environment read.
-- **Memoise the index read.** `ChannelIndex.loadSource` cached on
-  `(mtime, length)` with the four properties `HubStoreCacheTest` pins;
-  `HubKidHome.playlistsFor` builds `rowsById` once per request.
-- **The dead cadence constant.** `/kid/home` carries `beatMs`; the page reads
-  it; `HubKidServer.BEAT_SECONDS` becomes the live value.
 
-**Proof.** `RefreshRunTest` (a new upload un-completes a source; an unchanged
-page costs one fetch; a changed `videoCount` is the only thing that refetches
-a playlist); an index-cache test modelled on `HubStoreCacheTest`; guard 7's
-canary against the env read.
+**Proof.** A test that the phone's sweep screens one batch of the hub's
+unscreened ids and pushes the verdicts back; guard 7's canary against the env
+read.
 
-**Cost.** ~300 lines for what is left; the hub's daily total at YouTube drops
-as well.
+**Cost.** ~250 lines for the screening bullet, which asks YouTube for
+nothing.
 
 ### 10.6 The child's clock and state, legible on every face
 
@@ -1714,5 +1725,5 @@ fires: confirm the work is done, then delete the item and its row.
 | §9A extractor canary reaches the owner | `.github/workflows/extractor-smoke.yml` | path |
 | §9F TV service on a real TV | `class LanService` | code |
 | §10.3 a phone's identity is its TV credential | `!pairingStore.isApproved(reqToken)` | code |
-| §10.5 the hub keeps its index fresh | `suspend fun harvestPage1(` | code |
+| §10.5 the hub's catalogue is screened | `Nothing in :hub calls it` | code |
 | §10.6 one clock vocabulary | `fun remainingShort(` | code |
