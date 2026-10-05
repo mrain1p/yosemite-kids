@@ -128,32 +128,20 @@ class Screener(val store: ScreeningStore) {
                 continue
             }
             val byId = batch.associateBy { it.videoId }
+            fun noteOf(r: AiScreener.Result): String? = byId[r.videoId]?.channelName?.let { channelNotes[it] }
             // A play-press deep check can land for one of these ids while the
             // batch was in flight; its verdict judged the actual content and
             // must not be replaced by this title-only one. A deep verdict made
             // under an *outdated* channel note is the exception — overwriting
             // it un-hides the video now, and the play gate re-runs its own
             // deep pass (the entry loses the deep flag) at the next press.
-            val fresh = results.filterNot { r ->
-                val existing = store.get(r.videoId) ?: return@filterNot false
-                val note = byId[r.videoId]?.channelName?.let { channelNotes[it] }
-                existing.deep && existing.rulesVersion == cfg.rulesVersion &&
-                    (existing.verdict == AiScreener.Verdict.BLOCK ||
-                        existing.noteHash == AiScreener.noteHash(note))
+            // Screening.mayReplace is that rule, shared with the catalogue's.
+            val fresh = results.filter { r ->
+                Screening.mayReplace(store.get(r.videoId), cfg.rulesVersion, AiScreener.noteHash(noteOf(r)))
             }
+            val at = System.currentTimeMillis()
             store.putAll(fresh.associate { r ->
-                val v = byId[r.videoId]
-                r.videoId to ScreeningStore.Entry(
-                    verdict = r.verdict,
-                    reason = r.reason,
-                    title = v?.title ?: "",
-                    channel = v?.channelName ?: "",
-                    thumb = v?.thumbnailUrl,
-                    rulesVersion = cfg.rulesVersion,
-                    at = System.currentTimeMillis(),
-                    perProfile = r.perProfile,
-                    noteHash = AiScreener.noteHash(v?.channelName?.let { channelNotes[it] })
-                )
+                r.videoId to Screening.entryFor(r, byId[r.videoId], cfg.rulesVersion, noteOf(r), at)
             })
             onUpdated()
             return

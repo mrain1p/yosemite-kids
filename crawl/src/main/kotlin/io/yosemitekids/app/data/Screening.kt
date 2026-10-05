@@ -70,4 +70,53 @@ object Screening {
         if (e.verdict == AiScreener.Verdict.BLOCK) return false
         return e.noteHash != AiScreener.noteHash(rules.channelNotes[video.channelName])
     }
+
+    /**
+     * Whether a fresh title-only verdict may be written over [held]. Everything
+     * may, except a deep (pre-play) verdict that is still current: it judged
+     * the actual content, under these rules and either this note or as a
+     * BLOCK, which never goes stale. A deep verdict under an outdated note is
+     * replaced - that un-hides the video now, and the play gate runs its own
+     * deep pass again at the next press.
+     *
+     * Two faces mint verdicts - the phone's Screener for its feed and for the
+     * hub's catalogue - so the rule is here, once, beside [entryFor].
+     */
+    fun mayReplace(held: ScreeningStore.Entry?, rulesVersion: Int, noteHash: Int): Boolean =
+        held == null || !(
+            held.deep && held.rulesVersion == rulesVersion &&
+                (held.verdict == AiScreener.Verdict.BLOCK || held.noteHash == noteHash)
+            )
+
+    /**
+     * The stored verdict for one screening result, judged under [note].
+     *
+     * A [catalogue] ALLOW is lean: no reason, title, channel, thumbnail or
+     * per-kid map. Nothing draws an allowed video's card from the store, the
+     * per-kid verdicts of an ALLOW are all ALLOW (it is the strictest), and
+     * the hub keeps tens of thousands of these. Anything else keeps what a
+     * parent needs to rule on it, as a feed verdict always has.
+     */
+    fun entryFor(
+        r: AiScreener.Result,
+        v: Video?,
+        rulesVersion: Int,
+        note: String?,
+        at: Long,
+        catalogue: Boolean = false
+    ): ScreeningStore.Entry {
+        val lean = catalogue && r.verdict == AiScreener.Verdict.ALLOW
+        return ScreeningStore.Entry(
+            verdict = r.verdict,
+            reason = if (lean) "" else r.reason,
+            title = if (lean) "" else v?.title ?: "",
+            channel = if (lean) "" else v?.channelName ?: "",
+            thumb = if (lean) null else v?.thumbnailUrl,
+            rulesVersion = rulesVersion,
+            at = at,
+            perProfile = if (lean) emptyMap() else r.perProfile,
+            noteHash = AiScreener.noteHash(note),
+            catalogue = catalogue
+        )
+    }
 }

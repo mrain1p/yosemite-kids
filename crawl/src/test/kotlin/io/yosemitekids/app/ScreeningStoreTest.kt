@@ -1,11 +1,14 @@
 package io.yosemitekids.app
 
 import io.yosemitekids.app.data.AiScreener
+import io.yosemitekids.app.data.CatalogueQueue
 import io.yosemitekids.app.data.ScreeningStore
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -78,6 +81,70 @@ class ScreeningStoreTest {
         assertEquals(4000, store.screenedCount(1))
         assertNull(store.get("v1"))
         assertNotNull(store.get("v5001"))
+    }
+
+    @Test
+    fun `the catalogue flag round-trips and is absent by default`() {
+        // Absent rather than false, so every verdict written before the flag
+        // existed keeps its bytes and an older build reading one ignores it.
+        val store = ScreeningStore(storeFile())
+        store.putAll(mapOf("cq1" to entry().copy(catalogue = true), "feed" to entry(at = 2)))
+        val wire = JSONObject(store.exportJson(1))
+        assertTrue(wire.getJSONObject("cq1").getBoolean("cq"))
+        assertFalse(wire.getJSONObject("feed").has("cq"))
+        val reread = ScreeningStore(storeFile())
+        assertTrue(reread.get("cq1")!!.catalogue)
+        assertFalse(reread.get("feed")!!.catalogue)
+        // And toWire is the same bytes for the same entries.
+        assertEquals(
+            JSONObject(store.exportJson(1)).getJSONObject("cq1").toString(),
+            JSONObject(ScreeningStore.toWire(mapOf("cq1" to store.get("cq1")!!))).getJSONObject("cq1").toString()
+        )
+    }
+
+    @Test
+    fun `a store keeps what it was told to`() {
+        // The hub keeps far more than a device: its catalogue's verdicts sit
+        // beside every phone's. The slack above the keep is a quarter of it.
+        val small = ScreeningStore(File(tmp.root, "small.json"), keep = 8)
+        small.putAll((1..10).associate { "v$it" to entry(at = it.toLong()) })
+        assertEquals("ten is inside the slack of a keep of eight", 10, small.screenedCount(1))
+        small.putAll(mapOf("v11" to entry(at = 11)))
+        assertEquals(8, small.screenedCount(1))
+        assertNull(small.get("v3"))
+        assertNotNull(small.get("v4"))
+        assertNotNull(small.get("v11"))
+        assertTrue(CatalogueQueue.CEILING < ScreeningStore.HUB_KEEP)
+    }
+
+    @Test
+    fun `devices are not handed catalogue verdicts`() {
+        val store = ScreeningStore(storeFile(), keep = ScreeningStore.HUB_KEEP)
+        store.putAll(
+            (1..3).associate { "cq$it" to entry(at = it.toLong()).copy(catalogue = true) } +
+                (1..2).associate { "traded$it" to entry(at = 10L + it) }
+        )
+        val toDevices = JSONObject(store.exportJson(1, forDevices = true))
+        assertEquals(setOf("traded1", "traded2"), toDevices.keys().asSequence().toSet())
+        assertEquals(5, JSONObject(store.exportJson(1)).length())
+    }
+
+    @Test
+    fun `a supersede predicate decides only what the old rule would keep`() {
+        val store = ScreeningStore(storeFile())
+        store.putAll(mapOf("x" to entry(verdict = AiScreener.Verdict.REVIEW)))
+        val incoming = ScreeningStore.toWire(
+            mapOf("x" to entry(at = 5, verdict = AiScreener.Verdict.ALLOW).copy(catalogue = true))
+        )
+        assertEquals(0, store.importJson(incoming, 1) { _, _, _ -> false })
+        assertEquals(AiScreener.Verdict.REVIEW, store.get("x")?.verdict)
+        val asked = mutableListOf<String>()
+        assertEquals(1, store.importJson(incoming, 1) { id, _, _ -> asked += id; true })
+        assertEquals(AiScreener.Verdict.ALLOW, store.get("x")?.verdict)
+        // Never asked about an id nobody holds: the old rule adopts that alone.
+        val fresh = ScreeningStore.toWire(mapOf("y" to entry(at = 6)))
+        assertEquals(1, store.importJson(fresh, 1) { id, _, _ -> asked += id; false })
+        assertEquals(listOf("x"), asked)
     }
 
     @Test

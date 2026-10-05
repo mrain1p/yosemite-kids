@@ -7,8 +7,10 @@ import io.yosemitekids.app.data.KidFilter
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.ScreeningRules
 import io.yosemitekids.app.data.ScreeningStore
+import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.Video
 import io.yosemitekids.app.data.Whitelist
+import io.yosemitekids.app.data.WhitelistEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -149,5 +151,53 @@ class KidFilterTest {
         val f = KidFilter(emptySet(), 0, s, ScreeningRules(on))
         assertTrue(f.withNotes(mapOf("Chan" to "no slime")).passes(video(id, 300)))
         assertEquals(KidFilter.Refusal.NOT_SCREENED, f.refusal(video(id, 300)))
+    }
+
+    @Test
+    fun `awaits means hidden for want of a verdict only`() {
+        // What the catalogue queue asks: a row a screening call could still
+        // clear. Held for review is not waiting, and neither is a row a
+        // parent ruled out or allowed by hand.
+        val w = Whitelist(
+            emptyList(), setOf("bbbbbbbbbbb"), ai = on, aiAllowedVideoIds = setOf("ccccccccccc")
+        )
+        val s = store("ddddddddddd" to entry(AiScreener.Verdict.REVIEW))
+        val f = KidFilter.of(w, null, Limits(), s)
+        assertTrue("no verdict at all", f.awaits(video(id, 300)))
+        assertFalse("held for review, already judged", f.awaits(video("ddddddddddd", 300)))
+        assertFalse("blocked by a parent", f.awaits(video("bbbbbbbbbbb", 300)))
+        assertFalse("allowed by a parent", f.awaits(video("ccccccccccc", 300)))
+        assertFalse("no store, no screening", KidFilter.of(w, null, Limits(), null).awaits(video(id, 300)))
+        assertFalse(
+            "too short to be shown, whatever a verdict said",
+            KidFilter.of(w, null, Limits(minVideoMinutes = 5), s).awaits(video(id, 60))
+        )
+    }
+
+    @Test
+    fun `family notes follow the phone's rule`() {
+        // A CHANNEL entry's note covers the uploader names its own rows carry;
+        // a playlist's covers nothing; a shared uploader name goes to the first
+        // noted channel in the parent's order.
+        fun entry(id: String, kind: SourceKind, note: String?) =
+            WhitelistEntry(id, "https://www.youtube.com/channel/$id", id, kind, aiNote = note)
+        fun row(vid: String, uploader: String, source: String) =
+            ChannelIndex.IndexedVideo(vid, "A video", uploader, null, 300, source)
+        val rows = mapOf(
+            "UC1" to listOf(row("aaaaaaaaaa1", "Chan", "UC1")),
+            "PL1" to listOf(row("aaaaaaaaaa2", "Stranger", "PL1"), row("aaaaaaaaaa1", "Chan", "PL1")),
+            "UC2" to listOf(row("aaaaaaaaaa3", "Chan", "UC2")),
+            "UC3" to listOf(row("aaaaaaaaaa4", "Quiet", "UC3"))
+        )
+        val w = Whitelist(
+            listOf(
+                entry("UC1", SourceKind.CHANNEL, "  no slime  "),
+                entry("PL1", SourceKind.PLAYLIST, "no toys"),
+                entry("UC2", SourceKind.CHANNEL, "no pranks"),
+                entry("UC3", SourceKind.CHANNEL, "   ")
+            ),
+            emptySet()
+        )
+        assertEquals(mapOf("Chan" to "no slime"), KidFilter.familyNotes(w) { rows[it].orEmpty() })
     }
 }

@@ -1,0 +1,292 @@
+package io.yosemitekids.app.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The hub's catalogue, as the rows still waiting for a verdict.
+ *
+ * With screening on, the browser shows an index row only once a current
+ * verdict clears it (`Screening.isVisible`, fail-closed). Verdicts used to be
+ * minted only by devices, over what a device had cached, so the browser
+ * showed only what some phone happened to have screened, and the gap grew
+ * with the index. This is that gap as a list: every indexed row some kid
+ * could be shown once a verdict clears it and that has no current verdict,
+ * with the channel note it is to be judged under.
+ *
+ * Built on [KidFilter], the one row rule (guard 46), through [KidFilter.awaits]:
+ * a row a parent ruled out (a block, the length) is never queued, nor one
+ * already judged under these rules and this note, nor one only a reserved
+ * channel holds. One screening call judges every kid at once (AiScreener's
+ * per-kid verdicts), so a row is listed once if ANY kid awaits it; a queue
+ * per kid would pay twice for the same video.
+ *
+ * Pure. The hub leases rows from it (`HubCatalogue`), a parent's phone
+ * screens what it was handed (`CatalogueSweep`), and both read the one wire
+ * shape here. Guard 91.
+ */
+object CatalogueQueue {
+
+    /** Videos per call: the Screener's own chunk, so a catalogue call costs what a feed call does. */
+    const val BATCH = 30
+
+    /** How long a row handed to one phone is that phone's, so two co-parents never pay for one video. */
+    const val LEASE_MS = 10 * 60_000L
+
+    /** One batch per screener per quarter hour at most: about 96 calls a day, the ceiling the AI page states. */
+    const val MIN_GAP_MS = 15 * 60_000L
+
+    /**
+     * Current verdicts past which nothing more is offered. Below
+     * [ScreeningStore.HUB_KEEP] on purpose: past the keep, a trim evicts
+     * paid verdicts, their rows come back here, and they are paid for again,
+     * for ever.
+     */
+    const val CEILING = 20_000
+
+    /**
+     * A row handed out this many times in a day with no answer waits out the
+     * day. The backstop against a loop nobody foresaw: three calls per row per
+     * day, inside a gap that already caps a screener at about 96 calls a day.
+     */
+    const val MAX_LEASES_PER_DAY = 3
+
+    const val DAY_MS = 24 * 60 * 60_000L
+
+    /** One row to screen, and the channel note to judge it under (one per uploader, [KidFilter.familyNotes]). */
+    data class Row(val video: ChannelIndex.IndexedVideo, val note: String?)
+
+    /** What `GET /index-unscreened` answers. */
+    data class Page(
+        val rulesVersion: Int,
+        /** Every row still waiting, handed out or not: the number the console and the AI page say. */
+        val waiting: Int,
+        /** The hub holds [CEILING] current verdicts and offers nothing more. */
+        val full: Boolean,
+        /**
+         * The hub screens its own catalogue, so a phone stands aside. No hub
+         * sets it yet - ROADMAP 10.5's hub screener would - and a phone that
+         * reads it is ready for the hub that does.
+         */
+        val hubScreens: Boolean,
+        /** Rows handed out [MAX_LEASES_PER_DAY] times unanswered, waiting out the day. */
+        val setAside: Int,
+        val rows: List<Row>
+    )
+
+    /**
+     * Every row some kid could be shown once a verdict clears it, and that has
+     * none under the family's current rules and the row's note.
+     *
+     * Each kid's filter is the browser's own: [KidFilter.of] with the limits
+     * the hub resolves for a browser, which is no device. A source counts for
+     * the kids it is visible to, so a channel reserved for a kid who is gone
+     * queues nothing. A video on two sources is listed once. Each source's
+     * rows keep the index's order (newest first) and the sources take turns,
+     * so the newest of every channel are cleared first, which is what a
+     * child opening the browser looks at first.
+     */
+    fun waiting(
+        config: Whitelist,
+        rowsOf: (String) -> List<ChannelIndex.IndexedVideo>,
+        store: ScreeningStore,
+        notes: Map<String, String>
+    ): List<Row> {
+        if (!config.ai.enabled) return emptyList()
+        val kids: List<String?> = config.profiles.map { it.id }.ifEmpty { listOf(null) }
+        val filters = kids.map { kid -> kid to KidFilter.of(config, kid, config.limitsFor(kid), store, notes) }
+        val queued = HashSet<String>()
+        val perSource = config.sources.map { entry ->
+            val viewers = filters.filter { (kid, _) -> entry.visibleTo(kid) }.map { it.second }
+            val rows = ArrayList<Row>()
+            if (viewers.isNotEmpty()) {
+                for (r in rowsOf(entry.id)) {
+                    if (r.videoId in queued) continue
+                    val v = r.toVideo()
+                    if (viewers.any { it.awaits(v) }) {
+                        queued += r.videoId
+                        rows += Row(r, notes[r.channelName])
+                    }
+                }
+            }
+            rows
+        }
+        return KidHome.interleave(perSource, Int.MAX_VALUE) { it.video.videoId }
+    }
+
+    /**
+     * The verdicts a screening call minted for [rows], each judged under its
+     * own row's note and marked as the catalogue's. A result for an id that
+     * was not asked about is dropped.
+     */
+    fun entries(
+        results: List<AiScreener.Result>,
+        rows: List<Row>,
+        rulesVersion: Int,
+        at: Long
+    ): Map<String, ScreeningStore.Entry> {
+        val byId = rows.associateBy { it.video.videoId }
+        return results.mapNotNull { r ->
+            val row = byId[r.videoId] ?: return@mapNotNull null
+            r.videoId to Screening.entryFor(r, row.video.toVideo(), rulesVersion, row.note, at, catalogue = true)
+        }.toMap()
+    }
+
+    /**
+     * The page on the wire. Each video in the index's own short keys
+     * (ChannelIndex's source file) plus `s`, its source, and `n`, the note
+     * to judge it under, absent when there is none.
+     */
+    fun toJson(page: Page): String = JSONObject()
+        .put("rulesVersion", page.rulesVersion)
+        .put("waiting", page.waiting)
+        .put("full", page.full)
+        .put("hubScreens", page.hubScreens)
+        .put("setAside", page.setAside)
+        .put("videos", JSONArray().also { arr ->
+            page.rows.forEach { r ->
+                val v = r.video
+                arr.put(
+                    JSONObject()
+                        .put("id", v.videoId)
+                        .put("t", v.title)
+                        .put("c", v.channelName)
+                        .apply { v.thumbnailUrl?.let { put("th", it) } }
+                        .put("d", v.durationSeconds)
+                        .put("s", v.sourceId)
+                        .apply { r.note?.let { put("n", it) } }
+                )
+            }
+        })
+        .toString()
+
+    /**
+     * A page off the wire, or null when [text] is not one.
+     *
+     * Null for anything without `rulesVersion` and a `videos` array, which is
+     * what a hub older than this route answers: the JDK server matches
+     * contexts by prefix, so its `/index` context takes the path and answers
+     * 400 "bad source" - or, older still, the console's page. The phone reads
+     * every one of those as "this hub does not offer its catalogue".
+     */
+    fun parse(text: String): Page? = runCatching {
+        val o = JSONObject(text)
+        if (!o.has("rulesVersion")) return null
+        val arr = o.optJSONArray("videos") ?: return null
+        val rows = (0 until arr.length()).mapNotNull { i ->
+            val r = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = r.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            Row(
+                ChannelIndex.IndexedVideo(
+                    videoId = id,
+                    title = r.optString("t"),
+                    channelName = r.optString("c"),
+                    thumbnailUrl = r.optString("th").ifEmpty { null },
+                    durationSeconds = r.optLong("d"),
+                    sourceId = r.optString("s")
+                ),
+                r.optString("n").ifEmpty { null }
+            )
+        }
+        Page(
+            rulesVersion = o.getInt("rulesVersion"),
+            waiting = o.optInt("waiting"),
+            full = o.optBoolean("full"),
+            hubScreens = o.optBoolean("hubScreens"),
+            setAside = o.optInt("setAside"),
+            rows = rows
+        )
+    }.getOrNull()
+}
+
+/**
+ * What screening the catalogue has cost one screener: its calls over the
+ * last week, for the 24-hour and 7-day lines a parent reads before and after
+ * opting in.
+ *
+ * Tokens, as the provider's own usage block reports them, never money:
+ * prices vary by provider and by model, and fetching a price list would be
+ * one more outbound call. Null tokens when the provider reported none.
+ * Windows are rolling milliseconds, never calendar days, because the hub
+ * reads no calendar of its own (guard 27) and this is shared with it.
+ */
+data class CatalogueSpend(val calls: List<Call> = emptyList()) {
+
+    /** One screening call: when, how many videos it judged, what it used, and whether it answered at all. */
+    data class Call(
+        val at: Long,
+        val videos: Int,
+        val tokensIn: Long? = null,
+        val tokensOut: Long? = null,
+        val ok: Boolean = true
+    )
+
+    data class Totals(
+        /** Every call made, answered or not. */
+        val calls: Int,
+        val failed: Int,
+        val videos: Int,
+        /** Null when no call in the window reported its tokens. */
+        val tokensIn: Long?,
+        val tokensOut: Long?
+    )
+
+    /** [call] added; anything over a week older than the newest call, or past [MAX_CALLS], dropped. */
+    operator fun plus(call: Call): CatalogueSpend {
+        val newest = maxOf(call.at, calls.maxOfOrNull { it.at } ?: call.at)
+        return CatalogueSpend((calls + call).filter { newest - it.at < WEEK_MS }.takeLast(MAX_CALLS))
+    }
+
+    /** The calls of the last [ms] before [now]. */
+    fun window(now: Long, ms: Long): Totals {
+        val inside = calls.filter { now - it.at < ms }
+        return Totals(
+            calls = inside.size,
+            failed = inside.count { !it.ok },
+            videos = inside.sumOf { it.videos },
+            tokensIn = inside.mapNotNull { it.tokensIn }.takeIf { it.isNotEmpty() }?.sum(),
+            tokensOut = inside.mapNotNull { it.tokensOut }.takeIf { it.isNotEmpty() }?.sum()
+        )
+    }
+
+    fun toJson(): String = JSONObject()
+        .put("calls", JSONArray().also { arr ->
+            calls.forEach { c ->
+                arr.put(
+                    JSONObject()
+                        .put("at", c.at)
+                        .put("n", c.videos)
+                        .apply { c.tokensIn?.let { put("in", it) } }
+                        .apply { c.tokensOut?.let { put("out", it) } }
+                        .apply { if (!c.ok) put("failed", true) }
+                )
+            }
+        })
+        .toString()
+
+    companion object {
+        const val DAY_MS = 24 * 60 * 60_000L
+        const val WEEK_MS = 7 * DAY_MS
+
+        /** Far above a week of quarter hours (672), so the cap only ever bites on a clock gone wrong. */
+        const val MAX_CALLS = 1000
+
+        /** The spend kept in [json], or none at all when there is nothing there that reads. */
+        fun parse(json: String?): CatalogueSpend {
+            json ?: return CatalogueSpend()
+            return runCatching {
+                val arr = JSONObject(json).getJSONArray("calls")
+                CatalogueSpend((0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    Call(
+                        at = o.getLong("at"),
+                        videos = o.optInt("n"),
+                        tokensIn = if (o.has("in")) o.getLong("in") else null,
+                        tokensOut = if (o.has("out")) o.getLong("out") else null,
+                        ok = !o.optBoolean("failed")
+                    )
+                })
+            }.getOrDefault(CatalogueSpend())
+        }
+    }
+}

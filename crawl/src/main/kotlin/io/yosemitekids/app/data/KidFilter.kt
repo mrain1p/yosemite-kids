@@ -16,7 +16,8 @@ package io.yosemitekids.app.data
  *
  * Who asks: every phone and television shelf, both player rows, the
  * parent's home rows, search, and the hub's `HubPolicy.catalogueFor` and
- * `mayPlay` — so the browser's shelves and its play answer are this too.
+ * `mayPlay` — so the browser's shelves and its play answer are this too —
+ * and the hub's catalogue queue, which asks [awaits] of every indexed row.
  * Guard 46 fails a row rule spelled anywhere else, and a kid-facing filter
  * built on `Whitelist.isBlockedFor` alone.
  *
@@ -85,6 +86,18 @@ class KidFilter(
     fun held(v: Video): Boolean = refusal(v) == Refusal.NOT_SCREENED
 
     /**
+     * Hidden only for want of a verdict: no parent's rule refuses it, and a
+     * screening call could still clear it. Narrower than [held], which also
+     * counts what the screener already held for review or blocked - a
+     * second call about those would be paid for and change nothing. What
+     * the hub's catalogue queue asks of every row (CatalogueQueue.waiting),
+     * so "what still needs screening" is decided where "what may be shown"
+     * is.
+     */
+    fun awaits(v: Video): Boolean =
+        store != null && !ruledOut(v) && Screening.needsScreening(store, rules, v)
+
+    /**
      * The same blocks and length over other screening inputs. The phone lays
      * its screener's live rules over the filter it built at refresh, because
      * the channel notes move as tiles resolve and the screening batches judge
@@ -117,6 +130,36 @@ class KidFilter(
             store,
             ScreeningRules(config.ai, config.allowedIdsFor(kidId), channelNotes, kidId)
         )
+
+        /**
+         * The family's channel notes, keyed by uploader name, for a face that
+         * holds index rows rather than resolved tiles: the hub.
+         *
+         * The phone's rule (DeepCheck.notesByChannelName) keys a note by the
+         * resolved name of a CHANNEL tile, so a note covers what that channel
+         * uploaded wherever it is shown, and a playlist's note covers nothing.
+         * This is the same rule with the tile's name read off the rows a
+         * channel's own index holds ([rowsOf]). One note per uploader is what
+         * lets a verdict be current or stale whichever shelf draws the video:
+         * the hub used to apply each entry's note to its own rows, so a video
+         * on a noted channel and on a parent's playlist had two current notes
+         * at once, and a verdict could satisfy only one of them. The first
+         * noted channel in the parent's order wins a shared uploader name.
+         */
+        fun familyNotes(
+            config: Whitelist,
+            rowsOf: (String) -> List<ChannelIndex.IndexedVideo>
+        ): Map<String, String> {
+            val notes = LinkedHashMap<String, String>()
+            for (entry in config.sources) {
+                if (entry.kind != SourceKind.CHANNEL) continue
+                val note = entry.aiNote?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                for (row in rowsOf(entry.id)) {
+                    if (row.channelName.isNotBlank()) notes.putIfAbsent(row.channelName, note)
+                }
+            }
+            return notes
+        }
     }
 }
 

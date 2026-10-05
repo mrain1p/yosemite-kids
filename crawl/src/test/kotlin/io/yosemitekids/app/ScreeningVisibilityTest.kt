@@ -136,4 +136,19 @@ class ScreeningVisibilityTest {
             Screening.needsScreening(store(null), ScreeningRules(config = on), noId)
         )
     }
+
+    @Test
+    fun `mayReplace keeps a deep verdict under the current note`() {
+        // The rule both screeners write by - the feed's and the catalogue's - so
+        // a title-only verdict never lands over a deep one that is still current.
+        val nh = AiScreener.noteHash("no slime")
+        assertTrue(Screening.mayReplace(null, 1, nh))
+        val deepAllow = entry(AiScreener.Verdict.ALLOW, noteHash = nh).copy(deep = true)
+        assertFalse(Screening.mayReplace(deepAllow, 1, nh))
+        assertTrue("a deep ALLOW under another note is stale", Screening.mayReplace(deepAllow, 1, 0))
+        assertTrue("a deep ALLOW under other rules is stale", Screening.mayReplace(deepAllow, 2, nh))
+        val deepBlock = entry(AiScreener.Verdict.BLOCK).copy(deep = true)
+        assertFalse("a BLOCK never goes stale on a note", Screening.mayReplace(deepBlock, 1, nh))
+        assertTrue("a title-only verdict is always replaceable", Screening.mayReplace(entry(AiScreener.Verdict.BLOCK, nh), 1, nh))
+    }
 }

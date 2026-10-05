@@ -313,6 +313,10 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                       KidReach, which of the family's tiles, a channel's
 │                       own playlist rows and a shared device's downloads a
 │                       kid can reach
+├── CatalogueQueue.kt   The hub's catalogue as the rows still waiting for a
+│                       verdict (KidFilter.awaits, one note per uploader), the
+│                       /index-unscreened wire shape, and CatalogueSpend, what
+│                       screening it has cost in calls and tokens
 ├── SearchRank.kt / SearchOrder.kt   How good a hit is for this child, and the
 │                       orders the results screen can honestly offer, with their
 │                       words (label); "Newest" since the index kept its dates
