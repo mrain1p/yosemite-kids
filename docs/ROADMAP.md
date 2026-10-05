@@ -1363,12 +1363,13 @@ goes home.
 
 ### 10.5 Every face stays fresh, and the app gets quieter at YouTube
 
-**Why.** Verdicts are minted only on devices, over what a device cached, so
-with screening on the browser shows only what some phone already screened,
-and the gap grows with the index. The phone's half of keeping every face
-fresh (an unpaced foreground warm that cut each channel's cache back to page
-1) and the hub's (an index that froze at the crawl's high-water mark) are
-done (below).
+**Why.** With screening on, the browser shows an indexed video only once a
+verdict clears it, and verdicts are minted only on devices. The phone's half
+of keeping every face fresh (an unpaced foreground warm that cut each
+channel's cache back to page 1), the hub's (an index that froze at the
+crawl's high-water mark) and screening the hub's catalogue from a parent's
+phone are done (below). What is left is the household with no Android phone,
+whose catalogue nothing screens.
 
 **Design** — the footprint goes down, not up:
 
@@ -1435,24 +1436,42 @@ done (below).
   budget, and the hole's videos land after the old rows; and the figures are a
   model (one playlist moved per upload, counts known), to be checked against a
   day of the hub's `refresh:` and `playlists:` log lines.
-- **Screening the hub's catalogue without the hub calling anyone.** The hub
-  exposes `GET /index-unscreened?kid=…&limit=…` to PARENT enrolments: ids in
-  the index with no current verdict. The phone's sweep screens one batch (30)
-  per sweep through the existing `Screener` and pushes verdicts back through
-  `/verdicts` as it already does. Opt-in — "Also screen the hub's catalogue"
-  on the AI page — because it spends the parent's API balance. For the
-  console-only household (an iPhone parent), where no phone exists to screen:
-  `YOSEMITE_KIDS_AI_HOST=<host>` widens guard 7's allow-list by exactly that
-  one host at runtime and lets `HubCrawl` run the same batch after a crawl.
-  Off by default; guard 7 holds the list to `HUB_HOSTS` plus that single
-  environment read.
+- **Screening the hub's catalogue.** **Done for a parent's phone** (b3edb51,
+  2a848b2, 6f7f263): `GET /index-unscreened?limit=0..30` hands a PARENT
+  enrolment the index rows no current verdict covers (`CatalogueQueue`, on
+  `KidFilter.awaits`), each leased ten minutes, a row unanswered three times
+  in a day set aside for a day. A phone whose parent turned on "Also screen
+  the hub's catalogue" (a pref on that phone, never config) takes one batch of
+  30 a quarter hour at most, after the sweep releases its claim, judges it
+  through its `Screener` and posts it back through `/verdicts` marked `cq`,
+  keeping only the held and blocked. The hub adopts an answer to its own lease
+  over a verdict a note edit made stale (`HubCatalogue.answers`), so a note
+  edit re-screens once; notes are one per uploader on both faces
+  (`KidFilter.familyNotes`); the hub keeps 24,000 verdicts, stops offering at
+  20,000 and hands devices none of the catalogue's. The console's card and the
+  AI page say how many wait, which phone screens and what it cost, in one set
+  of words (`CatalogueWords`). Guard 91, two canary cases. **Left, on
+  purpose:** the hub screening its own catalogue for a household with no
+  Android phone (`YOSEMITE_KIDS_AI_HOST=<host>`, one operator-set host,
+  admitted only for `AiScreener`'s requests while the family's connection
+  points at exactly it) widens guard 7's outbound boundary, so it waits for
+  the owner's say, and should rest on an allow-list that checks every redirect
+  hop first: `HostAllowList` sees only a call's first request today, so a 3xx
+  from an allowed host is followed anywhere, which wants its own change and a
+  test against real YouTube's redirects. Also left: with nobody screening, a
+  channel-note edit still darkens that channel on the browser until the next
+  rules bump; a phone's whole-store verdict push passes the 1 MB request cap
+  at about 3,500 entries and is refused silently (its own unit); leases are in
+  memory, so a restart costs at most one duplicate call.
 
-**Proof.** A test that the phone's sweep screens one batch of the hub's
-unscreened ids and pushes the verdicts back; guard 7's canary against the env
-read.
+**Proof.** The phone's batch round trip is done
+(`HubIntegrationTest.aParentsPhoneClearsTheCatalogueRowsItScreened`,
+`CatalogueSweepTest`, `HubCatalogueTest`, canary 91); guard 7's canary
+against the env read comes with the hub's own screener.
 
-**Cost.** ~250 lines for the screening bullet, which asks YouTube for
-nothing.
+**Cost.** The phone's half was about 2,400 lines of Kotlin, a thousand of
+them tests, and asks YouTube for nothing; the every-hop allow-list and the
+hub's own screener are about 950 more.
 
 ### 10.6 The child's clock and state, legible on every face
 
@@ -1725,5 +1744,5 @@ fires: confirm the work is done, then delete the item and its row.
 | §9A extractor canary reaches the owner | `.github/workflows/extractor-smoke.yml` | path |
 | §9F TV service on a real TV | `class LanService` | code |
 | §10.3 a phone's identity is its TV credential | `!pairingStore.isApproved(reqToken)` | code |
-| §10.5 the hub's catalogue is screened | `Nothing in :hub calls it` | code |
+| §10.5 the hub screens its own catalogue | `Nothing in :hub calls it` | code |
 | §10.6 one clock vocabulary | `fun remainingShort(` | code |
