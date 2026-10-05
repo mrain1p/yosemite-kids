@@ -179,8 +179,10 @@ object HubWeb {
         val raw = runCatching { JSONObject(ConfigJson.toJson(config, includeSecrets = false)) }
             .getOrElse { JSONObject() }
 
-        // The search index as the Devices page tells it: who builds it, how
-        // far it is, whether anyone is pulling it. Counted against the
+        // The search index as the console's Search index card (App, hub &
+        // backup) tells it: who builds it, how far it is, whether anyone is
+        // pulling it, and how long the crawl has stood aside for a watching
+        // child. Counted against the
         // config's channels, not the index's files, so a channel added an
         // hour ago reads as "not yet indexed" rather than not at all.
         val indexJson = index?.let { ix ->
@@ -192,8 +194,8 @@ object HubWeb {
                 .put("complete", config.sources.count { states[it.id]?.complete == true })
                 .put("videos", config.sources.sumOf { states[it.id]?.count ?: 0 })
                 // Channels YouTube refused outright, in YouTube's words, so the
-                // Channels page can say so beside the row and the Devices page
-                // can list them. The videos already indexed stay until the parent
+                // Channels page can say so beside the row and the Search index
+                // card can list them. The videos already indexed stay until the parent
                 // removes the channel; that is their call, not the crawl's.
                 .put(
                     "gone",
@@ -226,6 +228,10 @@ object HubWeb {
                 .put("election", master?.last ?: "")
                 .put("crawl", crawl?.last ?: "")
                 .put("paused", crawl?.paused ?: false)
+                // The count and its bound both from the crawl, so the card
+                // never carries a copy of the number it explains.
+                .put("standingAside", crawl?.stoodAside ?: 0)
+                .put("standAsideLimit", HubCrawl.STAND_ASIDE_TICKS)
         }
 
         val devices = JSONArray()

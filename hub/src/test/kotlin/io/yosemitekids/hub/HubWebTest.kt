@@ -955,7 +955,7 @@ class HubWebTest {
         return code to text
     }
 
-    // --- the search index on the Devices page --------------------------
+    // --- the search index, on the console's Search index card ----------
 
     @Test
     fun theStateTellsTheDevicesPageWhoBuildsTheIndexAndHowFarItIs() {
@@ -991,5 +991,24 @@ class HubWebTest {
         assertTrue(ix.getString("election").contains("builds the search index"))
         // The page renders these words; the state must not be blank on the day it matters.
         assertTrue(ix.getString("crawl").isNotBlank())
+        assertEquals(0, ix.getInt("standingAside"))
+    }
+
+    @Test
+    fun theIndexCardSaysHowManyTicksTheCrawlHasStoodAside() {
+        val dir = tmp.newFolder("index")
+        val index = ChannelIndex(File(dir, "search-index"))
+        val master = HubMaster(store, tokens, probe = { true }) { clock }
+        val crawl = HubCrawl(
+            store, index, tokens.selfToken(), crawlOnce = { false }, dropSource = {}, watching = { true }
+        ) { clock }
+        val token = tokens.approve(tokens.startEnrolment("TV", clock)!!, clock).getOrThrow()
+        tokens.notePull(token, clock)
+        master.tick()
+        repeat(2) { crawl.runOnce() }
+        val ix = JSONObject(HubWeb.state(store, tokens, "/data", clock, index, master = master, crawl = crawl)).getJSONObject("index")
+        assertEquals(2, ix.getInt("standingAside"))
+        assertEquals("the card's bound comes from the crawl, not a copy", HubCrawl.STAND_ASIDE_TICKS, ix.getInt("standAsideLimit"))
+        assertTrue(ix.getString("crawl"), ix.getString("crawl").contains("standing aside for a watching child, 2 ticks"))
     }
 }

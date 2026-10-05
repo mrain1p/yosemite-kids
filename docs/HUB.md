@@ -659,7 +659,10 @@ appended to the crawl's in the log, and a refresh that meets a bot wall
 backs the hub off like a failed crawl.
 While a child is watching in a browser (a beat inside the last two minutes)
 the whole pass skips its tick and says so — a video that stalls is worse
-than an index finished a quarter of an hour later. The card has a
+than an index finished a quarter of an hour later. The card counts the turns
+skipped, and after eight in a row (about two hours) the crawl takes one small
+turn anyway, twelve index pages with no refresh and no playlists, so a
+channel added during an evening of watching still fills in. The card has a
 **Pause the crawl** switch (a file on the volume, so it holds across
 restarts) and, when the last run failed, says what to do about it: usually
 the extractor needs an update, so pull a newer image; if the newest image

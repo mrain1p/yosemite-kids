@@ -136,11 +136,58 @@ class HubCrawlTest {
         ) { clock }
         assertNull("a child's video comes first", c.runOnce())
         assertEquals(0, calls)
-        assertTrue(c.last, c.last.contains("a child is watching"))
+        assertTrue(c.last, c.last.contains("standing aside for a watching child, 1 tick"))
+        assertEquals("counted, for the console's Search index card", 1, c.stoodAside)
         assertEquals("not a failure: no backoff", 0L, c.backoffMs)
         watching = false
         assertNotNull(c.runOnce())
         assertEquals(1, calls)
+        assertEquals(0, c.stoodAside)
+    }
+
+    @Test
+    fun `a watching child holds the crawl for eight ticks, then one small pass runs and the count starts again`() {
+        config(ME.value, "UCa", "UCb")
+        index.addVideos("UCb", listOf(video("UCb")), complete = true)
+        var pages = 0
+        var refreshes = 0
+        var lists = 0
+        val c = HubCrawl(
+            store, index, ME, crawlOnce = { pages++; true },
+            dropSource = { index.dropSource(it) }, pacingMs = 0,
+            listPlaylists = { lists++; emptyList() },
+            playlistVideos = { emptyList() },
+            refreshOnce = { refreshes++; RefreshRun.Seen(0, false) },
+            watching = { true }
+        ) { clock }
+        for (n in 1..HubCrawl.STAND_ASIDE_TICKS) {
+            assertNull("tick $n stands aside", c.runOnce())
+            assertEquals(n, c.stoodAside)
+        }
+        assertEquals(0, pages)
+        val small = c.runOnce()!!
+        assertEquals("index pages only, and few of them", HubCrawl.PAGES_WHILE_WATCHING, small.pages)
+        assertEquals(HubCrawl.PAGES_WHILE_WATCHING, pages)
+        assertEquals("the refresh waits for the child", 0, refreshes)
+        assertEquals("and so do the playlists", 0, lists)
+        assertEquals(0, c.stoodAside)
+        assertTrue(c.last, c.last.contains("ran a small pass"))
+        assertNull("the count starts again", c.runOnce())
+        assertEquals(1, c.stoodAside)
+    }
+
+    @Test
+    fun `a tick that stops for another reason resets the count`() {
+        config(ME.value, "UCa")
+        val c = HubCrawl(
+            store, index, ME, crawlOnce = { false },
+            dropSource = { index.dropSource(it) }, pacingMs = 0, watching = { true }
+        ) { clock }
+        repeat(3) { c.runOnce() }
+        assertEquals(3, c.stoodAside)
+        c.pause(true)
+        assertNull(c.runOnce())
+        assertEquals("a pause is not a child watching", 0, c.stoodAside)
     }
 
     @Test

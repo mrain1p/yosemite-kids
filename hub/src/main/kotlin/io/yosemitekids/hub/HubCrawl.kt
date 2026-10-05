@@ -64,6 +64,23 @@ class HubCrawl(
         const val MAX_BACKOFF_MS = 6 * 60 * 60 * 1000L
 
         /**
+         * Ticks in a row the crawl stands aside for a watching child before
+         * it takes one small turn anyway: about two hours. A browser can play
+         * all evening, and a channel a parent added meanwhile would stay
+         * empty in it until the child stopped.
+         */
+        const val STAND_ASIDE_TICKS = 8
+
+        /**
+         * The small turn's size: index pages only, a fifth of a tick's sixty,
+         * under a minute at four seconds apart. It replaces a tick that was
+         * skipped and whose budget is not carried over, so it adds nothing to
+         * the day; the refresh and the playlists can wait for the child, and
+         * a new channel's first pages are what a watching family notices.
+         */
+        const val PAGES_WHILE_WATCHING = 12
+
+        /**
          * Does YouTube answer from this box at all? A small, cacheable page
          * through the shared, allow-listed client. Any HTTP answer counts:
          * the question is reachability, not whether a crawl would succeed.
@@ -105,9 +122,18 @@ class HubCrawl(
     @Volatile
     private var notBefore: Long = 0L
 
-    /** The last pass, in words, for the GUI's Devices page. */
+    /** The last pass, in words, for the console's Search index card (App, hub & backup) and the log. */
     @Volatile
     var last: String = "not yet run"
+        private set
+
+    /**
+     * Ticks in a row the crawl has stood aside for a watching child, for the
+     * same card. Any tick that runs, or that stops for another reason, starts
+     * the count again.
+     */
+    @Volatile
+    var stoodAside: Int = 0
         private set
 
     /**
@@ -128,10 +154,11 @@ class HubCrawl(
         else pausedFile.delete()
     }
 
-    /** One scheduled pass. Null when nothing was crawled: not master, or backing off. */
+    /** One scheduled pass. Null when nothing was crawled: not master, paused, backing off or standing aside. */
     fun runOnce(): IndexCrawlRun.Outcome? {
         val t = now()
         val config = runCatching { store.load() }.getOrNull() ?: run {
+            stoodAside = 0
             last = "idle: no config yet"
             return null
         }
@@ -143,25 +170,36 @@ class HubCrawl(
         index.allStates().keys.filter { it !in wanted }.forEach { runCatching { dropSource(it) } }
 
         if (!MasterToken.heldBy(config, me)) {
+            stoodAside = 0
             last = "idle: not building the index (another peer holds it, or nobody does)"
             return null
         }
         if (paused) {
-            last = "paused by a parent; resume it on the Devices page"
+            stoodAside = 0
+            last = "paused by a parent; resume it on the console's Search index card"
             return null
         }
         if (t < notBefore) {
+            stoodAside = 0
             last = "backing off after failed crawls; next try in ${(notBefore - t) / 60_000} min"
             return null
         }
         // A child watching in a browser has this box's attention: their bytes
         // come through the same link and YouTube sees the same address.
         // Finishing the index a quarter of an hour later is worth nothing next
-        // to a video that stalls, so the crawl stands aside and tries next tick.
+        // to a video that stalls, so the crawl stands aside and tries next tick
+        // - but not without end: after STAND_ASIDE_TICKS in a row it takes one
+        // small turn, index pages only, and the count starts again.
+        var small = false
         if (watching()) {
-            last = "idle: a child is watching; the crawl waits for the next tick"
-            return null
+            if (stoodAside < STAND_ASIDE_TICKS) {
+                stoodAside++
+                last = "standing aside for a watching child, $stoodAside tick" + (if (stoodAside == 1) "" else "s")
+                return null
+            }
+            small = true
         }
+        stoodAside = 0
         val ro = refreshOnce
         val lp = listPlaylists
         val pv = playlistVideos
@@ -172,6 +210,7 @@ class HubCrawl(
                 index, sources, crawlOnce,
                 onFailure = { System.err.println("index crawl failed: ${it.message}") },
                 delayMs = pacingMs,
+                pagesPerRun = if (small) PAGES_WHILE_WATCHING else IndexCrawlRun.PAGES_PER_RUN,
                 // Once, when it happens, in the log a parent reads after the fact;
                 // the console says it beside the channel for as long as it lasts.
                 onGone = { s, why -> println("index crawl: ${s.name} (${s.id}) is gone from YouTube: $why") },
@@ -179,8 +218,9 @@ class HubCrawl(
             )
             // The refresh and the playlist pass ride after a run that did not
             // fail: the same lane, the same pace, and never while the index
-            // crawl is backing off - a bot wall is a bot wall.
-            if (!run.failed && ro != null) {
+            // crawl is backing off - a bot wall is a bot wall. Neither rides a
+            // small turn.
+            if (!small && !run.failed && ro != null) {
                 delay(pacingMs)
                 refreshed = RefreshRun.run(
                     index, sources, ro,
@@ -189,7 +229,7 @@ class HubCrawl(
                     delayMs = pacingMs, now = now
                 )
             }
-            if (!run.failed && refreshed?.walled != true && lp != null && pv != null) {
+            if (!small && !run.failed && refreshed?.walled != true && lp != null && pv != null) {
                 delay(pacingMs)
                 pl = PlaylistCrawlRun.run(
                     index, sources, lp, pv,
@@ -210,7 +250,7 @@ class HubCrawl(
         // as healthy, the red dot never comes up and nothing backs off.
         if (walled && !outcome.failed) index.recordRun(outcome.pages, failed = true)
         val said = listOfNotNull(
-            outcome.summary,
+            if (small) "a child has watched for $STAND_ASIDE_TICKS ticks; ran a small pass: ${outcome.summary}" else outcome.summary,
             refreshed?.takeIf { it.fetches > 0 }?.summary,
             pl?.takeIf { it.fetches > 0 }?.summary
         ).joinToString("; ")

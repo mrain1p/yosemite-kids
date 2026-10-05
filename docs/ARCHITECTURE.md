@@ -389,8 +389,9 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       newest version that still reads
 ├── HubNudge.kt         POST /sync-now — the only outbound call in this module
 ├── HubCrawl.kt / HubMaster.kt   The crawl on a timer (index pass, refresh,
-│                       playlists, paced from one another), and claiming the
-│                       master slot
+│                       playlists, paced from one another; it stands aside for
+│                       a watching child, counted and bounded), and claiming
+│                       the master slot
 └── DataDir.kt
 hub/src/main/resources/web/index.html              the whole GUI: one file, no
                                                    build step, nothing from a CDN
