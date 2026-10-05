@@ -108,6 +108,20 @@ class IndexCrawler(
     }
 
     /**
+     * The hub's page 1 of a finished source, for [RefreshRun]: one
+     * `uploadsPage` on the background lane, merged on top as [harvestPage1]
+     * merges a device's feed refresh. The channel's art rides the same page,
+     * so it refreshes for free. Throws on a failed fetch; the run sorts it.
+     */
+    suspend fun refreshOnce(source: Source): RefreshRun.Seen {
+        val page = yt.uploadsPage(source, background = true)
+        if (page.avatarUrl != null || page.bannerUrl != null) {
+            index.setArt(source.id, page.avatarUrl, page.bannerUrl)
+        }
+        return RefreshRun.absorb(index, source.id, page.videos)
+    }
+
+    /**
      * History harvest: a kid scrolling a channel's older pages has already paid
      * the network cost — append them so browsed depth becomes searchable depth.
      */
@@ -200,17 +214,6 @@ class IndexCrawler(
             handle to page
         }.getOrNull()
 
-    private fun Video.toIndexed(sourceId: String) = ChannelIndex.IndexedVideo(
-        videoId = videoId ?: url.hashCode().toString(16),
-        title = title,
-        channelName = channelName,
-        thumbnailUrl = thumbnailUrl,
-        durationSeconds = durationSeconds,
-        sourceId = sourceId,
-        viewCount = viewCount,
-        publishedAt = publishedAt
-    )
-
     companion object {
         /**
          * Pause between crawl pages inside a worker run. A run's budget spread
@@ -259,3 +262,18 @@ class IndexCrawler(
         }
     }
 }
+
+/**
+ * A fetched video as an index row. Shared by the crawl, the device harvests
+ * and the hub's [RefreshRun], so a row means the same thing on every path.
+ */
+internal fun Video.toIndexed(sourceId: String) = ChannelIndex.IndexedVideo(
+    videoId = videoId ?: url.hashCode().toString(16),
+    title = title,
+    channelName = channelName,
+    thumbnailUrl = thumbnailUrl,
+    durationSeconds = durationSeconds,
+    sourceId = sourceId,
+    viewCount = viewCount,
+    publishedAt = publishedAt
+)

@@ -123,11 +123,29 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
         val thumbnailUrl: String?,
         /** YouTube's count, for the strip; the page counts what the kid may see. */
         val videoCount: Long,
-        val videoIds: List<String>?
+        val videoIds: List<String>?,
+        /**
+         * When [videoIds] were read (key "f"), so a re-taken listing can keep
+         * a playlist whose count has not moved without trusting it for ever
+         * (`PlaylistCrawlRun.REFETCH_MS`). A file from before it was kept
+         * reads the listing's own time.
+         */
+        val fetchedAt: Long = 0L
     )
 
-    /** A channel's playlists, [complete] once every one has its videos, stamped when the listing was taken. */
-    data class PlaylistListing(val at: Long, val complete: Boolean, val playlists: List<IndexedPlaylist>)
+    /**
+     * A channel's playlists, [complete] once every one has its videos, stamped
+     * when the listing was taken. [newest] (key "nw") is the channel's newest
+     * video when it was taken: the page 1 it answers to, so the playlist pass
+     * can tell when the refresh has moved it. Null in a file from before it
+     * was kept.
+     */
+    data class PlaylistListing(
+        val at: Long,
+        val complete: Boolean,
+        val playlists: List<IndexedPlaylist>,
+        val newest: String? = null
+    )
 
     private val playlistsDir = File(dir, "playlists")
 
@@ -140,9 +158,11 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
         return runCatching {
             val o = JSONObject(f.readText())
             val arr = o.getJSONArray("playlists")
+            val at = o.optLong("at", 0L)
             PlaylistListing(
-                at = o.optLong("at", 0L),
+                at = at,
                 complete = o.optBoolean("complete", false),
+                newest = o.optString("nw").ifEmpty { null },
                 playlists = (0 until arr.length()).map { i ->
                     val p = arr.getJSONObject(i)
                     IndexedPlaylist(
@@ -151,7 +171,8 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
                         name = p.optString("name"),
                         thumbnailUrl = p.optString("th").ifEmpty { null },
                         videoCount = p.optLong("n", 0L),
-                        videoIds = p.optJSONArray("v")?.let { v -> (0 until v.length()).map { v.getString(it) } }
+                        videoIds = p.optJSONArray("v")?.let { v -> (0 until v.length()).map { v.getString(it) } },
+                        fetchedAt = p.optLong("f", at)
                     )
                 }
             )
@@ -161,6 +182,7 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
     fun savePlaylists(sourceId: String, listing: PlaylistListing) {
         playlistsDir.mkdirs()
         val o = JSONObject().put("at", listing.at).put("complete", listing.complete)
+        listing.newest?.let { o.put("nw", it) }
         val arr = JSONArray()
         listing.playlists.forEach { p ->
             arr.put(JSONObject().apply {
@@ -170,6 +192,7 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
                 p.thumbnailUrl?.let { put("th", it) }
                 put("n", p.videoCount)
                 p.videoIds?.let { put("v", JSONArray(it)) }
+                if (p.fetchedAt > 0L) put("f", p.fetchedAt)
             })
         }
         playlistsFile(sourceId).writeAtomically(o.put("playlists", arr).toString())
@@ -257,6 +280,7 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
         playlistsFile(sourceId).delete()
         dropCursor(sourceId)
         dropProbeCount(sourceId)
+        updateRefresh { it.remove(sourceId) }
         mutateStates { it - sourceId }
     }
 
@@ -649,6 +673,35 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
             mutate(o)
             dir.mkdirs()
             probesFile.writeAtomically(o.toString())
+        }
+    }
+
+    // ---- the hub's refresh ------------------------------------------------
+
+    private val refreshFile = File(dir, "refresh.json")
+
+    /**
+     * When each finished source's page 1 is next due from the hub's
+     * [RefreshRun] (sourceId to millis). Its own file, like probes.json and
+     * for the same reason: it is master-only bookkeeping, and must not leak
+     * into the manifest, contentHash, statusJson or the LAN wire. One read
+     * per run; empty when the file is missing or will not parse, which only
+     * makes every finished source due at once, never skips one.
+     */
+    fun refreshDue(): Map<String, Long> = runCatching {
+        if (!refreshFile.exists()) return emptyMap()
+        val o = JSONObject(refreshFile.readText())
+        o.keys().asSequence().associateWith { o.getLong(it) }
+    }.getOrDefault(emptyMap())
+
+    fun setRefreshDue(sourceId: String, at: Long) = updateRefresh { it.put(sourceId, at) }
+
+    private fun updateRefresh(mutate: (JSONObject) -> Unit) = synchronized(LOCK) {
+        runCatching {
+            val o = if (refreshFile.exists()) JSONObject(refreshFile.readText()) else JSONObject()
+            mutate(o)
+            dir.mkdirs()
+            refreshFile.writeAtomically(o.toString())
         }
     }
 

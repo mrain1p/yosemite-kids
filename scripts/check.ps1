@@ -2825,9 +2825,16 @@ if (-not $pageText.Contains("playlistRowPending(")) {
 #     back to a raw loop. And both calls, because walk alone is only the
 #     delay: the cap and the window are pick's. Code lines only: the KDocs
 #     name the loop, and a comment that names it is not a call.
+#     The hub keeps its own index current: HubCrawl runs RefreshRun after the
+#     index pass, out of the playlist pass's twelve, and real() hands it the
+#     extractor. Lose either and a hub-mastered family's catalogue freezes at
+#     the crawl's high-water mark again - no error and no failed test, since
+#     every HubCrawl test builds its own. HubCrawl may also name the smaller
+#     budgets it hands its passes (PAGES_WHILE_WATCHING, the playlist pass's
+#     remainder): it is the one forwarder, as it was for pacingMs.
 #     -CaseSensitive, as bash's grep is: retryDelayMs is not delayMs.
 $warmPaths = @("app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt", "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt")
-foreach ($f in @("crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt", "crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt") + $warmPaths) {
+foreach ($f in @("crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt", "crawl/src/main/kotlin/io/yosemitekids/app/data/RefreshRun.kt", "crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt") + $warmPaths) {
     if (-not (Test-Path $f)) { Fail-Guard "$f is gone; guard 72 is blind." }
 }
 $paceOverrides = @(Get-ChildItem -Recurse -Filter *.kt @("hub/src/main", "app/src/main") |
@@ -2867,6 +2874,13 @@ foreach ($spec in @("app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt|s
 $realBody = [regex]::Match((Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt" -Raw), '(?s)fun real\(.*?\r?\n        \}\r?\n').Value
 if ($realBody -match 'pacingMs\s*=') {
     Fail-Guard "HubCrawl.real() passes a pacingMs of its own. The production hub crawls at CRAWL_DELAY_MS, full stop; the parameter exists for tests."
+}
+$hubCrawlCode = (Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt" | Where-Object { $_.Trim() -notmatch '^(//|\*)' }) -join "`n"
+if (-not $hubCrawlCode.Contains("RefreshRun.run(")) {
+    Fail-Guard "HubCrawl no longer refreshes the index: nothing calls RefreshRun.run(. A channel the crawl finished never gains another upload in the browser's catalogue without it."
+}
+if ($realBody -cnotmatch 'refreshOnce\s*=') {
+    Fail-Guard "HubCrawl.real() does not wire refreshOnce, so the production hub never asks for page 1 of a finished source."
 }
 
 

@@ -409,7 +409,7 @@ path, and is incomplete there:
 | `POST /config` | a device, pushed by a phone | on a phone's save, +2 retries at 20 s | merge → `applyArrived` → every kid's mirror; `onConfigChanged` → refresh, if a screen is up |
 | `POST /grant` | a device, from a phone | the tap | immediate lift; the config copy arrives later and dedups by id (guard 21) |
 | `IndexCrawlWorker` | device, master only | 15 min; stands aside while something plays | 60 pages, 4 s apart (`CrawlPacingTest`, guard 72) |
-| `HubCrawl` | hub, master only | 60 s after boot, then 15 min after each run **ends**; stands aside while any browser beat is under 2 min old; pause file; backoff to 6 h | index pages, then the playlist pass (12 fetches) |
+| `HubCrawl` | hub, master only | 60 s after boot, then 15 min after each run **ends**; stands aside while any browser beat is under 2 min old; pause file; backoff to 6 h, also when the refresh meets a wall | index pages (60); then page 1 of up to 4 finished sources whose refresh is due (`RefreshRun`: a channel daily, every other day while its listing holds no playlist, a playlist source weekly); then the playlist pass with what is left of 12, the refresh's channels first; 4 s between every fetch and between passes (`CrawlPacingTest`, guard 72) |
 | `HubMaster` | hub | 15 min | claim or heartbeat the master slot — only while *armed* (a device pulled within 24 h) and after `youtube.com/robots.txt` answers from the box |
 | `ContentWarmWorker` | device | 6 h, unmetered, battery not low | page 1 of up to 12 channels whose cached page is at least 2 h old, stalest first, 4 s apart (`WarmPace`); a channel that fails is stamped like one that answered, so it waits out the window instead of leading every walk; merged into the cache, never truncating it, unless page 1 is the source's whole list (`UploadsPage.whole`), when it replaces it; no screening, no harvest |
 | foreground warm | device | after every refresh; the page-1 walk is one per device at a time (`ContentWarm.walking`, shared with the worker); bare-tile resolution and a newcomer's `warmNew` run outside that lock, alongside each other and the walk, each 4 s apart | tiles with no name or picture resolved 4 s apart, each tried at most once per 2 h; then page 1 of up to 12 channels at least 2 h old (10 min on a pull), never-fetched first, 4 s apart, each walked tile refreshed for free, a failure stamped as the worker stamps one; merged (`VideoCache.mergePage1`, replacing on a whole list); screening; page-1 harvest into the index. A refresh with every page inside the window and no tile due a retry asks YouTube nothing (`CrawlPacingTest`, guard 72). A channel a parent just added is fetched at once, alongside the tile pass, in the interactive lane, up to 12 a refresh |
@@ -509,7 +509,8 @@ every *cached* video failed (`visibleSources`). Phone and TV apply them to
 `VideoCache` — each channel's newest page merged over what was browsed, up
 to 500 rows (`VideoCache.mergePage1`; nothing writes a page 1 any other way). The browser
 applies the same filter to `ChannelIndex` through `HubPolicy.catalogueFor`
-— the whole crawled back catalogue. Same rules, different data, different
+— the whole crawled back catalogue, each file parsed once per change on the
+hub (`ChannelIndex.loadSource`'s memo). Same rules, different data, different
 shelves; `KidSurface` records the honest differences and the gate prints them.
 
 **A deleted kid is resolved one way.** `KidRefs.scrub` in `:core` is the
@@ -540,7 +541,10 @@ Two fetch machines, easy to confuse:
   elected master — walking every source's back catalogue one page at a time,
   4 s apart, 60 pages per 15-minute run, until the source is `complete`.
   Playlists are indexed on the hub only (`PlaylistCrawlRun`), twenty per
-  channel, refreshed daily. Other boxes receive the index over the LAN: a
+  channel; a listing is re-taken at a weekly floor, or when the hub's refresh
+  has just seen the channel's page 1 move and the listing holds three or more
+  playlists, and a playlist is re-read only when its count moved or after a
+  month. Other boxes receive the index over the LAN: a
   master phone pushes to older builds; every device pulls from a hub.
   YouTube's rate limit is paid once.
 - **The video caches** (`VideoCache`, one TSV per source) are per device by
@@ -555,15 +559,36 @@ probing YouTube. A single-device family never elects at all (the election
 lives inside the sweep that returns early with nothing paired), so its deep
 crawl never runs and search covers only browsed depth.
 
-What keeps the index current is **browsing on a device**: `harvestPage1` on a
-feed refresh and `harvestHistory` as a kid scrolls, both in `:app`, both
-clearing `complete` when they meet an unknown video. The hub never does either.
-On a hub-mastered family a channel that finished crawling never gains another
-upload in the index — the browser's home, search and Surprise freeze at the
-crawl's high-water mark while the phone's page-1 cache stays fresh. And
-verdicts are minted only on devices, over what a device cached: with screening
-on, the browser shows only what some phone has already screened, and that gap
-grows with the index. → `ROADMAP.md` §10.5.
+What keeps the index current depends on the box. **On a device it is
+browsing**: `harvestPage1` prepends what a feed refresh fetched and
+`harvestHistory` appends what a kid scrolled. An append that meets an unknown
+video is proof the backward crawl stopped early and clears `complete`; a
+prepend never does, because a new upload says nothing about the back
+catalogue. **On the hub it is `RefreshRun`**, which `HubCrawl` runs after the
+index pass: page 1 of up to four finished sources a tick, 4 s apart through
+`WarmPace.walk` (a channel daily, every other day while its listing holds no
+playlist, a playlist source weekly, a failure after 6 h, a gone channel after
+a day), merged on top as `harvestPage1` merges and leaving `complete` alone.
+The one exception is a gap: a full page that shares nothing with the index
+sends the crawl back to fill the hole. A finished channel YouTube deletes is
+marked gone here, which nothing did before, and a refresh that meets a wall
+fails the tick and backs the hub off.
+
+It is paid for by the playlist pass, which re-took every listing and re-read
+every playlist daily: the refresh's four come out of its twelve, so a tick's
+ceiling is unchanged, and the floors above cut its day. `CrawlPacingTest`
+models one finished channel's day and holds the rule that none costs more
+than it did, with none to twenty playlists, uploading never, three days in
+ten, or daily. For a family whose channels are all finished, three in ten
+uploading on a given day: twenty channels with ten playlists each go from
+about 240 requests a day to about 64, fifty from about 600 to about 161; with
+three playlists each, about 100 to 60 and 250 to 149. The one source that
+costs more is a playlist a parent added directly: one request a week, where
+nothing asked about it before.
+
+Verdicts are minted only on devices, over what a device cached: with
+screening on, the browser shows only what some phone has already screened,
+and that gap grows with the index. → `ROADMAP.md` §10.5.
 
 Shelves, shared from `:core`/`:crawl` and fed differently per face:
 `KidHome` (Keep watching, suggestions by title-keyword overlap with history —
@@ -626,7 +651,7 @@ download no source holds stays, as a sideloaded file does.
 | Home channel rail | parent's `channelOrder` or the kid's chip, hearts first | the family's `channelOrder` through the same `orderChannels` (A to Z where this box cannot produce it), hearts first; the kid's chip lives on the Channels tab |
 | Favourites float to the front | yes (`orderChannels`, a required argument) | yes |
 | NEW badge, new count | yes | no, and says why |
-| Playlists | listed live per visit, 24 h cache | from the daily hub pass; empty with no hub |
+| Playlists | listed live per visit, 24 h cache | from the hub's playlist pass (a listing re-taken weekly, or when page 1 moves on a channel with three or more); empty with no hub |
 | "More like what you watch" switch | honoured: off is an empty row | honoured: off is an empty `suggested` row (`HubKidHome.home`) |
 | Quality ceiling | `qualityTv` / `qualityPhone` over the connection's pick (`QualityTargets`) | `qualityPhone` caps the HD manifest (`HubDash.mpd`), under dash.js's own pick; `qualityTv` is a television's alone |
 | "Autoplay the next video" switch | after the lineup, the channel's next unwatched video behind the six-second card; never into a parent's playlist, which holds anyone's videos and is not "More from" | the same rule (`KidHome.channelAfter`) over the first of the kid's channel sources that holds the video, never a playlist source, answered by the hub when a video ends (`HubKidHome.nextAfter`), behind the same card in `KidWords`' words; the clock is asked first, so a bedtime is its sentence, not a countdown |
@@ -785,7 +810,7 @@ this is the table nobody had.
 | One device, the phone is the kid's too | everything local | never elects a master, so the deep crawl never runs; search covers browsed depth only; nothing to sync with |
 | Phone(s) + TVs, no hub | push and pull, grants, the ledger relayed by the phone, co-parents meeting on a TV | convergence while nobody is home; the browser face; the five-slot rollback ring; the diagnostics drain; playlists in any browser |
 | Phone(s) + TVs + hub, Android parents | everything | — (the browser's few deliberate rule differences, §7: no device pause, no sound-only window, a stricter minimum length; verdicts only as fresh as a phone's screening) |
-| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser); the index freezes at `complete`; `homeZone` is never stamped, so any window or budget refuses every browser play |
+| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser); `homeZone` is never stamped, so any window or budget refuses every browser play |
 | Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock | per-device pause, favourites that travel to the TV. AirPlay covers the television |
 
 ---
@@ -815,7 +840,7 @@ channels lists for everyone.
 token, password record, every enrolment — four credentials in one file, the
 one a locked-out parent is told to hand-edit) · `secrets.json` · `usage.json` ·
 `screening.json` · `browsers.json` · `kid-history.json` · `kid-searches.json` ·
-`kid-lists/` · `versions/` · `search-index/` (+ `playlists/`) · `crawl-paused` ·
+`kid-lists/` · `versions/` · `search-index/` (+ `playlists/`, `refresh.json`) · `crawl-paused` ·
 `config.json.unreadable` (only after a restore or a device's push wrote over a
 file that would not parse: its bytes, served by nothing).
 Lose the volume and `config.json` refills from the first device that syncs;
@@ -880,8 +905,7 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   parent did not touch is still written back from the form's copy; channel
   notes and two phone lookups still join by tile name, which a label
   renames. → §10.4, which is done and names these as what it left
-- The hub-mastered index freezes at `complete`; the browser sees only what a
-  phone screened. → §10.5
+- The browser sees only what a phone screened. → §10.5
 - A child meets two "left" clocks with no unit, a teal stop after an amber
   warning, a page that stays lit during a break, a ▶ that opens a list, a
   corner window that autoplays through a channel on the day's budget. → §10.6

@@ -602,6 +602,19 @@ canary 72 "$WARM" \
   "no longer picks through WarmPace.pick" \
   'sed -i "s/WarmPace\.pick(known, { s -> cache\.ageMillis(s\.id, now) })/known/" "$WARM"'
 
+# The hub's refresh renamed out of existence: the class still compiles in
+# :crawl and every HubCrawl test builds its own, so only the guard can see a
+# production tick that never asks for a finished channel's page 1.
+canary 72 "$HUBCRAWL" \
+  "the hub forgetting to refresh a finished channel's page 1" \
+  "no longer refreshes the index" \
+  'sed -i "s/RefreshRun\.run(/RefreshRun.skip(/" "$HUBCRAWL"'
+
+canary 72 "$HUBCRAWL" \
+  "the production hub built without its refresh" \
+  "does not wire refreshOnce" \
+  'sed -i "/refreshOnce = { crawler\.refreshOnce(it) },/d" "$HUBCRAWL"'
+
 canary 73 "$KIDPAGE" \
   "the kid page forgetting to redraw the You tab after a heart" \
   "no longer redraws the You tab" \

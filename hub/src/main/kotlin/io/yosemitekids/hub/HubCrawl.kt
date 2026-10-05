@@ -6,9 +6,12 @@ import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.IndexCrawlRun
 import io.yosemitekids.app.data.IndexCrawler
 import io.yosemitekids.app.data.MasterToken
+import io.yosemitekids.app.data.PlaylistCrawlRun
+import io.yosemitekids.app.data.RefreshRun
 import io.yosemitekids.app.data.Source
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.YouTubeRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import java.util.concurrent.Executors
@@ -21,6 +24,15 @@ import java.util.concurrent.TimeUnit
  * years: exponential backoff on consecutive failed runs, so a bot-walled
  * address is not hammered every quarter hour, and a probe HubMaster uses
  * before claiming the slot at all.
+ *
+ * A tick is three passes, each [pacingMs] after the last so four seconds
+ * between two fetches holds across them too: the index pass, then
+ * [RefreshRun] (page 1 of up to four finished sources, the hub's only way to
+ * learn of a new upload), then the playlist pass with what is left of its
+ * twelve. The refresh is paid for out of that twelve, so a tick asks YouTube
+ * for no more than it did before the refresh existed. A refresh that meets a
+ * wall fails the tick like a failed index pass: the playlist pass is skipped
+ * and the hub backs off.
  *
  * Every pass, master or not, drops sources the config no longer lists,
  * exactly as the device worker does: the devices pull this index, and a
@@ -38,6 +50,8 @@ class HubCrawl(
     /** A channel's playlists and one playlist's first page, for PlaylistCrawlRun; null runs no playlist pass (tests). */
     private val listPlaylists: (suspend (Source) -> List<io.yosemitekids.app.data.PlaylistRef>)? = null,
     private val playlistVideos: (suspend (io.yosemitekids.app.data.PlaylistRef) -> List<io.yosemitekids.app.data.Video>)? = null,
+    /** Page 1 of one finished source into the index, for RefreshRun; null runs no refresh (tests). The real one is IndexCrawler.refreshOnce. */
+    private val refreshOnce: (suspend (Source) -> RefreshRun.Seen)? = null,
     /** Is a child watching in a browser right now? The crawl waits (roadmap K.2). Tests leave it false. */
     private val watching: () -> Boolean = { false },
     private val now: () -> Long = { System.currentTimeMillis() }
@@ -67,6 +81,7 @@ class HubCrawl(
             return HubCrawl(
                 store, index, me,
                 crawlOnce = { crawler.crawlOnce(it) },
+                refreshOnce = { crawler.refreshOnce(it) },
                 dropSource = crawler::dropSource,
                 listPlaylists = { yt.channelPlaylists(it) },
                 // The first page of the playlist, on the background lane like the
@@ -96,12 +111,13 @@ class HubCrawl(
         private set
 
     /**
-     * A parent's switch: the crawl, the playlist pass and nothing else. A file
-     * rather than a config field because it is about this box, not the family
-     * - the phone that takes the index over must not inherit it - and a file
-     * survives a restart, which a flag in memory would not. The console's
-     * Devices page flips it (POST /api/crawl); "docker compose pull" is the
-     * cure for the usual cause and this is the tourniquet while you find out.
+     * A parent's switch: the crawl, the refresh, the playlist pass and nothing
+     * else. A file rather than a config field because it is about this box,
+     * not the family - the phone that takes the index over must not inherit
+     * it - and a file survives a restart, which a flag in memory would not.
+     * The console's Search index card flips it (POST /api/crawl); "docker
+     * compose pull" is the cure for the usual cause and this is the
+     * tourniquet while you find out.
      */
     private val pausedFile = java.io.File(store.dataDir, "crawl-paused")
 
@@ -146,8 +162,13 @@ class HubCrawl(
             last = "idle: a child is watching; the crawl waits for the next tick"
             return null
         }
+        val ro = refreshOnce
+        val lp = listPlaylists
+        val pv = playlistVideos
+        var refreshed: RefreshRun.Outcome? = null
+        var pl: PlaylistCrawlRun.Outcome? = null
         val outcome = runBlocking {
-            IndexCrawlRun.run(
+            val run = IndexCrawlRun.run(
                 index, sources, crawlOnce,
                 onFailure = { System.err.println("index crawl failed: ${it.message}") },
                 delayMs = pacingMs,
@@ -156,30 +177,51 @@ class HubCrawl(
                 onGone = { s, why -> println("index crawl: ${s.name} (${s.id}) is gone from YouTube: $why") },
                 now = now
             )
+            // The refresh and the playlist pass ride after a run that did not
+            // fail: the same lane, the same pace, and never while the index
+            // crawl is backing off - a bot wall is a bot wall.
+            if (!run.failed && ro != null) {
+                delay(pacingMs)
+                refreshed = RefreshRun.run(
+                    index, sources, ro,
+                    onFailure = { s, e -> System.err.println("refresh of ${s.name} (${s.id}) failed: ${e.message}") },
+                    onGone = { s, why -> println("refresh: ${s.name} (${s.id}) is gone from YouTube: $why") },
+                    delayMs = pacingMs, now = now
+                )
+            }
+            if (!run.failed && refreshed?.walled != true && lp != null && pv != null) {
+                delay(pacingMs)
+                pl = PlaylistCrawlRun.run(
+                    index, sources, lp, pv,
+                    onFailure = { System.err.println("playlist crawl failed: ${it.message}") },
+                    delayMs = pacingMs,
+                    // The refresh's fetches come out of this pass's twelve,
+                    // which is what keeps a tick's ceiling where it was.
+                    fetchesPerRun = (PlaylistCrawlRun.FETCHES_PER_RUN - (refreshed?.fetches ?: 0)).coerceAtLeast(0),
+                    warm = refreshed?.warm.orEmpty(),
+                    now = now
+                )
+            }
+            run
         }
-        if (outcome.failed) {
+        val walled = refreshed?.walled == true
+        // A refresh that met a wall with every source finished is the only
+        // news the tick has: without this the index pass's empty run reads
+        // as healthy, the red dot never comes up and nothing backs off.
+        if (walled && !outcome.failed) index.recordRun(outcome.pages, failed = true)
+        val said = listOfNotNull(
+            outcome.summary,
+            refreshed?.takeIf { it.fetches > 0 }?.summary,
+            pl?.takeIf { it.fetches > 0 }?.summary
+        ).joinToString("; ")
+        if (outcome.failed || walled) {
             backoffMs = if (backoffMs == 0L) PERIOD_MS else minOf(backoffMs * 2, MAX_BACKOFF_MS)
             notBefore = t + backoffMs
-            last = "${outcome.summary}; failed, backing off ${backoffMs / 60_000} min"
+            last = "$said; failed, backing off ${backoffMs / 60_000} min"
         } else {
             backoffMs = 0L
             notBefore = 0L
-            last = outcome.summary
-            // The playlist pass rides after a run that did not fail: the same
-            // lane, the same pacing, its own small budget, and never while the
-            // index crawl is backing off - a bot wall is a bot wall.
-            val lp = listPlaylists
-            val pv = playlistVideos
-            if (lp != null && pv != null) {
-                val pl = runBlocking {
-                    io.yosemitekids.app.data.PlaylistCrawlRun.run(
-                        index, sources, lp, pv,
-                        onFailure = { System.err.println("playlist crawl failed: ${it.message}") },
-                        delayMs = pacingMs, now = now
-                    )
-                }
-                if (pl.fetches > 0) last = "$last; ${pl.summary}"
-            }
+            last = said
         }
         println(last)
         return outcome

@@ -2521,7 +2521,14 @@ grep -q "playlistRowPending(" "$railpage" ||
 #     back to a raw loop. And both calls, because walk alone is only the
 #     delay: the cap and the window are pick's. Code lines only: the KDocs
 #     name the loop, and a comment that names it is not a call.
-crawl_loops="crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt"
+#     The hub keeps its own index current: HubCrawl runs RefreshRun after the
+#     index pass, out of the playlist pass's twelve, and real() hands it the
+#     extractor. Lose either and a hub-mastered family's catalogue freezes at
+#     the crawl's high-water mark again - no error and no failed test, since
+#     every HubCrawl test builds its own. HubCrawl may also name the smaller
+#     budgets it hands its passes (PAGES_WHILE_WATCHING, the playlist pass's
+#     remainder): it is the one forwarder, as it was for pacingMs.
+crawl_loops="crawl/src/main/kotlin/io/yosemitekids/app/data/IndexCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/PlaylistCrawlRun.kt crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt crawl/src/main/kotlin/io/yosemitekids/app/data/RefreshRun.kt"
 warm_paths="app/src/main/java/io/yosemitekids/app/data/ContentWarm.kt app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt"
 for f in $crawl_loops $warm_paths crawl/src/test/kotlin/io/yosemitekids/app/CrawlPacingTest.kt; do
   [ -f "$f" ] || guard_fail "$f is gone; guard 72 is blind."
@@ -2556,6 +2563,14 @@ real_pace=$(awk '/fun real\(/ { f = 1 } f { print } f && /^        }$/ { exit }'
   guard_fail "HubCrawl.real() passes a pacingMs of its own:
 $real_pace
 The production hub crawls at CRAWL_DELAY_MS, full stop; the parameter exists for tests."
+hubcrawl_code=$(grep -vE '^[[:space:]]*(//|\*)' hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt || true)
+case "$hubcrawl_code" in
+  *"RefreshRun.run("*) ;;
+  *) guard_fail "HubCrawl no longer refreshes the index: nothing calls RefreshRun.run(. A channel the crawl finished never gains another upload in the browser's catalogue without it." ;;
+esac
+real_body=$(awk '/fun real\(/ { f = 1 } f { print } f && /^        }$/ { exit }' hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt)
+grep -qE "refreshOnce\s*=" <<<"$real_body" ||
+  guard_fail "HubCrawl.real() does not wire refreshOnce, so the production hub never asks for page 1 of a finished source."
 
 # 73. A heart pressed on the You tab redraws the You tab, on every face.
 #     The lists persist and every visit re-reads them, which hid the gap: a

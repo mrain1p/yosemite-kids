@@ -104,7 +104,9 @@ keeps:
 - `kid-history.json`, `kid-searches.json` and `kid-lists/` — a browser
   child's progress, recent searches and saved lists;
 - `versions/` — the five-slot rollback ring;
-- `search-index/` — the search index, with `playlists/` inside it;
+- `search-index/` — the search index, with `playlists/` inside it, and
+  `refresh.json`, when the crawl next asks for each finished channel's newest
+  page;
 - `crawl-paused` — present only while a parent has paused the crawl;
 - `config.json.unreadable` — present only after a restore, or a device's
   push, wrote over a `config.json` that would not parse: its bytes, which
@@ -638,16 +640,26 @@ that no longer exists — is **not** a failed run: the crawl marks it gone, leav
 it alone for a day, logs one line, and the Channels page says so beside the
 row (*Not on YouTube*) in YouTube's own words. The videos already listed stay
 until you remove it. (Before 1.9.0 one dead channel failed every run and
-backed the whole crawl off for hours.) The Devices page of the admin GUI
-shows who builds the index, how far it is, the last crawl, any channel that
-is gone, and whether any device is pulling. After a run that did not fail,
-the same thread indexes **playlists** for the browser (`PlaylistCrawlRun`):
-each channel's first twenty, the first page of each, refreshed once a day,
-twelve fetches a run at the same four-second pacing, so a family's channels
-are covered over a few runs. Its line is appended to the crawl's in the log.
+backed the whole crawl off for hours.) The **Search index** card, on the
+console's *App, hub & backup* page, shows who builds the index, how far it
+is, the last crawl, any channel that is gone, and whether any device is
+pulling. After a run that did not fail, the same thread asks for **page 1 of
+every finished channel** (`RefreshRun`), so a channel the crawl finished
+keeps gaining its new uploads in the browser: at most four a run, each once
+a day (every other day for a channel with no playlists, weekly for a
+playlist you added yourself), merged on top. Then it indexes **playlists**
+for the browser (`PlaylistCrawlRun`): each channel's first twenty, the first
+page of each, with what is left of twelve fetches a run once the refresh has
+had its four, at the same four-second pacing. A listing is taken again
+weekly, or when the refresh has just seen the channel upload and it holds
+three or more playlists, and a playlist is read again only when its count
+moved or after a month. That is what pays for the refresh: a tick asks
+YouTube for no more than before, and a day for less. Their lines are
+appended to the crawl's in the log, and a refresh that meets a bot wall
+backs the hub off like a failed crawl.
 While a child is watching in a browser (a beat inside the last two minutes)
 the whole pass skips its tick and says so — a video that stalls is worse
-than an index finished a quarter of an hour later. The Devices page has a
+than an index finished a quarter of an hour later. The card has a
 **Pause the crawl** switch (a file on the volume, so it holds across
 restarts) and, when the last run failed, says what to do about it: usually
 the extractor needs an update, so pull a newer image; if the newest image

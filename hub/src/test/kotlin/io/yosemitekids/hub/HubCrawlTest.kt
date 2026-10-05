@@ -2,6 +2,9 @@ package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.HubSelfToken
+import io.yosemitekids.app.data.PlaylistCrawlRun
+import io.yosemitekids.app.data.PlaylistRef
+import io.yosemitekids.app.data.RefreshRun
 import io.yosemitekids.app.data.Source
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.Whitelist
@@ -15,6 +18,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.io.File
 
 /**
@@ -154,5 +158,65 @@ class HubCrawlTest {
         c.pause(false)
         assertNotNull(c.runOnce())
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun `after the index pass the hub refreshes finished channels out of the playlist budget`() {
+        val ids = listOf("UCa", "UCb", "UCc", "UCd", "UCe", "UCf")
+        config(ME.value, *ids.toTypedArray())
+        ids.forEach { index.addVideos(it, listOf(video(it)), complete = true) }
+        var refreshes = 0
+        var lists = 0
+        var reads = 0
+        val c = HubCrawl(
+            store, index, ME, crawlOnce = { false },
+            dropSource = { index.dropSource(it) }, pacingMs = 0,
+            listPlaylists = { lists++; listOf(PlaylistRef("PL${it.id}", "https://www.youtube.com/playlist?list=PL${it.id}", "Songs", null, 3)) },
+            playlistVideos = { reads++; emptyList() },
+            refreshOnce = { refreshes++; RefreshRun.Seen(0, false) }
+        ) { clock }
+        assertNotNull(c.runOnce())
+        assertEquals(RefreshRun.PER_RUN, refreshes)
+        assertTrue(
+            "the refresh and the playlist pass share the twelve: $refreshes + $lists + $reads",
+            refreshes + lists + reads <= PlaylistCrawlRun.FETCHES_PER_RUN
+        )
+        assertTrue(c.last, c.last.contains("refresh: 4 checked"))
+    }
+
+    @Test
+    fun `a wall in the refresh backs the hub off, marks the run failed and skips the playlist pass`() {
+        config(ME.value, "UCa", "UCb")
+        index.addVideos("UCa", listOf(video("UCa")), complete = true)
+        index.addVideos("UCb", listOf(video("UCb")), complete = true)
+        var lists = 0
+        val c = HubCrawl(
+            store, index, ME, crawlOnce = { false },
+            dropSource = { index.dropSource(it) }, pacingMs = 0,
+            listPlaylists = { lists++; emptyList() },
+            playlistVideos = { emptyList() },
+            refreshOnce = { throw ReCaptchaException("x", "u") }
+        ) { clock }
+        assertNotNull("the index pass ran; it had nothing to do", c.runOnce())
+        assertEquals(HubCrawl.PERIOD_MS, c.backoffMs)
+        assertEquals("a bot wall is a bot wall", 0, lists)
+        assertTrue("the red dot comes up", index.lastRunInfo()!!.failed)
+        assertTrue(c.last, c.last.contains("backing off"))
+    }
+
+    @Test
+    fun `the passes are paced from one another`() {
+        config(ME.value, "UCa", "UCb")
+        index.addVideos("UCb", listOf(video("UCb")), complete = true)
+        var lastCrawl = 0L
+        var firstRefresh = 0L
+        val c = HubCrawl(
+            store, index, ME, crawlOnce = { lastCrawl = System.nanoTime(); false },
+            dropSource = { index.dropSource(it) }, pacingMs = 20,
+            refreshOnce = { if (firstRefresh == 0L) firstRefresh = System.nanoTime(); RefreshRun.Seen(0, false) }
+        ) { clock }
+        c.runOnce()
+        assertTrue("UCa was crawled and UCb refreshed", lastCrawl > 0 && firstRefresh > 0)
+        assertTrue("four seconds in production; twenty milliseconds here", (firstRefresh - lastCrawl) / 1_000_000 >= 20)
     }
 }
