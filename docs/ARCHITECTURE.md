@@ -104,6 +104,7 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         both warms share, and the tile a cached channel paints with
 │   ├── ContentWarmWorker.kt  the worker that runs it
 │   ├── ChannelIndexAndroid.kt  ChannelIndex(context): the app's factory for :crawl's index
+│   │                           (no read memo: a television's RAM is not the hub's)
 │   ├── IndexCrawlWorker.kt   The 15-minute shell around :crawl's IndexCrawlRun,
 │   │                         master-only; every device runs its drop pass
 │   ├── IndexPull (in :crawl) Pulling the hub's index, called from ConfigSync.sweep
@@ -293,7 +294,8 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                       2M); a source YouTube refuses is marked gone, skipped for
 │                       a day and never a failed run. ChannelIndex.search is the
 │                       one search match, over files on a device, over the
-│                       catalogue's rows on the hub
+│                       catalogue's rows on the hub; loadSource keeps each
+│                       parse on (mtime, length), except on a device
 ├── PlaybackCache.kt    Resolved streams for twenty minutes, keyed on page URL and
 │                       ceiling, forgotten whole on a playback failure
 ├── AiScreener.kt / ScreeningStore.kt   The screener and the verdict store

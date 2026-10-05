@@ -625,7 +625,7 @@ class HubKidHome(
         // The strip: the channel's playlists the crawl has indexed, each with
         // how many of its videos THIS kid may see - the same rows the grid is
         // drawn from, so a chip never opens onto less than it promised.
-        val playlists = playlistsFor(catalogue, sourceId)
+        val playlists = playlistsFor(rowsById(catalogue), sourceId)
         // The rows above the grid, the phone's playlistShelves: the parent's
         // picks first, then the channel's own first playlists to make three,
         // each row the playlist's unfinished videos with Shorts dropped - the
@@ -670,18 +670,25 @@ class HubKidHome(
     /** A playlist with the rows of it this kid may see, in playlist order. */
     private class VisiblePlaylist(val playlist: ChannelIndex.IndexedPlaylist, val rows: List<ChannelIndex.IndexedVideo>)
 
+    /** Every row this kid may see, by video id: what [playlistsFor] matches a playlist's ids against. */
+    private fun rowsById(catalogue: List<HubPolicy.VisibleSource>): Map<String, ChannelIndex.IndexedVideo> =
+        catalogue.flatMap { it.videos }.associateBy { it.videoId }
+
     /**
      * The channel's indexed playlists that hold at least one video this kid
      * may see, in the channel's own order. Videos are matched across the
      * whole catalogue, not just this channel: a playlist may hold a sibling
      * channel's video, and the rule is the same as everywhere else - if it is
      * on a shelf the kid can browse, it is in the playlist too.
+     *
+     * [byId] is [rowsById] over the kid's catalogue, built once per request
+     * by the caller. It used to be rebuilt here, inside the loops that ask
+     * for one source after another: a whole-catalogue map per source.
      */
-    private fun playlistsFor(catalogue: List<HubPolicy.VisibleSource>, sourceId: String): List<VisiblePlaylist> {
+    private fun playlistsFor(byId: Map<String, ChannelIndex.IndexedVideo>, sourceId: String): List<VisiblePlaylist> {
         val listing = policy.index.loadPlaylists(sourceId) ?: return emptyList()
-        val rowsById = catalogue.flatMap { it.videos }.associateBy { it.videoId }
         return listing.playlists.mapNotNull { p ->
-            val rows = p.videoIds?.mapNotNull { rowsById[it] } ?: return@mapNotNull null
+            val rows = p.videoIds?.mapNotNull { byId[it] } ?: return@mapNotNull null
             if (rows.isEmpty()) null else VisiblePlaylist(p, rows)
         }
     }
@@ -704,7 +711,7 @@ class HubKidHome(
     fun playlists(kidId: String, sourceId: String): JSONObject? {
         val catalogue = policy.catalogueFor(kidId)
         val source = catalogue.firstOrNull { it.entry.id == sourceId } ?: return null
-        val playlists = playlistsFor(catalogue, sourceId)
+        val playlists = playlistsFor(rowsById(catalogue), sourceId)
         return JSONObject()
             .put("id", source.entry.id)
             .put("name", nameOf(source))
@@ -720,8 +727,9 @@ class HubKidHome(
      */
     fun playlist(kidId: String, playlistId: String, from: Int = 0): JSONObject? {
         val catalogue = policy.catalogueFor(kidId)
+        val byId = rowsById(catalogue)
         val (source, found) = catalogue.firstNotNullOfOrNull { src ->
-            playlistsFor(catalogue, src.entry.id).firstOrNull { it.playlist.id == playlistId }?.let { src to it }
+            playlistsFor(byId, src.entry.id).firstOrNull { it.playlist.id == playlistId }?.let { src to it }
         } ?: return null
         val watched = history.pointsFor(kidId)
         val saved = savedFor(kidId)
@@ -1048,6 +1056,8 @@ class HubKidHome(
         val obj = JSONObject()
         val sections = runCatching { store.load().homeRowsFor(kidId) }.getOrDefault(emptyList())
         val visible = catalogue.map { it.entry }
+        // Built on the first playlist row, never for a home with none.
+        val byId by lazy { rowsById(catalogue) }
         for (section in sections) {
             if (!section.enabled || !io.yosemitekids.app.ui.HomeRowKind.isCustom(section.id)) continue
             val hit = io.yosemitekids.app.data.HomeRows.rowSource(section.id, visible) { e ->
@@ -1057,7 +1067,7 @@ class HubKidHome(
             val playlistId = hit.playlistId
             val found: Pair<String, List<ChannelIndex.IndexedVideo>>? =
                 if (playlistId == null) nameOf(src) to src.videos
-                else playlistsFor(catalogue, src.entry.id).firstOrNull { it.playlist.id == playlistId }
+                else playlistsFor(byId, src.entry.id).firstOrNull { it.playlist.id == playlistId }
                     ?.let { it.playlist.name to it.rows }
             val (title, rows) = found ?: continue
             val items = rows.map { it.toVideo() }

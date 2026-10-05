@@ -14,8 +14,13 @@ import java.io.File
  * Storage: one JSON file per source under filesDir/search-index/, plus a
  * manifest of per-source state. Per-source files so a removed whitelist entry
  * is one delete, and a pushed delta replaces one file, not a monolith.
+ *
+ * [memoise]: the hub keeps each parsed source file in memory until it changes
+ * (see [loadSource]), because it reads them per request and per media chunk.
+ * A device opts out through its factory: it reads per search, and a
+ * television's RAM is not the hub's.
  */
-class ChannelIndex(private val dir: File) {
+class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
 
     // No disk work here: construction happens on the main thread (activity
     // setup, remember{} in settings). mkdirs runs lazily on the write paths,
@@ -186,10 +191,43 @@ class ChannelIndex(private val dir: File) {
     private fun sourceFile(sourceId: String) =
         File(dir, sourceId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json")
 
+    /**
+     * One source's rows, newest first. Read-only: on the hub the list is
+     * shared by every caller until the file changes.
+     *
+     * The hub read every file of a kid's catalogue on every request
+     * (`HubPolicy.catalogueFor`) and walked them again on every 2 MB chunk a
+     * browser fetched (`HubPolicy.locate`), parsing each in full each time.
+     * So a parse is kept, keyed on the file's (mtime, length), with the four
+     * properties `HubStoreCacheTest` pins for the config and
+     * `IndexReadCacheTest` pins here: a second read parses nothing; a write
+     * through any instance is seen at once; a second same-length write
+     * inside one mtime tick is seen too, because every write here clears its
+     * entry rather than trusting the stamp; and a file replaced underneath
+     * is seen through its stamp. A file that will not parse is never kept.
+     *
+     * Process-wide, in the companion, because instances are built per call
+     * (see [mutateStates]), so a memo per instance would miss every other
+     * instance's write. A write generation, read before the stamp and checked
+     * when the parse is stored, keeps a parse that overlapped a write out of
+     * it. Capped at [memoRows] rows, least recently read out first: the
+     * hub's heap is about 192 MB (mem_limit 384m at MaxRAMPercentage=50), and
+     * a catalogue over the cap falls back to re-parsing, which is never worse
+     * than reading with no memo at all.
+     */
     fun loadSource(sourceId: String): List<IndexedVideo> {
         val f = sourceFile(sourceId)
-        if (!f.exists()) return emptyList()
-        return parseSource(f.readText(), sourceId)
+        if (!memoise) return if (f.exists()) parseSource(f.readText(), sourceId) else emptyList()
+        val key = f.absolutePath
+        // The generation first, then the stamp, then the bytes: rows newer
+        // than their stamp only cost a re-parse, rows older would be served.
+        val gen = Parsed.generation()
+        val stamp = f.lastModified() to f.length()
+        if (stamp.first == 0L) return emptyList()
+        Parsed.get(key, stamp)?.let { return it }
+        val rows = runCatching { f.readText() }.getOrNull()?.let { parseSourceOrNull(it, sourceId) } ?: return emptyList()
+        Parsed.putIfUnchanged(key, stamp, rows, gen)
+        return rows
     }
 
     private fun saveSource(sourceId: String, videos: List<IndexedVideo>) {
@@ -206,12 +244,16 @@ class ChannelIndex(private val dir: File) {
                 v.publishedAt?.let { put("p", it) }
             })
         }
-        sourceFile(sourceId).writeAtomically(arr.toString())
+        val f = sourceFile(sourceId)
+        f.writeAtomically(arr.toString())
+        // After the write, never before: a read between a clear and the
+        // write would put the old rows straight back. See [loadSource].
+        Parsed.invalidate(f.absolutePath)
     }
 
     /** Whitelist edit removed a source — its index and crawl cursor go with it. */
     fun dropSource(sourceId: String) {
-        sourceFile(sourceId).delete()
+        sourceFile(sourceId).let { it.delete(); Parsed.invalidate(it.absolutePath) }
         playlistsFile(sourceId).delete()
         dropCursor(sourceId)
         dropProbeCount(sourceId)
@@ -543,6 +585,7 @@ class ChannelIndex(private val dir: File) {
         val bad = File(dir, f.name + ".corrupt")
         bad.delete()
         f.renameTo(bad)
+        Parsed.invalidate(f.absolutePath)
         dropCursor(sourceId)
         System.err.println(
             "index for $sourceId would not parse; kept it as ${bad.path} and ordered a fresh crawl"
@@ -630,6 +673,51 @@ class ChannelIndex(private val dir: File) {
 
         /** Live last-run info, so the settings line updates the moment a run lands. */
         val lastRun = kotlinx.coroutines.flow.MutableStateFlow<RunInfo?>(null)
+
+        /**
+         * Rows the read memo keeps at most, across every source ([loadSource]).
+         * A row is about half a kilobyte parsed, so this is about 50 MB of the
+         * hub's ~192 MB heap: a family of two hundred 500-video channels fits.
+         */
+        const val MEMO_ROWS = 100_000
+
+        /** [MEMO_ROWS], shrunk by tests that need to see an eviction. */
+        @Volatile internal var memoRows = MEMO_ROWS
+
+        /** The read memo: parses by absolute path, least recently read first. */
+        private object Parsed {
+            private class Entry(val stamp: Pair<Long, Long>, val rows: List<IndexedVideo>)
+
+            private val byPath = LinkedHashMap<String, Entry>(16, 0.75f, true)
+            private var total = 0
+            private var generation = 0L
+
+            @Synchronized fun generation(): Long = generation
+
+            @Synchronized fun get(key: String, stamp: Pair<Long, Long>): List<IndexedVideo>? =
+                byPath[key]?.takeIf { it.stamp == stamp }?.rows
+
+            /** Kept only when no write landed since [gen] was read: a parse that overlapped one may hold either copy. */
+            @Synchronized fun putIfUnchanged(key: String, stamp: Pair<Long, Long>, rows: List<IndexedVideo>, gen: Long) {
+                if (gen != generation) return
+                byPath.put(key, Entry(stamp, rows))?.let { total -= it.rows.size }
+                total += rows.size
+                // The newest entry stays even alone over the cap, so a single
+                // huge source is still read once per change.
+                val it = byPath.entries.iterator()
+                while (total > memoRows && byPath.size > 1 && it.hasNext()) {
+                    val eldest = it.next()
+                    if (eldest.key == key) continue
+                    total -= eldest.value.rows.size
+                    it.remove()
+                }
+            }
+
+            @Synchronized fun invalidate(key: String) {
+                generation++
+                byPath.remove(key)?.let { total -= it.rows.size }
+            }
+        }
 
         /**
          * The one search match: every term of [query] ([SearchRank.terms]) in

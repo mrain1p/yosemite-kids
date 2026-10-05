@@ -659,6 +659,10 @@ Guard 7 in `scripts/check.*` fails the build on anything else.
 
 `mem_limit` in the compose file is 384m to leave the crawl room. Measure the
 first full crawl with `docker stats yosemite-kids-hub` and put the number here.
+The measurement should include the index read memo: the hub keeps each
+channel's parsed index file until the file changes (up to 100,000 rows, about
+50 MB, least recently read out first) instead of parsing the whole catalogue
+on every request and every 2 MB chunk a browser plays.
 
 ## Letting a browser watch
 
