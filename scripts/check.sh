@@ -1171,16 +1171,17 @@ EOF
 #     The hub is a relay and never an authority, but HubStore.edit round-trips
 #     the document through ConfigJson.toJson on every admin save — so an image
 #     left behind does not merely lack a new control, it DROPS the config key
-#     behind it the first time a parent saves anything on the NAS. Config
+#     behind it the first time a parent saves anything on the NAS (or, while
+#     it builds the search index, on its own six-hourly heartbeat). Config
 #     fields ride a two-release gate so that window is survivable, and the
 #     version on GET /health is what lets a stale hub be detected rather than
 #     discovered.
 #
 #     Held equal to the app's versionName because the gate is counted in the
-#     project's releases, and because bumping it is a change under hub/, which
-#     is what .github/workflows/hub-image.yml watches: a release therefore
-#     rebuilds the image instead of leaving it advertising the version before
-#     it. Two numbers that may drift would be a version field that lies, which
+#     project's releases, and because bumping it changes a file the image is
+#     built from, which .github/workflows/hub-image.yml hashes after every
+#     green Build on main: a release therefore rebuilds the image instead of
+#     leaving it advertising the version before it. Two numbers that may drift would be a version field that lies, which
 #     is worse than none.
 hub_gradle=hub/build.gradle.kts
 hub_version=$(sed -nE 's/^val hubVersion = "([^"]+)".*/\1/p' "$hub_gradle" || true)
@@ -3444,6 +3445,111 @@ grep -qF ".put(${q}catalogue${q}" hub/src/main/kotlin/io/yosemitekids/hub/HubWeb
   guard_fail "GET /api/state no longer carries the catalogue block. The console is where a household learns how many of the hub's videos are hidden for want of a verdict."
 grep -qF "state.catalogue" hub/src/main/resources/web/index.html ||
   guard_fail "index.html no longer reads state.catalogue, so the hidden count reaches nobody."
+
+# 92. The hub image publishes only from a commit whose gate passed.
+#     `:latest` is what every NAS pulls. hub-image.yml used to run on a push
+#     trigger of its own, beside build.yml rather than after it, so an image
+#     could publish from a commit whose guards or tests had failed. It now
+#     runs on Build's workflow_run, and its job does anything only when that
+#     run succeeded, was a push, and came from this repository: workflow_run
+#     carries this repo's packages:write token even after a pull request's
+#     Build, and `branches: [main]` cannot tell a fork's branch called main
+#     from ours. It checks out workflow_run.head_sha, the commit the gate
+#     tested (github.sha there is main's tip when the job starts). :latest is
+#     never an unconditional tag, and every path .dockerignore lets into the
+#     image is in the hash that decides whether to build it.
+hub_wf=.github/workflows/hub-image.yml
+build_wf=.github/workflows/build.yml
+if [ ! -f "$hub_wf" ] || [ ! -f "$build_wf" ]; then
+  guard_fail "guard 92 is blind: $hub_wf or $build_wf is missing."
+else
+  hub_wf_text=$(tr -d '\r' < "$hub_wf")
+  build_wf_text=$(tr -d '\r' < "$build_wf")
+  build_name=$(sed -nE 's/^name: *"?([^"]*[^" ])"? *$/\1/p' <<<"$build_wf_text" | head -1)
+  [ -n "$build_name" ] ||
+    guard_fail "guard 92 cannot read build.yml's name: line, so it cannot check what hub-image.yml waits for."
+  grep -qE '^  push:' <<<"$build_wf_text" ||
+    guard_fail "build.yml no longer runs on a push, so hub-image.yml, which waits for it, would never publish."
+  grep -qE '^  workflow_run:' <<<"$hub_wf_text" ||
+    guard_fail "hub-image.yml is not triggered by workflow_run: nothing makes the image wait for the gate."
+  grep -qE "^    workflows: \[ *\"?${build_name}\"? *\]" <<<"$hub_wf_text" ||
+    guard_fail "hub-image.yml waits on a workflow that is not called '$build_name' (build.yml's name), so it would never run."
+  grep -qE '^    types: \[ *completed *\]' <<<"$hub_wf_text" ||
+    guard_fail "hub-image.yml's workflow_run is not limited to types: [completed]."
+  grep -qE '^    branches: \[ *main *\]' <<<"$hub_wf_text" ||
+    guard_fail "hub-image.yml's workflow_run is not limited to branches: [main]."
+  grep -qE '^  workflow_dispatch:' <<<"$hub_wf_text" ||
+    guard_fail "hub-image.yml lost workflow_dispatch, the way to force a rebuild without an empty commit."
+  own=$(grep -oE '^  (push|pull_request|pull_request_target|schedule|release):' <<<"$hub_wf_text" | tr -d ' :' | tr '\n' ' ' || true)
+  [ -z "$own" ] ||
+    guard_fail "hub-image.yml publishes on its own trigger again ($own). An image built beside the gate can publish from a commit whose guards or tests failed; trigger it from Build's workflow_run only."
+  for clause in "github.event.workflow_run.conclusion == 'success'" \
+                "github.event.workflow_run.event == 'push'" \
+                "github.event.workflow_run.head_repository.full_name == github.repository"; do
+    grep -qF "$clause" <<<"$hub_wf_text" ||
+      guard_fail "hub-image.yml's job no longer requires $clause, so :latest could publish from a red gate or from someone else's code."
+  done
+  if ! grep -qF 'github.event.workflow_run.head_sha' <<<"$hub_wf_text" ||
+     ! grep -qE '^ +ref: \$\{\{ *env\.SHA *\}\}' <<<"$hub_wf_text"; then
+    guard_fail "hub-image.yml does not check out workflow_run.head_sha. On a workflow_run github.sha is main's tip when the job starts, a commit the gate may never have tested."
+  fi
+  if grep -qE '^ +\$\{\{ *steps\.name\.outputs\.image *\}\}:latest *$' <<<"$hub_wf_text"; then
+    guard_fail "hub-image.yml tags :latest unconditionally. It may move only to main's tip, and only when Build passed there (steps.plan.outputs.latest)."
+  fi
+  hashed=" $(tr '\n' ' ' <<<"$hub_wf_text" | sed -nE 's/.*git ls-tree -r "\$SHA" -- (.*)\| *sha256sum.*/\1/p' | tr -d '\\') "
+  if [ -z "$(tr -d ' ' <<<"$hashed")" ]; then
+    guard_fail "guard 92 cannot find the git ls-tree list in hub-image.yml's Decide step."
+  else
+    for allowed in $(tr -d '\r' < .dockerignore | sed -nE 's/^!([^ ]+).*/\1/p'); do
+      top=${allowed%%/*}
+      case "$hashed" in
+        *" $top "*) ;;
+        *) guard_fail "hub-image.yml's Decide step does not hash '$top', which .dockerignore lets into the image: a change there would never rebuild it." ;;
+      esac
+    done
+  fi
+fi
+
+# 93. The image builds its jar once, and runs on every platform the docs invite.
+#     The jar is the same bytes on every architecture, so the stage that runs
+#     Gradle is pinned to the machine doing the build ($BUILDPLATFORM) and
+#     runs once, natively; only the runtime stage follows the target. That is
+#     what makes linux/arm64 cheap enough to build at all: before, adding it
+#     meant the whole Gradle build again under emulation. docs/HUB.md and the
+#     phone's hub card invite "a Pi", so arm64 is built beside amd64, with
+#     QEMU for the runtime stage's few RUN lines. And a base image that stops
+#     shipping a tool the entrypoint (setpriv) or the HEALTHCHECK (/bin/bash)
+#     runs fails the build, per platform, rather than the container.
+hub_df=hub/Dockerfile
+hub_wf=.github/workflows/hub-image.yml
+hub_df_text=$(tr -d '\r' < "$hub_df")
+froms=$(grep -E '^FROM ' <<<"$hub_df_text" || true)
+if [ -z "$froms" ]; then
+  guard_fail "guard 93 finds no FROM line in $hub_df."
+else
+  grep -qE -- '--platform=\$\{?BUILDPLATFORM' <<<"$(head -1 <<<"$froms")" ||
+    guard_fail "hub/Dockerfile's first stage (the one that runs Gradle) is not pinned to --platform=\$BUILDPLATFORM, so a multi-platform build compiles the jar again under emulation for every platform."
+  if tail -n +2 <<<"$froms" | grep -q -- '--platform'; then
+    guard_fail "hub/Dockerfile pins a later stage's --platform. The runtime stage must follow the target platform, or every image in the manifest is the builder's architecture."
+  fi
+fi
+platforms=$(tr -d '\r' < "$hub_wf" | grep -E '^ +platforms: .*linux/' | head -1 || true)
+for p in linux/amd64 linux/arm64; do
+  grep -qF "$p" <<<"$platforms" ||
+    guard_fail "hub-image.yml's platforms do not include $p. An x86 NAS (amd64) and a Pi or ARM NAS (arm64) are both what docs/HUB.md tells a family to run this on."
+done
+if grep -qF 'linux/arm' <<<"$platforms" && ! grep -qF 'docker/setup-qemu-action' "$hub_wf"; then
+  guard_fail "hub-image.yml builds an ARM image without docker/setup-qemu-action: the runtime stage's RUN lines cannot execute on the amd64 runner."
+fi
+grep -qE '^RUN .*command -v setpriv' <<<"$hub_df_text" ||
+  guard_fail "hub/Dockerfile no longer asserts setpriv at build time; the entrypoint drops root with it."
+if grep -qF 'CMD ["/bin/bash"' <<<"$hub_df_text" && ! grep -qE '^RUN .*test -x /bin/bash' <<<"$hub_df_text"; then
+  guard_fail "hub/Dockerfile's HEALTHCHECK runs /bin/bash and nothing asserts it at build time. A base image without it marks a working hub unhealthy for ever."
+fi
+if grep -qF 'a Pi' docs/HUB.md app/src/main/java/io/yosemitekids/app/ui/SettingsHub.kt &&
+   ! grep -qF 'linux/arm64' <<<"$platforms"; then
+  guard_fail "docs/HUB.md or the phone's hub card invites a Pi, and hub-image.yml does not build linux/arm64 for it."
+fi
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

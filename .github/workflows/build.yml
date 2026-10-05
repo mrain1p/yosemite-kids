@@ -1,6 +1,7 @@
 # PR gate: compiles the app and runs the non-network unit tests.
 # The live-YouTube smoke tests are deliberately excluded here (they run on a
 # schedule in extractor-smoke.yml) so PR checks never fail on throttling.
+# hub-image.yml runs when this workflow completes, found by this name (guard 92).
 name: Build
 
 # Skips commits that touch nothing the build can see — site/ is a static copy

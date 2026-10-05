@@ -37,19 +37,20 @@ application {
 // every admin save, and `toJson` writes the fields THIS build models. So a
 // container left on an old image does not merely lack a new control: it
 // silently drops the key backing it out of the family's config the first time
-// a parent saves anything on the NAS. Config fields ride a two-release gate
-// precisely so that window is survivable, and until now nothing could check
-// which side of the gate a given hub was on. `GET /health` now says, before
-// any credential is presented, which is what lets that be *detected* rather
-// than discovered.
+// a parent saves anything on the NAS (or, while it builds the search index,
+// on its own six-hourly heartbeat). Config fields ride a two-release gate
+// precisely so that window is survivable. `GET /health` says which side of
+// the gate a hub is on before any credential is presented, `/status` says it
+// inside every sweep, and both faces act on it: the phone's hub row and card,
+// and a console banner when a newer device has called (BuildSkew in :core).
 //
 // Kept equal to the app's `versionName` by guard 39 in scripts/check.*, and
 // that is the point rather than an inconvenience: the two-release gate is
 // counted in the project's releases, so the hub has to be numbered in them
-// too. It also keeps the published image honest — bumping this is a change
-// under hub/, which is what .github/workflows/hub-image.yml watches, so a
-// release rebuilds the image instead of leaving it advertising the version
-// before it.
+// too. It also keeps the published image honest — bumping this changes a file
+// the image is built from, so the next green Build on main rebuilds and
+// publishes it (.github/workflows/hub-image.yml hashes those files), and a
+// release does not leave the image advertising the version before it.
 //
 // The app reads its own from BuildConfig; a plain JVM module has none, so it
 // is generated here — the same idiom :crawl uses for ExtractorVersion.

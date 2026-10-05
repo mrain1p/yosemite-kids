@@ -1,8 +1,8 @@
 # Yosemite Kids hub — an always-on peer for the family config.
 #
-# Pull only. CI builds the image on every push that touches the hub
-# (.github/workflows/hub-image.yml) and publishes it to GHCR, so the NAS
-# never compiles anything:
+# Pull only. CI builds the image once the gate (the Build workflow) has
+# passed on a push to main (.github/workflows/hub-image.yml) and publishes it
+# to GHCR, so the NAS never compiles anything:
 #
 #   docker compose -f docker-compose.yml pull
 #   docker compose -f docker-compose.yml up -d
@@ -20,12 +20,22 @@
 #   sudo docker build -f hub/Dockerfile -t ghcr.io/mrain1p/yosemite-kids-hub:latest .
 #   docker compose -f hub/docker-compose.yml up -d
 #
+# Tag the build with the name in your YOSEMITE_KIDS_IMAGE instead, if you set
+# one. On an ARM box, prefix the build with DOCKER_BUILDKIT=1 (docs/HUB.md).
+#
 # Paths below are Synology's layout. On another NAS, change the left-hand
 # side of the volume line and nothing else.
 
 services:
   yosemite-kids-hub:
-    image: ghcr.io/mrain1p/yosemite-kids-hub:latest
+    # The image CI publishes for this repository (hub-image.yml, after the gate
+    # passes), for amd64 and arm64. This is the one name a fork changes, and
+    # it does not have to edit this file to do it: put
+    #   YOSEMITE_KIDS_IMAGE=ghcr.io/<your GitHub name, lowercased>/yosemite-kids-hub:latest
+    # in a .env beside it. The same variable pins a rollback to one commit,
+    # with a tag the package lists on GitHub:
+    #   YOSEMITE_KIDS_IMAGE=ghcr.io/mrain1p/yosemite-kids-hub:<commit sha>
+    image: ${YOSEMITE_KIDS_IMAGE:-ghcr.io/mrain1p/yosemite-kids-hub:latest}
     container_name: yosemite-kids-hub
     restart: unless-stopped
 
@@ -71,7 +81,10 @@ services:
       # heap from the NAS's total RAM and reserves far more than this will use.
       - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=50
 
-    # 384m, up from 256m: the crawl holds NewPipe's parsed pages and one
-    # source's video list in memory while a batch runs. Measure the first full
-    # crawl with `docker stats` and put the number in docs/HUB.md.
+    # An estimate, not a measurement. 384m (up from 256m) leaves the crawl room:
+    # a batch holds NewPipe's parsed pages and one source's whole video list,
+    # and the JVM takes half of this as heap (MaxRAMPercentage=50 above).
+    # Nobody has yet recorded a real family's first full crawl, so treat it as
+    # a guess with a margin. docs/HUB.md, under the search index, says how to
+    # measure it on your box and what a limit that is too small looks like.
     mem_limit: 384m

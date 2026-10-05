@@ -877,11 +877,20 @@ with a delete-then-rename fallback and no fsync, while the one shared
 
 ## 11. The image and the release chain
 
-**The hub image.** A push to `main` touching `hub/`, `core/`, `crawl/` or the
-Gradle files runs `hub-image.yml`: build from the repo root (the image carries
-`:core` and `:crawl`), `linux/amd64` only, push `:latest` and `:<sha>` to
-GHCR. It is independent of `build.yml` — an image can publish from a commit
-whose gate failed; `:<sha>` is the rollback. The NAS only pulls (`docker
+**The hub image.** It is built only behind the gate. When **Build** succeeds
+on a push to `main`, `hub-image.yml` runs on its `workflow_run` — and does
+anything only if that run succeeded, was a push, and came from this
+repository — and checks out the commit that run tested
+(`workflow_run.head_sha`). It hashes the files the image is built from; if
+GHCR already holds an image of exactly that content (`:in-<hash>`) the commit
+only gets tags, otherwise it builds from the repo root (the image carries
+`:core` and `:crawl`) — the Gradle stage once, natively, on `$BUILDPLATFORM`,
+the runtime stage per platform — for `linux/amd64` and `linux/arm64`. Every
+run tags its commit `:<sha>`, the rollback (`YOSEMITE_KIDS_IMAGE` in the compose `.env`);
+`:latest` moves only to a commit that is still main's tip and whose gate
+passed. Runs take turns in one queue that holds a single waiting run, so a
+commit whose run was displaced by a newer one has no `:<sha>`: a rollback
+takes a tag GHCR lists. Guards 92 and 93 hold that shape. The NAS only pulls (`docker
 compose pull && up -d`). On start the entrypoint runs as root, *proves* `/data`
 writable by creating a file under each candidate identity (a Synology share can
 be mode 000 with an ACL carrying the real permissions, where `chown` lies),

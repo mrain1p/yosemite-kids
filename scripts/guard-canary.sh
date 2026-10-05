@@ -290,6 +290,8 @@ SETTINGSUI=app/src/main/java/io/yosemitekids/app/ui/Settings.kt
 MERGE=core/src/main/kotlin/io/yosemitekids/app/data/ConfigMerge.kt
 FORM=app/src/main/java/io/yosemitekids/app/ui/SettingsForm.kt
 SWEEP=app/src/main/java/io/yosemitekids/app/data/CatalogueSweep.kt
+HUBIMG=.github/workflows/hub-image.yml
+DOCKERFILE=hub/Dockerfile
 PLANFILE=docs/PLAN-canary
 
 echo "== breaking things on purpose, one at a time"
@@ -825,6 +827,33 @@ canary 91 "$SWEEP" \
   "a phone screening the hub's catalogue nobody asked it to" \
   "without the parent's opt-in" \
   'sed -i "s/!optedIn -> Outcome.OFF/false -> Outcome.OFF/" "$SWEEP"'
+
+# The hub image publishing on a push of its own again, beside the gate rather
+# than after it: :latest from a commit whose guards or tests failed.
+canary 92 "$HUBIMG" \
+  "the image publishes on a push of its own again, beside the gate" \
+  "publishes on its own trigger again" \
+  'sed -i "/^  workflow_dispatch:/i\  push:" "$HUBIMG"'
+
+# The job no longer asking whether the Build it follows was a push: a pull
+# request's green Build, a fork's included, could publish :latest.
+canary 92 "$HUBIMG" \
+  "a pull request's green Build could publish :latest" \
+  "no longer requires" \
+  'sed -i "s/github.event.workflow_run.event == .push./true/" "$HUBIMG"'
+
+# arm64 dropped while docs/HUB.md and the phone's hub card still invite a Pi.
+canary 93 "$HUBIMG" \
+  "arm64 dropped while the docs still invite a Pi" \
+  "platforms do not include linux/arm64" \
+  'sed -i "s|linux/amd64,linux/arm64|linux/amd64|" "$HUBIMG"'
+
+# The Gradle stage following the target platform again: the whole build a
+# second time under emulation, for every platform.
+canary 93 "$DOCKERFILE" \
+  "the Gradle stage follows the target platform again" \
+  "is not pinned to --platform" \
+  'sed -i "s|^FROM --platform=[^ ]* eclipse-temurin:17-jdk|FROM eclipse-temurin:17-jdk|" "$DOCKERFILE"'
 
 echo
 if [ "$failed" -gt 0 ]; then

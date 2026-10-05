@@ -1287,16 +1287,17 @@ foreach ($u in $units38) {
 #     The hub is a relay and never an authority, but HubStore.edit round-trips
 #     the document through ConfigJson.toJson on every admin save - so an image
 #     left behind does not merely lack a new control, it DROPS the config key
-#     behind it the first time a parent saves anything on the NAS. Config
+#     behind it the first time a parent saves anything on the NAS (or, while
+#     it builds the search index, on its own six-hourly heartbeat). Config
 #     fields ride a two-release gate so that window is survivable, and the
 #     version on GET /health is what lets a stale hub be detected rather than
 #     discovered.
 #
 #     Held equal to the app's versionName because the gate is counted in the
-#     project's releases, and because bumping it is a change under hub/, which
-#     is what .github/workflows/hub-image.yml watches: a release therefore
-#     rebuilds the image instead of leaving it advertising the version before
-#     it. Two numbers that may drift would be a version field that lies, which
+#     project's releases, and because bumping it changes a file the image is
+#     built from, which .github/workflows/hub-image.yml hashes after every
+#     green Build on main: a release therefore rebuilds the image instead of
+#     leaving it advertising the version before it. Two numbers that may drift would be a version field that lies, which
 #     is worse than none.
 $hubGradle39 = Get-Content "hub/build.gradle.kts" -Raw
 $hubVersion39 = ([regex]::Match($hubGradle39, '(?m)^val hubVersion = "([^"]+)"')).Groups[1].Value
@@ -3849,6 +3850,122 @@ if (-not (Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt" -Raw).
 }
 if (-not (Get-Content "hub/src/main/resources/web/index.html" -Raw).Contains('state.catalogue')) {
     Fail-Guard "index.html no longer reads state.catalogue, so the hidden count reaches nobody."
+}
+
+# 92. The hub image publishes only from a commit whose gate passed.
+#     `:latest` is what every NAS pulls. hub-image.yml used to run on a push
+#     trigger of its own, beside build.yml rather than after it, so an image
+#     could publish from a commit whose guards or tests had failed. It now
+#     runs on Build's workflow_run, and its job does anything only when that
+#     run succeeded, was a push, and came from this repository: workflow_run
+#     carries this repo's packages:write token even after a pull request's
+#     Build, and `branches: [main]` cannot tell a fork's branch called main
+#     from ours. It checks out workflow_run.head_sha, the commit the gate
+#     tested (github.sha there is main's tip when the job starts). :latest is
+#     never an unconditional tag, and every path .dockerignore lets into the
+#     image is in the hash that decides whether to build it.
+$hubWf92 = ".github/workflows/hub-image.yml"
+$buildWf92 = ".github/workflows/build.yml"
+if (-not (Test-Path $hubWf92) -or -not (Test-Path $buildWf92)) {
+    Fail-Guard "guard 92 is blind: $hubWf92 or $buildWf92 is missing."
+} else {
+    $wf92 = (Get-Content $hubWf92 -Raw) -replace "`r", ""
+    $bw92 = (Get-Content $buildWf92 -Raw) -replace "`r", ""
+    $buildName92 = ([regex]::Match($bw92, '(?m)^name: *"?([^"\n]*[^" \n])"? *$')).Groups[1].Value
+    if (-not $buildName92) {
+        Fail-Guard "guard 92 cannot read build.yml's name: line, so it cannot check what hub-image.yml waits for."
+    }
+    if (-not [regex]::IsMatch($bw92, '(?m)^  push:')) {
+        Fail-Guard "build.yml no longer runs on a push, so hub-image.yml, which waits for it, would never publish."
+    }
+    if (-not [regex]::IsMatch($wf92, '(?m)^  workflow_run:')) {
+        Fail-Guard "hub-image.yml is not triggered by workflow_run: nothing makes the image wait for the gate."
+    }
+    if (-not [regex]::IsMatch($wf92, '(?m)^    workflows: \[ *"?' + [regex]::Escape($buildName92) + '"? *\]')) {
+        Fail-Guard "hub-image.yml waits on a workflow that is not called '$buildName92' (build.yml's name), so it would never run."
+    }
+    if (-not [regex]::IsMatch($wf92, '(?m)^    types: \[ *completed *\]')) {
+        Fail-Guard "hub-image.yml's workflow_run is not limited to types: [completed]."
+    }
+    if (-not [regex]::IsMatch($wf92, '(?m)^    branches: \[ *main *\]')) {
+        Fail-Guard "hub-image.yml's workflow_run is not limited to branches: [main]."
+    }
+    if (-not [regex]::IsMatch($wf92, '(?m)^  workflow_dispatch:')) {
+        Fail-Guard "hub-image.yml lost workflow_dispatch, the way to force a rebuild without an empty commit."
+    }
+    $own92 = @([regex]::Matches($wf92, '(?m)^  (push|pull_request|pull_request_target|schedule|release):') | ForEach-Object { $_.Groups[1].Value })
+    if ($own92.Count -gt 0) {
+        Fail-Guard ("hub-image.yml publishes on its own trigger again (" + ($own92 -join " ") + "). An image built beside the gate can publish from a commit whose guards or tests failed; trigger it from Build's workflow_run only.")
+    }
+    foreach ($clause92 in @("github.event.workflow_run.conclusion == 'success'", "github.event.workflow_run.event == 'push'", "github.event.workflow_run.head_repository.full_name == github.repository")) {
+        if (-not $wf92.Contains($clause92)) {
+            Fail-Guard "hub-image.yml's job no longer requires $clause92, so :latest could publish from a red gate or from someone else's code."
+        }
+    }
+    if (-not $wf92.Contains('github.event.workflow_run.head_sha') -or -not [regex]::IsMatch($wf92, '(?m)^ +ref: \$\{\{ *env\.SHA *\}\}')) {
+        Fail-Guard "hub-image.yml does not check out workflow_run.head_sha. On a workflow_run github.sha is main's tip when the job starts, a commit the gate may never have tested."
+    }
+    if ([regex]::IsMatch($wf92, '(?m)^ +\$\{\{ *steps\.name\.outputs\.image *\}\}:latest *$')) {
+        Fail-Guard "hub-image.yml tags :latest unconditionally. It may move only to main's tip, and only when Build passed there (steps.plan.outputs.latest)."
+    }
+    $hashed92 = ([regex]::Match(($wf92 -replace "`n", " "), 'git ls-tree -r "\$SHA" -- (.*)\| *sha256sum')).Groups[1].Value -replace '\\', ' '
+    $hashedSet92 = @($hashed92 -split '\s+' | Where-Object { $_ })
+    if ($hashedSet92.Count -eq 0) {
+        Fail-Guard "guard 92 cannot find the git ls-tree list in hub-image.yml's Decide step."
+    } else {
+        foreach ($line92 in (Get-Content .dockerignore)) {
+            $m92 = [regex]::Match($line92.TrimEnd("`r"), '^!(\S+)')
+            if ($m92.Success) {
+                $top92 = ($m92.Groups[1].Value -split '/')[0]
+                if ($hashedSet92 -notcontains $top92) {
+                    Fail-Guard "hub-image.yml's Decide step does not hash '$top92', which .dockerignore lets into the image: a change there would never rebuild it."
+                }
+            }
+        }
+    }
+}
+
+# 93. The image builds its jar once, and runs on every platform the docs invite.
+#     The jar is the same bytes on every architecture, so the stage that runs
+#     Gradle is pinned to the machine doing the build ($BUILDPLATFORM) and
+#     runs once, natively; only the runtime stage follows the target. That is
+#     what makes linux/arm64 cheap enough to build at all: before, adding it
+#     meant the whole Gradle build again under emulation. docs/HUB.md and the
+#     phone's hub card invite "a Pi", so arm64 is built beside amd64, with
+#     QEMU for the runtime stage's few RUN lines. And a base image that stops
+#     shipping a tool the entrypoint (setpriv) or the HEALTHCHECK (/bin/bash)
+#     runs fails the build, per platform, rather than the container.
+$df93 = (Get-Content hub/Dockerfile -Raw) -replace "`r", ""
+$wf93 = (Get-Content .github/workflows/hub-image.yml -Raw) -replace "`r", ""
+$froms93 = @([regex]::Matches($df93, '(?m)^FROM .*$') | ForEach-Object { $_.Value })
+if ($froms93.Count -eq 0) {
+    Fail-Guard "guard 93 finds no FROM line in hub/Dockerfile."
+} else {
+    if (-not [regex]::IsMatch($froms93[0], '--platform=\$\{?BUILDPLATFORM')) {
+        Fail-Guard "hub/Dockerfile's first stage (the one that runs Gradle) is not pinned to --platform=`$BUILDPLATFORM, so a multi-platform build compiles the jar again under emulation for every platform."
+    }
+    if (@($froms93 | Select-Object -Skip 1 | Where-Object { $_ -match '--platform' }).Count -gt 0) {
+        Fail-Guard "hub/Dockerfile pins a later stage's --platform. The runtime stage must follow the target platform, or every image in the manifest is the builder's architecture."
+    }
+}
+$platforms93 = ([regex]::Match($wf93, '(?m)^ +platforms: .*linux/.*$')).Value
+foreach ($p93 in @("linux/amd64", "linux/arm64")) {
+    if (-not $platforms93.Contains($p93)) {
+        Fail-Guard "hub-image.yml's platforms do not include $p93. An x86 NAS (amd64) and a Pi or ARM NAS (arm64) are both what docs/HUB.md tells a family to run this on."
+    }
+}
+if ($platforms93.Contains("linux/arm") -and -not $wf93.Contains("docker/setup-qemu-action")) {
+    Fail-Guard "hub-image.yml builds an ARM image without docker/setup-qemu-action: the runtime stage's RUN lines cannot execute on the amd64 runner."
+}
+if (-not [regex]::IsMatch($df93, '(?m)^RUN .*command -v setpriv')) {
+    Fail-Guard "hub/Dockerfile no longer asserts setpriv at build time; the entrypoint drops root with it."
+}
+if ($df93.Contains('CMD ["/bin/bash"') -and -not [regex]::IsMatch($df93, '(?m)^RUN .*test -x /bin/bash')) {
+    Fail-Guard "hub/Dockerfile's HEALTHCHECK runs /bin/bash and nothing asserts it at build time. A base image without it marks a working hub unhealthy for ever."
+}
+$invitesPi93 = (Get-Content docs/HUB.md -Raw).Contains("a Pi") -or (Get-Content app/src/main/java/io/yosemitekids/app/ui/SettingsHub.kt -Raw).Contains("a Pi")
+if ($invitesPi93 -and -not $platforms93.Contains("linux/arm64")) {
+    Fail-Guard "docs/HUB.md or the phone's hub card invites a Pi, and hub-image.yml does not build linux/arm64 for it."
 }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }

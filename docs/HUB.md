@@ -1,7 +1,7 @@
 # The hub
 
 An always-on peer for the family config. It runs in Docker on anything that
-stays powered — a NAS, a Pi, a spare box — holds the same `config.json` the
+stays powered — a NAS, a Pi on a 64-bit OS, a spare box — holds the same `config.json` the
 phones and TVs hold, and merges with them over the existing LAN routes.
 
 It is entirely optional, and it started as one thing: two parents staying in
@@ -52,10 +52,38 @@ hub — see `docs/FORK-NOTES.md`.
 
 ## Deploying
 
-CI builds the image on every push that touches `hub/`, `core/` or `crawl/`
-(`.github/workflows/hub-image.yml`) and pushes it to GHCR as
-`ghcr.io/mrain1p/yosemite-kids-hub:latest`, so the NAS pulls a finished jar
-and never compiles anything. The compose file is pull-only.
+CI builds the image only once the gate has passed. When the **Build**
+workflow (`.github/workflows/build.yml`: the guards and every test) succeeds
+on a push to `main`, `.github/workflows/hub-image.yml` builds the commit it
+tested, for `linux/amd64` and `linux/arm64`, and pushes it to GHCR as
+`ghcr.io/mrain1p/yosemite-kids-hub:latest` and `:<commit>`. A push whose gate
+failed publishes nothing. A push that changed nothing the image is built from
+builds nothing either: the commit gets its tag on the image it already has, so
+a hub that updates itself is not restarted for a README. The NAS pulls a
+finished jar and never compiles anything. The compose file is pull-only.
+
+`linux/arm64` is a Raspberry Pi 3, 4 or 5 on a 64-bit OS and the ARM NAS
+models; a 32-bit Pi OS is not built for. The jar inside is the same bytes on
+both.
+
+**A fork** publishes under its own name, `ghcr.io/<owner, lowercased>/yosemite-kids-hub`.
+The compose file reads the image from `YOSEMITE_KIDS_IMAGE` and falls back to
+this repository's, so a fork puts one line in a `.env` beside it rather than
+editing the file:
+
+```
+YOSEMITE_KIDS_IMAGE=ghcr.io/<owner>/yosemite-kids-hub:latest
+```
+
+**Rolling back** is the same line with one commit's tag, then
+`docker compose up -d`; delete the line to return to `:latest`. Take the tag
+from the list under the package on GitHub (your profile → **Packages** →
+`yosemite-kids-hub`), not from `git log`: not every commit has one. The image
+runs build one at a time, and GitHub keeps only one waiting behind the one
+building, so when pushes land close together the one in the middle is
+cancelled and its commit never gets a tag. A hub rolled back behind your
+phones is a hub older than they are, and the warning under "Running it"
+applies.
 
 ### One-time: make the package public
 
@@ -165,11 +193,17 @@ it beside `data/`:
 
 ```
 cd /volume2/Docker/yosemite-kids
-curl -L -o src.tar.gz https://github.com/mrain1p/yosemite-kids/archive/refs/tags/v1.0.5.tar.gz
+curl -L -o src.tar.gz https://github.com/mrain1p/yosemite-kids/archive/refs/tags/v<the version you want>.tar.gz
 tar -xzf src.tar.gz --strip-components=1 && rm src.tar.gz
 sudo docker build -f hub/Dockerfile -t ghcr.io/mrain1p/yosemite-kids-hub:latest .
 docker compose -f hub/docker-compose.yml up -d
 ```
+
+On an ARM box (a Pi), build with BuildKit — `sudo DOCKER_BUILDKIT=1 docker build …`
+— so the jar is compiled natively there. Docker's classic builder (DSM's
+default before Docker 23) does not say which platform it is building on, and
+the Dockerfile then builds the jar as amd64: right for every x86 NAS, wrong on
+ARM.
 
 `sudo` on the build is not optional here. The repo-root `.dockerignore`
 allow-lists what the Dockerfile copies (guard 13 keeps it so), but DSM's older
@@ -692,12 +726,30 @@ The container reaches exactly two things on the network: YouTube, through a
 client whose host allow-list is armed at startup, and the devices' `/sync-now`.
 Guard 7 in `scripts/check.*` fails the build on anything else.
 
-`mem_limit` in the compose file is 384m to leave the crawl room. Measure the
-first full crawl with `docker stats yosemite-kids-hub` and put the number here.
-The measurement should include the index read memo: the hub keeps each
-channel's parsed index file until the file changes (up to 100,000 rows, about
-50 MB, least recently read out first) instead of parsing the whole catalogue
-on every request and every 2 MB chunk a browser plays.
+`mem_limit` in the compose file is 384m, and **it is an estimate, not a
+measurement.** It was raised from 256m when the crawl moved here, because a
+batch holds NewPipe's parsed pages and one source's whole video list, and the
+JVM takes half the limit as heap (`-XX:MaxRAMPercentage=50`); the hub also
+keeps each channel's parsed index file until the file changes (up to 100,000
+rows, about 50 MB, least recently read out first) instead of parsing the whole
+catalogue on every request and every 2 MB chunk a browser plays. Nobody has
+yet recorded a real family's first full crawl. To measure it on your box,
+during the first full crawl (the **Search index** card above says how far it
+has got):
+
+```
+docker stats --no-stream yosemite-kids-hub
+docker exec yosemite-kids-hub cat /sys/fs/cgroup/memory.peak
+docker exec yosemite-kids-hub cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes
+```
+
+The first is now; the others are the peak since the container started, in
+bytes, and only one of them answers: `memory.peak` on cgroup v2 with a recent
+kernel, `memory.max_usage_in_bytes` on cgroup v1, which is what DSM 7 runs. If
+a crawl ever restarts the container, `docker inspect -f '{{.State.OOMKilled}}'
+yosemite-kids-hub` says `true`: raise `mem_limit`. When someone has measured
+it, the number belongs here with the date, the number of channels and the
+image version, and the compose comment loses the word "estimate".
 
 ## Letting a browser watch
 

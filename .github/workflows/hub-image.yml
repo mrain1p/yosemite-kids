@@ -9,43 +9,77 @@
 # visibility: one first published while the repo was private stays private
 # after the repo goes public, until it is flipped by hand — see docs/HUB.md,
 # "Deploying".
+#
+# ONLY FROM A GREEN GATE. This used to run on a push trigger of its own,
+# beside build.yml rather than after it, so `:latest` — the tag every NAS
+# pulls — could publish from a commit whose guards or tests had failed. It now
+# runs when Build completes, does anything only when that run succeeded on a
+# push to main from this repository, and builds the commit that run tested.
+# Guard 92 holds that shape; guard 93 holds the platforms and the Dockerfile.
 name: Hub image
 
 on:
-  push:
+  workflow_run:
+    # build.yml's `name:`. Rename one without the other and this never runs
+    # again, silently — guard 92 compares them.
+    workflows: [Build]
+    types: [completed]
     branches: [main]
-    # Only when something in the image actually changes. :core is in here
-    # because the hub image contains it — the merge rules are shared code, and
-    # a :core change with no :hub change still needs a new image.
-    paths:
-      - "hub/**"
-      # The build context allow-list: a change there is a change to the image.
-      - ".dockerignore"
-      - "core/**"
-      - "crawl/**"
-      - "gradle/**"
-      - "gradlew"
-      - "settings.gradle.kts"
-      - "build.gradle.kts"
-      - ".github/workflows/hub-image.yml"
-  # So a rebuild can be forced without an empty commit.
+  # So a rebuild can be forced without an empty commit — a patched base image,
+  # say. It moves :latest only to main's tip, and only if Build passed there.
   workflow_dispatch:
 
 concurrency:
-  # A second push while the first is still building should replace it, not
-  # queue behind it — only the newest image is ever wanted.
+  # One at a time, and a run that has started is never cancelled. Two Builds
+  # can finish out of order, and with cancel-in-progress an older commit's run,
+  # starting later, would cancel the newer one's. Instead :latest moves only to
+  # the commit that is still main's tip when its run gets there (the Decide
+  # step).
+  #
+  # Not every run gets to run, though. GitHub keeps one PENDING run per group:
+  # a run queued behind a running one cancels any run already waiting there.
+  # :latest never moves to the wrong commit for it (the Decide step asks for
+  # main's tip), but when Builds finish out of order it can stay a push behind
+  # until the next one, or a dispatch; and a commit whose run was cancelled
+  # never gets its :<sha> tag. So a rollback names a tag the package actually
+  # lists on GitHub, never a sha read off `git log` (docs/HUB.md, "Deploying").
   group: hub-image
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    # workflow_run runs with this repository's token and packages: write even
+    # when the Build it follows was a pull request — including one from a fork
+    # whose branch is called main, which `branches:` above cannot tell apart.
+    # So: a run that succeeded, on a push, from this repository — or a person.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+      # A dispatch asks the API whether Build passed on the commit it builds.
+      actions: read
+    env:
+      # The commit the gate tested. On a workflow_run, github.sha is main's tip
+      # when this job starts, which can be a later commit the gate never saw.
+      # Passed to every script through the environment, never pasted into one.
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+
+      # The arm64 runtime stage runs a handful of RUN lines (useradd, the tool
+      # assertions, a sed) and this runner is amd64. The Gradle stage does not
+      # need it: it runs natively on $BUILDPLATFORM (hub/Dockerfile).
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
 
       - uses: docker/setup-buildx-action@v3
 
@@ -63,7 +97,48 @@ jobs:
         id: name
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/yosemite-kids-hub" >> "$GITHUB_OUTPUT"
 
+      # What to do, decided by content rather than by a path filter: a
+      # workflow_run has no `paths:` and no "before" commit. Hash every file the
+      # image is built from at this commit (.dockerignore's allow-list, plus
+      # this workflow; guard 92 holds the list to the allow-list) and ask GHCR
+      # whether an image of exactly that content exists. If it does, this commit
+      # only gets tags. A docs-only push therefore never builds a new image,
+      # which matters: a new :latest restarts any hub that updates itself, and
+      # a restart signs every parent out of the console.
+      - name: Decide
+        id: plan
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          inputs=$(git ls-tree -r "$SHA" -- hub core crawl gradle gradlew gradlew.bat \
+            settings.gradle.kts build.gradle.kts .dockerignore .github/workflows/hub-image.yml \
+            | sha256sum | cut -c1-16)
+          reuse=false
+          if [ "$EVENT" != "workflow_dispatch" ] &&
+            docker buildx imagetools inspect "$IMAGE:in-$inputs" >/dev/null 2>&1; then
+            reuse=true
+          fi
+          # A workflow_run only gets here after a green Build. A dispatch has to ask.
+          green=true
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            n=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --commit "$SHA" \
+              --status success --json databaseId --jq length 2>/dev/null || echo 0)
+            [ "${n:-0}" -gt 0 ] || green=false
+          fi
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          latest=false
+          if [ "$green" = true ] && [ "$tip" = "$SHA" ]; then latest=true; fi
+          {
+            echo "inputs=$inputs"
+            echo "reuse=$reuse"
+            echo "latest=$latest"
+          } >> "$GITHUB_OUTPUT"
+          echo "inputs $inputs, reuse $reuse, green $green, main at ${tip:0:7}, latest $latest"
+
       - name: Build and push
+        if: steps.plan.outputs.reuse != 'true'
         uses: docker/build-push-action@v6
         with:
           # The repo root, matching docker-compose.yml: the image needs :core
@@ -71,23 +146,43 @@ jobs:
           context: .
           file: hub/Dockerfile
           push: true
-          # amd64 only. Every x86 Synology takes this, and building the ARM
-          # variant means running the whole Gradle build a second time under
-          # emulation for a machine that may not exist. If the NAS is ARM, add
-          # linux/arm64 here and expect the job to take several times longer.
-          platforms: linux/amd64
+          # Both. The jar is compiled once, natively, and only the runtime
+          # stage is per platform, so arm64 costs seconds rather than a second
+          # Gradle build under emulation. arm64 is a Pi on a 64-bit OS and the
+          # ARM NAS models; docs/HUB.md and the phone's hub card invite both.
+          platforms: linux/amd64,linux/arm64
+          # An empty line (when :latest does not move) is dropped by the action.
           tags: |
-            ${{ steps.name.outputs.image }}:latest
-            ${{ steps.name.outputs.image }}:${{ github.sha }}
+            ${{ steps.name.outputs.image }}:${{ env.SHA }}
+            ${{ steps.name.outputs.image }}:in-${{ steps.plan.outputs.inputs }}
+            ${{ steps.plan.outputs.latest == 'true' && format('{0}:latest', steps.name.outputs.image) || '' }}
           # Keeps the Gradle dependency layer between runs, which is the
           # expensive half of this build.
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Say what to pull
+      # Same content, already published: copy the manifest list (both
+      # platforms) under this commit's tag, and under :latest when it moves.
+      - name: Tag the image this content already has
+        if: steps.plan.outputs.reuse == 'true'
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          INPUTS: ${{ steps.plan.outputs.inputs }}
+          LATEST: ${{ steps.plan.outputs.latest }}
         run: |
-          echo "### Hub image pushed" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "${{ steps.name.outputs.image }}:latest" >> "$GITHUB_STEP_SUMMARY"
-          echo "${{ steps.name.outputs.image }}:${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          set -- -t "$IMAGE:$SHA"
+          if [ "$LATEST" = true ]; then set -- "$@" -t "$IMAGE:latest"; fi
+          docker buildx imagetools create "$@" "$IMAGE:in-$INPUTS"
+
+      - name: Say what to pull
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          LATEST: ${{ steps.plan.outputs.latest }}
+        run: |
+          {
+            echo "### Hub image"
+            echo '```'
+            echo "$IMAGE:$SHA"
+            if [ "$LATEST" = true ]; then echo "$IMAGE:latest"; else echo "(:latest not moved: not main's tip, or Build did not pass there)"; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

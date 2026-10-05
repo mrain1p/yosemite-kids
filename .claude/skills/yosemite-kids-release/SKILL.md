@@ -22,7 +22,9 @@ upstream's builds.
    `versionName` — guard 39 fails the gate until you do. That is not
    bookkeeping: the hub advertises it on `GET /health`, config fields ride a
    two-release gate that is counted against it, and bumping it is what makes
-   the release rebuild the hub image (the workflow watches `hub/**`).
+   the release rebuild the hub image (the image workflow hashes `hub/` among
+   its inputs and runs after the Build workflow passes on `main`; a red gate
+   publishes nothing).
 2. **Gate now — after the bump, not before it.** `scripts/check.ps1` must print
    the literal `all green`. This step used to be last on this list and said
    "run this first", which is how 1.2.0 shipped with the hub advertising
@@ -61,6 +63,8 @@ upstream's builds.
    (the `-R` is not optional — see the trap below — and `--target` takes a
    branch, never a short SHA, which GitHub refuses as an invalid commitish)
 6. Update `version.json` (`versionCode`, `versionName`, `apkUrl`) and push to `main`.
+   Then watch Actions: Build, then Hub image (a `workflow_run`). If Build
+   fails, no image is published, and the hub stays on the previous one.
 
 Ask the user before steps 5-6: they publish.
 

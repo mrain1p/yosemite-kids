@@ -1,7 +1,16 @@
 # Two stages so the runtime image carries a JRE and one jar, not a JDK and a
 # Gradle cache. A NAS pulls this over a home connection; size is a courtesy.
-
-FROM eclipse-temurin:17-jdk AS build
+#
+# And every platform from one Gradle run. The jar is the same bytes on every
+# architecture, so the stage that runs Gradle is pinned to the machine doing
+# the build ($BUILDPLATFORM) and runs there once, natively; only the runtime
+# stage below follows the target platform. That is what lets hub-image.yml
+# add linux/arm64 for the cost of a few emulated RUN lines rather than the
+# whole Gradle build again under emulation. The `:-linux/amd64` is for
+# Docker's classic builder (DSM's, before Docker 23, without BuildKit),
+# which does not set BUILDPLATFORM: there it builds as amd64, which every
+# x86 NAS is. On an ARM box build with BuildKit (docs/HUB.md). Guard 93.
+FROM --platform=${BUILDPLATFORM:-linux/amd64} eclipse-temurin:17-jdk AS build
 WORKDIR /src
 
 # The wrapper and the build files first, so the dependency download layer is
@@ -51,6 +60,13 @@ RUN useradd --system --uid 10001 yosemitekids \
 # every container start, in a restart loop, with the real cause buried in a
 # shell error nobody reads.
 RUN command -v setpriv >/dev/null || (echo 'setpriv missing from base image' >&2; exit 1)
+# The HEALTHCHECK below runs /bin/bash by that exact path (its /dev/tcp is a
+# bash feature, not a file), then head and grep. Asserted for the same reason
+# as setpriv, and per platform, because each architecture's base image is an
+# image of its own: a missing tool fails the build here rather than marking a
+# working hub unhealthy on every probe, for ever.
+RUN test -x /bin/bash && command -v head >/dev/null && command -v grep >/dev/null \
+    || (echo 'the HEALTHCHECK needs /bin/bash, head and grep; this base image lacks one' >&2; exit 1)
 
 # Same CR strip as gradlew, for the same reason: this file is routinely copied
 # from a Windows checkout, and a shebang of "#!/bin/sh\r" fails with "not
