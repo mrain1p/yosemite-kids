@@ -97,6 +97,35 @@ class KidFilter(
     fun awaits(v: Video): Boolean =
         store != null && !ruledOut(v) && Screening.needsScreening(store, rules, v)
 
+    /** One channel's rows as a parent's channel page counts them. See [tally]. */
+    data class Tally(val shown: Int, val waiting: Int, val held: Int, val blocked: Int)
+
+    /**
+     * Why each of [rows] is or is not shown, counted for a parent: shown;
+     * waiting for a verdict ([awaits]: a screening call could still clear
+     * it); held back by the screener (REVIEW, BLOCK, or an ALLOW the
+     * strictest kid does not share); blocked by a parent's own rule. Three
+     * kinds of hidden because a parent does three different things about
+     * them: wait, review, or nothing. Both channel pages count with this,
+     * the phone's source page and the console's channel row, so they can
+     * differ by what each face has indexed, never by the rule. A row listed
+     * twice counts twice: these are the channel's rows as its page lists them.
+     */
+    fun tally(rows: List<Video>): Tally {
+        var shown = 0
+        var waiting = 0
+        var held = 0
+        var blocked = 0
+        for (v in rows) {
+            when (refusal(v)) {
+                null -> shown++
+                Refusal.BLOCKED, Refusal.TOO_SHORT -> blocked++
+                Refusal.NOT_SCREENED -> if (awaits(v)) waiting++ else held++
+            }
+        }
+        return Tally(shown, waiting, held, blocked)
+    }
+
     /**
      * The same blocks and length over other screening inputs. The phone lays
      * its screener's live rules over the filter it built at refresh, because
@@ -129,6 +158,25 @@ class KidFilter(
             (limits.minVideoMinutes ?: 0) * 60L,
             store,
             ScreeningRules(config.ai, config.allowedIdsFor(kidId), channelNotes, kidId)
+        )
+
+        /**
+         * The parent's view, for a channel page's [tally]: the family's own
+         * blocks and allow-overrides (not one kid's), no length rule (that is
+         * per kid, and a parent's page lists the channel, not a shelf), and
+         * the strictest kid's verdict (no active kid reads Entry.verdict), so
+         * "held" means held for someone. Never a child's shelf: a per-kid
+         * block or allow is not in it, and a child's filter is [of].
+         */
+        fun forParent(
+            config: Whitelist,
+            store: ScreeningStore?,
+            channelNotes: Map<String, String> = emptyMap()
+        ): KidFilter = KidFilter(
+            config.blockedIdsFor(null),
+            0L,
+            store,
+            ScreeningRules(config.ai, config.allowedIdsFor(null), channelNotes, null)
         )
 
         /**

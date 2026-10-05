@@ -2085,6 +2085,32 @@
     return out;
   }
 
+  /**
+   * Each channel's hidden videos and why, from the hub: waiting for a
+   * verdict, held back by the AI, blocked by you. Asked of
+   * GET /api/channel-screening at most once a minute and only while the
+   * Channels page is drawn, never on the twenty-second poll, because the hub
+   * reads every channel's index to answer. The sentence is the hub's
+   * (SettingsSurface.screeningLine), the one the phone's source page shows.
+   */
+  var tallies = { at: 0, by: null, loading: false };
+
+  function screeningLineFor(id) {
+    if (!(cfg().ai || {}).enabled) return null;
+    if (!tallies.loading && Date.now() - tallies.at > 60000) {
+      tallies.loading = true;
+      api("/api/channel-screening").then(function (r) {
+        tallies = { at: Date.now(), by: r || {}, loading: false };
+        var route = currentRoute();
+        if (route.page === "channels" && !route.arg && writesOut === 0 && !typedInto()) render();
+      }, function () {
+        tallies = { at: Date.now(), by: tallies.by, loading: false };
+      });
+    }
+    var t = tallies.by && tallies.by[id];
+    return t ? t.line : null;
+  }
+
   function pageChannels() {
     var out = document.createDocumentFragment();
 
@@ -2167,6 +2193,7 @@
     entries.forEach(function (e) {
       var li = el("li");
       var head = el("div", "line");
+      var tl = screeningLineFor(e.id);
       head.appendChild(el("div", "name grow", e.label || e.id));
       head.appendChild(el("span", "tag", e.kind === "PLAYLIST" ? "Playlist" : "Channel"));
       var gone = ((state.index || {}).gone || []).filter(function (g) { return g.id === e.id; })[0];
@@ -2183,6 +2210,7 @@
       }));
       li.appendChild(head);
       li.appendChild(el("div", "sub", e.url || e.id));
+      if (tl) li.appendChild(el("div", "sub", tl));
       if (gone) li.appendChild(el("div", "error", "YouTube says \u201c" + gone.reason + "\u201d. Remove it, or leave it and the videos already listed stay."));
 
       var mult = el("div", "line");

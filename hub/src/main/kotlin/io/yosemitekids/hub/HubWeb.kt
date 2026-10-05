@@ -606,6 +606,35 @@ object HubWeb {
     /** Four of a phone's quarter hours: a volunteer quieter than this is not screening. */
     private const val VOLUNTEER_FRESH_MS = 60 * 60_000L
 
+    /**
+     * Each channel's listed videos and why some are hidden, for the console's
+     * channel list (`GET /api/channel-screening`): `{"<entry id>": {shown,
+     * waiting, held, blocked, line}}`, or `{}` while screening is off or on
+     * a hub built without a catalogue. On demand and never in /api/state: it
+     * reads every channel's index rows, which a twenty-second poll must not.
+     * Counted by [HubCatalogue.bySource] and worded by
+     * SettingsSurface.screeningLine, the sentence the phone's source page
+     * says, so the page builds none.
+     */
+    fun channelScreening(store: HubStore, catalogue: HubCatalogue?): String {
+        catalogue ?: return "{}"
+        val config = runCatching { store.load() }.getOrNull() ?: return "{}"
+        if (!config.ai.enabled) return "{}"
+        val out = JSONObject()
+        catalogue.bySource(config).forEach { (id, t) ->
+            out.put(
+                id,
+                JSONObject()
+                    .put("shown", t.shown)
+                    .put("waiting", t.waiting)
+                    .put("held", t.held)
+                    .put("blocked", t.blocked)
+                    .put("line", SettingsSurface.screeningLine(t.shown, t.waiting, t.held, t.blocked))
+            )
+        }
+        return out.toString()
+    }
+
     private fun flaggedJson(entries: List<Pair<String, ScreeningStore.Entry>>, config: Whitelist): JSONArray =
         JSONArray().also { arr ->
             val r = Rulings.of(config)

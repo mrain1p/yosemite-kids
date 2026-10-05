@@ -243,6 +243,30 @@ object SettingsSurface {
             "The hub needs it to know when your day starts."
     }
 
+    /**
+     * One channel's listed videos as both channel pages say them: the
+     * phone's source page and the console's channel row (`GET
+     * /api/channel-screening`), from KidFilter.tally. Hidden is said three
+     * ways because each asks something different of a parent: waiting for a
+     * verdict clears itself as screening reaches it, held back by the AI is
+     * theirs to review, and blocked is their own rule.
+     */
+    fun screeningLine(shown: Int, waiting: Int, held: Int, blocked: Int): String {
+        val total = shown + waiting + held + blocked
+        if (total == 0) return "Nothing listed from this channel yet."
+        if (total == shown) {
+            return if (total == 1) "The 1 listed video has cleared screening."
+            else "All $total listed videos have cleared screening."
+        }
+        val hidden = listOfNotNull(
+            "$waiting waiting for a verdict".takeIf { waiting > 0 },
+            "$held held back by the AI".takeIf { held > 0 },
+            "$blocked blocked by you".takeIf { blocked > 0 }
+        )
+        return "$shown of $total listed videos can be shown · " + hidden.joinToString(" · ") +
+            if (waiting > 0) ". Waiting ones appear as a phone or television screens them." else "."
+    }
+
     /** What removing a kid does to their channels, said in both faces' removal confirmations. */
     const val KID_REMOVAL_NOTE =
         "Channels only they could see stay hidden, under Reserved, until you pick who gets them."

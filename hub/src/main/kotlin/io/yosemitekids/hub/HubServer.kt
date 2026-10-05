@@ -871,6 +871,16 @@ class HubServer(
                 )
             )
 
+            // Each channel's hidden videos and why, for the console's channel
+            // list. A GET of its own rather than a field of /api/state: it
+            // reads every channel's index rows, and the poll is every twenty
+            // seconds. The page asks at most once a minute, and only while
+            // the Channels page is open.
+            "/api/channel-screening" -> {
+                if (ex.requestMethod != "GET") return respond(ex, 405, "no")
+                respond(ex, 200, HubWeb.channelScreening(store, catalogue))
+            }
+
             /**
              * A backup a parent can take off the box.
              *

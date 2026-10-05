@@ -1204,7 +1204,8 @@ private fun AdminScreen(
                 entries = entries.filter { it.id != entry.id }
                 openSource = null
             },
-            imageUrl = resolvedArt[entry.url]
+            imageUrl = resolvedArt[entry.url],
+            config = current
         )
         return
     }

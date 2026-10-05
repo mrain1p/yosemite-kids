@@ -912,9 +912,21 @@ internal fun SourcePage(
     onChanged: (WhitelistEntry) -> Unit,
     onRemove: () -> Unit,
     /** The channel's art, as the list row has it; null keeps the letter. */
-    imageUrl: String? = null
+    imageUrl: String? = null,
+    /** The form's config, for the Screening line's family blocks, allows and AI rules. */
+    config: io.yosemitekids.app.data.Whitelist
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Counted off the main thread (it reads the index file and the verdict
+    // store), again whenever the note, the AI rules or the family's rulings
+    // move under the open page.
+    val tally by produceState<io.yosemitekids.app.data.KidFilter.Tally?>(
+        null, entry.id, entry.aiNote, config.ai, config.blockedVideoIds, config.aiAllowedVideoIds
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { sourceTally(context, config, entry) }.getOrNull()
+        }
+    }
     var noteOpen by remember { mutableStateOf(false) }
     var playlistsOpen by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
@@ -1030,6 +1042,15 @@ internal fun SourcePage(
                 value = if (entry.aiNote.isNullOrBlank()) "None" else "Set",
                 onClick = { noteOpen = true }
             )
+            tally?.let { t ->
+                SettingsDivider()
+                Text("Screening", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    SettingsSurface.screeningLine(t.shown, t.waiting, t.held, t.blocked),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1041,6 +1062,38 @@ internal fun SourcePage(
             modifier = Modifier.fillMaxWidth().tvFocusHighlight()
         ) { Text("Remove $name") }
     }
+}
+
+/**
+ * One source's videos as this phone counts them for its parent: shown,
+ * waiting for a verdict, held back by the AI, blocked by you
+ * (KidFilter.forParent, the rule the console's channel row counts by). Over
+ * this phone's own rows - the search index's when it holds the source, else
+ * its cached pages - so the two faces can differ by what each has indexed,
+ * never by the rule. The notes are the phone's own
+ * (DeepCheck.notesByChannelName over its tiles): what its screener judged by,
+ * so a verdict counted current here is one its shelves show. Null with
+ * screening off, when nothing is told apart. Disk reads: off the main thread.
+ */
+internal fun sourceTally(
+    context: android.content.Context,
+    config: io.yosemitekids.app.data.Whitelist,
+    entry: WhitelistEntry
+): io.yosemitekids.app.data.KidFilter.Tally? {
+    if (!config.ai.enabled) return null
+    val tiles = io.yosemitekids.app.data.SourceCache(context).load()
+    // A tile is joined by URL, never by id: resolution canonicalizes a
+    // handle to its UC… id, and the index and the page cache may be keyed by
+    // either.
+    val ids = listOfNotNull(tiles.firstOrNull { it.url == entry.url }?.id, entry.id).distinct()
+    val index = io.yosemitekids.app.data.ChannelIndex(context)
+    val cache = io.yosemitekids.app.data.VideoCache(context)
+    val rows = ids.asSequence().map { id -> index.loadSource(id).map { it.toVideo() } }.firstOrNull { it.isNotEmpty() }
+        ?: ids.asSequence().map { cache.load(it) }.firstOrNull { it.isNotEmpty() }
+        ?: emptyList()
+    val notes = io.yosemitekids.app.data.DeepCheck.notesByChannelName(config.sources, tiles)
+    return io.yosemitekids.app.data.KidFilter.forParent(config, io.yosemitekids.app.data.ScreeningStore(context), notes)
+        .tally(rows)
 }
 
 @Composable

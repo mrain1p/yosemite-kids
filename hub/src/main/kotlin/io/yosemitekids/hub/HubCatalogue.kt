@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import io.yosemitekids.app.data.AiScreener
 import io.yosemitekids.app.data.CatalogueQueue
 import io.yosemitekids.app.data.ChannelIndex
+import io.yosemitekids.app.data.KidFilter
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.Whitelist
 import java.util.concurrent.ConcurrentHashMap
@@ -57,7 +58,8 @@ import java.util.concurrent.ConcurrentHashMap
  * [summary] is what the console says. Counting walks every source in the
  * index, and `/api/state` polls every twenty seconds while the console is
  * open, so a count is kept for [SUMMARY_MS] and dropped when an import
- * adopts anything ([invalidate]).
+ * adopts anything ([invalidate]). [bySource], each channel's tally for the
+ * console's channel list, is kept by the same rule.
  */
 class HubCatalogue(
     private val index: ChannelIndex,
@@ -92,6 +94,11 @@ class HubCatalogue(
     private val leases = ConcurrentHashMap<String, Lease>()
 
     @Volatile private var memo: Summary? = null
+
+    /** [bySource]'s answer, what it was counted against, and when. */
+    private data class Tallies(val key: Any, val at: Long, val by: Map<String, KidFilter.Tally>)
+
+    @Volatile private var tallies: Tallies? = null
 
     /** Which phone last took rows, by its enrolment's name, and when: the console says who is screening. */
     @Volatile var volunteer: Pair<String, Long>? = null
@@ -161,9 +168,34 @@ class HubCatalogue(
             .also { memo = it }
     }
 
+    /**
+     * Each channel's rows as a parent's channel page counts them - shown,
+     * waiting for a verdict, held back by the AI, blocked by a parent -
+     * keyed by entry id: the console's channel list. KidFilter.forParent
+     * under the same notes the queue judges currency by, so a channel's
+     * "waiting" and the catalogue card's hidden count are one rule. Empty
+     * with screening off, when there is nothing to tell apart.
+     *
+     * Kept for [SUMMARY_MS], and dropped by [invalidate], as the summary is:
+     * it reads every channel's index rows. Counted again sooner when the
+     * rules, the channels or the family's own rulings move, so a block a
+     * parent just made is not shown as waiting for a minute.
+     */
+    fun bySource(config: Whitelist): Map<String, KidFilter.Tally> {
+        if (!config.ai.enabled) return emptyMap()
+        val t = now()
+        val key = listOf(config.ai, config.sources, config.blockedVideoIds, config.aiAllowedVideoIds)
+        tallies?.let { if (it.key == key && t - it.at in 0 until SUMMARY_MS) return it.by }
+        val filter = KidFilter.forParent(config, screening, notes(config))
+        val by = LinkedHashMap<String, KidFilter.Tally>()
+        for (e in config.sources) by[e.id] = filter.tally(index.loadSource(e.id).map { it.toVideo() })
+        return by.also { tallies = Tallies(key, t, it) }
+    }
+
     /** Verdicts arrived: the next count walks again rather than repeat one they changed. */
     fun invalidate() {
         memo = null
+        tallies = null
     }
 
     /**

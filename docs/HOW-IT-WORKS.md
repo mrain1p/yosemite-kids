@@ -519,6 +519,13 @@ applies the same filter to `ChannelIndex` through `HubPolicy.catalogueFor`
 — the whole crawled back catalogue, each file parsed once per change on the
 hub (`ChannelIndex.loadSource`'s memo). Same rules, different data, different
 shelves; `KidSurface` records the honest differences and the gate prints them.
+Each channel's page says which of three things hides a video, on both faces:
+waiting for a verdict, held back by the AI, or blocked by a parent
+(`KidFilter.tally` over `KidFilter.forParent`, the family's own rulings and the
+strictest kid's verdict; worded by `SettingsSurface.screeningLine`). The phone's
+source page counts its own rows; the console's channel list asks
+`GET /api/channel-screening` at most once a minute, counted by
+`HubCatalogue.bySource` beside the catalogue card's count.
 
 **A deleted kid is resolved one way.** `KidRefs.scrub` in `:core` is the
 rule: an empty list stays everyone, a list keeps the kids who are left, and a
@@ -834,7 +841,7 @@ this is the table nobody had.
 | One device, the phone is the kid's too | everything local | never elects a master, so the deep crawl never runs; search covers browsed depth only; nothing to sync with |
 | Phone(s) + TVs, no hub | push and pull, grants, the ledger relayed by the phone, co-parents meeting on a TV | convergence while nobody is home; the browser face; the five-slot rollback ring; the diagnostics drain; playlists in any browser |
 | Phone(s) + TVs + hub, Android parents | everything | — (the browser's few deliberate rule differences, §7: no device pause, no sound-only window, a stricter minimum length; the catalogue is screened at 30 a quarter hour by a phone that opted in) |
-| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face; names the home zone (the console's banner and Kids page) | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser; the console says how many videos wait for a phone, and the hub's own screener is designed, not built); a household with no Android device at all never arms the hub, so it has no index either |
+| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face; names the home zone (the console's banner and Kids page) | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser; the console says how many videos wait for a phone, and each channel how many of its own are waiting for a verdict, and the hub's own screener is designed, not built); a household with no Android device at all never arms the hub, so it has no index either |
 | Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock | per-device pause, favourites that travel to the TV. AirPlay covers the television |
 
 ---

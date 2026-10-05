@@ -318,7 +318,9 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                       answer with the same function (guard 46)
 ├── KidFilter.kt        The one row rule — the parent's blocks, the minimum
 │                       length, screening — that every shelf, both player rows,
-│                       search and the hub's catalogue run (guard 46); and
+│                       search and the hub's catalogue run (guard 46), and
+│                       tally/forParent, a channel page's shown, waiting,
+│                       held and blocked for a parent; and
 │                       KidReach, which of the family's tiles, a channel's
 │                       own playlist rows and a shared device's downloads a
 │                       kid can reach
@@ -360,7 +362,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubCatalogue.kt     The catalogue a parent's phone screens for the browser:
 │                       rows leased ten minutes at a time, the answer to a
 │                       lease adopted over a stale verdict, and the console's
-│                       count of what is still hidden (guard 91)
+│                       count of what is still hidden (guard 91), and each
+│                       channel's tally (bySource)
 ├── HubQr.kt            The claim QR the console draws
 ├── HubSavedLists.kt    The kid's four lists, over :crawl's store
 ├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump
@@ -402,7 +405,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubSessions.kt      Browser sessions and the escalating sign-in lockout
 ├── HubRate.kt          The window in front of /enrol, which checks no credential
 ├── HubWeb.kt           The GUI's data layer: /api/state, the patch allow-list
-│                       (a home zone it cannot read is refused, zoneRefused)
+│                       (a home zone it cannot read is refused, zoneRefused),
+│                       and each channel's tally on demand (channelScreening)
 ├── HubVersions.kt      The five-snapshot restore ring, and the restore: a
 │                       stamped edit, over an unreadable file against the
 │                       newest version that still reads
@@ -654,6 +658,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change the profile hub or the look editor | `ProfileHub.kt`; the sync-back is `data/ProfileLooks.kt` + `GET /looks` + `MainViewModel.syncConfigState` (`mergeLooks`) + `MainActivity.onChangeLook` |
 | Change what rows sit above a channel's grid | `PlaylistShelves.kt` (`playlistShelves`, `newForYouRow`, `playlistRow`), assembled in `YosemiteScreen` (`header`); the data is `MainViewModel.loadPlaylistShelves` / `loadPlaylistRow` |
 | Let the parent pick a channel's playlists | `SettingsChannels.kt` (`PinnedPlaylistsDialog`, from the source's own page) → `WhitelistEntry.playlistIds` |
+| Change what a channel page says about its hidden videos | `KidFilter.tally` / `KidFilter.forParent` in `:crawl` (`KidFilterTest`) count; `SettingsSurface.screeningLine` words. Phone: `sourceTally` in `SettingsChannels.kt`, the source page's Screening line. Console: `HubCatalogue.bySource` → `HubWeb.channelScreening` → `GET /api/channel-screening`, read by `screeningLineFor` in index.html (`HubChannelScreeningTest`) |
 | Change when the phone shrinks to PiP, or what the window does | `PlayerActivity.pipEligible` / `enterPip` / `onPictureInPictureModeChanged` |
 | Add a screen-time rule | `Whitelist.Limits` + `ConfigJson` (de)serializers + `ScreenTime` (both faces decide there, guard 84) + settings section |
 | Change what a kid's minutes are measured against | `SessionGuard.spentTodayMs()` — the only place the own tally and the peers' figure are added, and guard 45 keeps it the only reader of `dailyWatchedMs` |

@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.AiScreener
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.KidFilter
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.ScreeningRules
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SourceKind
@@ -55,6 +56,55 @@ class KidFilterTest {
     )
 
     private val id = "aaaaaaaaaa1"
+
+    private fun family(blocked: Set<String> = emptySet(), allowed: Set<String> = emptySet(), ai: AiConfig = on) =
+        Whitelist(emptyList(), blocked, ai = ai, aiAllowedVideoIds = allowed)
+
+    // --- the parent's tally ----------------------------------------------
+
+    @Test
+    fun `a tally tells waiting from held from blocked`() {
+        val ids = (1..6).map { "vvvvvvvvvv$it" }
+        val s = store(
+            ids[0] to entry(AiScreener.Verdict.ALLOW),
+            // ids[1] has no verdict at all
+            ids[2] to entry(AiScreener.Verdict.ALLOW).copy(rulesVersion = 0),
+            ids[3] to entry(AiScreener.Verdict.BLOCK),
+            ids[4] to entry(AiScreener.Verdict.REVIEW),
+            ids[5] to entry(AiScreener.Verdict.ALLOW)
+        )
+        val t = KidFilter.forParent(family(blocked = setOf(ids[5])), s).tally(ids.map { video(it, 300) })
+        // Waiting: none yet, and one judged under rules since replaced. Held:
+        // what the screener judged and kept back. Blocked: the parent's own,
+        // whatever the screener said.
+        assertEquals(KidFilter.Tally(shown = 1, waiting = 2, held = 2, blocked = 1), t)
+    }
+
+    @Test
+    fun `the parent's view is the strictest kid's`() {
+        val leo = Profile(id = "leo00001", name = "Leo")
+        val s = store(id to entry(AiScreener.Verdict.BLOCK).copy(perProfile = mapOf(leo.id to AiScreener.Verdict.ALLOW)))
+        val config = family().copy(profiles = listOf(leo))
+        val v = video(id, 300)
+        assertEquals("held for someone is held", KidFilter.Tally(0, 0, 1, 0), KidFilter.forParent(config, s).tally(listOf(v)))
+        assertTrue("and Leo still sees it", KidFilter.of(config, leo.id, config.limitsFor(leo.id), s).passes(v))
+    }
+
+    @Test
+    fun `a family allow-override is shown, not held`() {
+        val t = KidFilter.forParent(family(allowed = setOf(id)), store(id to entry(AiScreener.Verdict.REVIEW)))
+            .tally(listOf(video(id, 300)))
+        assertEquals(1, t.shown)
+        assertEquals(0, t.held)
+    }
+
+    @Test
+    fun `with screening off nothing waits and nothing is held`() {
+        val ids = listOf("wwwwwwwwww1", "wwwwwwwwww2", "wwwwwwwwww3")
+        val t = KidFilter.forParent(family(blocked = setOf(ids[2]), ai = AiConfig(enabled = false)), store())
+            .tally(ids.map { video(it, 300) })
+        assertEquals(KidFilter.Tally(shown = 2, waiting = 0, held = 0, blocked = 1), t)
+    }
 
     @Test
     fun `a blocked video is refused before anything else`() {

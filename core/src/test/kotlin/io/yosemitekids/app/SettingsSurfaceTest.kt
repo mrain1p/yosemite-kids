@@ -202,6 +202,19 @@ class SettingsSurfaceTest {
     }
 
     @Test
+    fun `a channel's line tells waiting from held from blocked`() {
+        val line = SettingsSurface.screeningLine(10, 2, 1, 0)
+        assertTrue(line, "10 of 13" in line)
+        assertTrue(line, "2 waiting for a verdict" in line)
+        assertTrue(line, "1 held back by the AI" in line)
+        assertTrue("nothing was blocked, so it does not say blocked: $line", "blocked" !in line)
+        assertTrue("waiting clears itself, and says how: $line", line.endsWith("as a phone or television screens them."))
+        assertEquals("Nothing listed from this channel yet.", SettingsSurface.screeningLine(0, 0, 0, 0))
+        assertEquals("All 4 listed videos have cleared screening.", SettingsSurface.screeningLine(4, 0, 0, 0))
+        assertTrue(SettingsSurface.screeningLine(3, 0, 0, 2).endsWith("2 blocked by you."))
+    }
+
+    @Test
     fun theHubIsOfferedExactlyTheControlsItsGroupsClaim() {
         // hubControls() is what /api/state ships. A control in a group that is
         // not hubReady must not reach the browser, or the page would render an
