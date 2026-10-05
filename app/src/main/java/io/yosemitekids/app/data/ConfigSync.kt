@@ -3,7 +3,7 @@ package io.yosemitekids.app.data
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The config reconcile, off the ViewModel so something with no UI can run it.
@@ -23,18 +23,23 @@ import java.util.concurrent.atomic.AtomicBoolean
 object ConfigSync {
 
     /**
-     * One sweep at a time, across every caller.
+     * One sweep at a time, across every caller, and a nudge that finds one
+     * running is owed a pass rather than dropped ([SweepGate]).
      *
      * This was a `@Volatile var` read-then-written by [MainViewModel] alone,
      * which was fine while the main thread was the only caller. A periodic
      * worker is a second caller on a second thread, and two sweeps overlapping
      * would have both sides pushing a config the other is mid-merge on — so
-     * the claim has to be atomic, not merely visible.
+     * the claim has to be atomic, not merely visible. Then it was an
+     * AtomicBoolean, and a nudge that met it returned with nothing done: the
+     * hub's nudge after a console edit lands while the device is still
+     * sweeping for its own push, every time, and the edit waited for the
+     * worker's next tick.
      */
-    private val inFlight = AtomicBoolean(false)
+    private val gate = SweepGate()
 
     /** True while a sweep is running, for the ring around the avatar. */
-    val running: Boolean get() = inFlight.get()
+    val running: Boolean get() = gate.running
 
     /**
      * Reconcile this device's config with every paired peer.
@@ -42,6 +47,9 @@ object ConfigSync {
      * Returns false without doing anything when there is nothing paired or a
      * sweep is already running — the caller uses that to decide whether to
      * show progress, and the worker to decide whether the tick did any work.
+     * A [nudged] call that finds a sweep running is not dropped: it leaves
+     * word, and the owner goes round once more, config only, before it lets
+     * go. However many nudges arrive during one pass, they owe one pass.
      *
      * @param onChanged run when a merge actually changed this device's config,
      *   so a UI caller can redraw. No-op for a background caller. A redraw
@@ -69,25 +77,57 @@ object ConfigSync {
          * which no JVM test has, and a family on the default scope trades
          * nothing either way.
          *
-         * Last, and after [index], because two call sites pass everything
-         * before it positionally.
+         * After [index], because two call sites pass everything before it
+         * positionally.
          */
-        context: Context? = null
+        context: Context? = null,
+        /**
+         * A peer said its copy moved (`POST /sync-now`). A nudge that finds a
+         * sweep running is owed one more pass; any other caller finding one
+         * running has nothing the pass in flight will not read.
+         */
+        nudged: Boolean = false
     ): Boolean {
         val devices = pairing.paired()
         // Init and ON_START both fire this at launch — one reconcile is plenty.
         if (devices.isEmpty()) return false
-        if (!inFlight.compareAndSet(false, true)) return false
+        if (!gate.claim(nudged)) {
+            if (nudged) Diag.i("config sync: a nudge arrived mid-sweep; one more pass follows this one")
+            return false
+        }
         onSweeping(true)
         var hubs: List<PairedDevice> = emptyList()
+        var released = false
         try {
-            hubs = withContext(Dispatchers.IO) {
-                sweep(store, pairing, devices, syncNotices, onConfigApplied, mergeLooks, onChanged, index, context)
+            withContext(Dispatchers.IO) {
+                hubs = sweep(
+                    store, pairing, devices, syncNotices, onConfigApplied, mergeLooks, onChanged, index, context,
+                    configOnly = false
+                )
+                // Config only: the nudge is about the document, and the
+                // election, the index pull and the ledger trade ran a moment
+                // ago in the pass this one follows. The hub nudges every
+                // device after every change, the device whose own push caused
+                // it included, so a full second sweep would double them on
+                // every console edit.
+                while (gate.again()) {
+                    Diag.i("config sync: going round once more for a nudge that arrived mid-sweep")
+                    sweep(
+                        store, pairing, pairing.paired(), syncNotices, onConfigApplied, mergeLooks, onChanged, index,
+                        context, configOnly = true
+                    )
+                }
+                // again() let go in the same step it said nothing was owed,
+                // and nothing suspends between it and this line: a claim taken
+                // since is another caller's, and abandon() must not reset it.
+                released = true
             }
         } finally {
-            // Cleared in a finally for the reason the old flag was: one
+            // Let go in a finally for the reason the old flag was: one
             // escaping exception must not latch it and kill sync for good.
-            inFlight.set(false)
+            // A pass owed at that moment is dropped with it; the next tick
+            // retries.
+            if (!released) gate.abandon()
             onSweeping(false)
         }
         // This phone's share of screening the hub's catalogue, if a parent
@@ -117,7 +157,9 @@ object ConfigSync {
         mergeLooks: (String) -> Boolean,
         onChanged: () -> Unit,
         index: ChannelIndex?,
-        context: Context?
+        context: Context?,
+        /** An owed pass: the per-peer loop and nothing after it (see [reconcile]). */
+        configOnly: Boolean
     ): List<PairedDevice> {
         val isParent = pairing.role() != PairingStore.Role.KID
         val me = pairing.deviceToken()
@@ -354,6 +396,10 @@ object ConfigSync {
             }
         }
 
+        // A pass owed to a nudge stops here, with nothing to screen either:
+        // the pass it follows chose the hubs for that.
+        if (configOnly) return emptyList()
+
         // --- the search index -------------------------------------------
         // The election (MasterElection): a parent claims a vacant slot —
         // empty, or whose holder has not said it is alive for a day — and
@@ -547,3 +593,64 @@ object ConfigSync {
     }
 }
 
+
+/**
+ * Who holds the config sweep, and whether a nudge is owed a pass.
+ *
+ * Three states in one atomic, so "the owner checked for word" and "the owner
+ * let go" cannot interleave with a nudge. Two booleans would leave that
+ * window open: the owner reads "nothing owed", a nudge finds the sweep still
+ * held and leaves word, the owner lets go, and the word is read by nobody
+ * until the next tick - the drop this replaces, only rarer.
+ *
+ * Many nudges during one pass owe one pass, the coalescing HubNudge already
+ * applies on its own end, so no peer is asked for more than the sweep a nudge
+ * a second later would have caused. Only a nudge leaves word: the worker or
+ * a screen finding a sweep running has nothing the pass in flight will not
+ * read.
+ */
+internal class SweepGate {
+
+    private val state = AtomicInteger(IDLE)
+
+    /** True while someone holds the sweep, for the ring around the avatar. */
+    val running: Boolean get() = state.get() != IDLE
+
+    /**
+     * Take the sweep, true for the caller that now owns it. A [nudged] caller
+     * that finds it held leaves word that one more pass is owed.
+     */
+    fun claim(nudged: Boolean): Boolean {
+        while (true) {
+            when (state.get()) {
+                IDLE -> if (state.compareAndSet(IDLE, RUNNING)) return true
+                RUNNING -> if (!nudged || state.compareAndSet(RUNNING, OWED)) return false
+                else -> return false
+            }
+        }
+    }
+
+    /**
+     * The owner, at the end of a pass: true when a nudge left word, and the
+     * owner keeps the sweep for one more pass; false when nothing is owed,
+     * and the sweep is let go in the same step.
+     */
+    fun again(): Boolean {
+        while (true) {
+            when (state.get()) {
+                OWED -> if (state.compareAndSet(OWED, RUNNING)) return true
+                RUNNING -> if (state.compareAndSet(RUNNING, IDLE)) return false
+                else -> return false
+            }
+        }
+    }
+
+    /** Let go after a pass that threw, forgetting anything owed: the next tick retries. */
+    fun abandon() = state.set(IDLE)
+
+    private companion object {
+        const val IDLE = 0
+        const val RUNNING = 1
+        const val OWED = 2
+    }
+}

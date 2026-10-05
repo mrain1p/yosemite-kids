@@ -129,7 +129,11 @@ internal fun buildLanServer(
                         )
                     },
                     index = io.yosemitekids.app.data.ChannelIndex(appContext),
-                    context = appContext
+                    context = appContext,
+                    // Said, so a nudge that lands while this device is still
+                    // sweeping is owed a pass rather than dropped: the hub's
+                    // nudge for its own push lands then every time.
+                    nudged = true
                 )
             }
         },

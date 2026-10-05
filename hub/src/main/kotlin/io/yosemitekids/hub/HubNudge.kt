@@ -26,8 +26,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * authenticates exactly as it does on its own timer. The direction of trust is
  * unchanged: devices authenticate to the hub, never the reverse.
  *
- * The nudge is therefore *pure latency*. Losing one costs nothing — the
- * device's own reconcile still catches the change on its next tick.
+ * The nudge is therefore *pure latency*, and a device does not lose one: a
+ * device already sweeping when it lands is owed one more pass for it
+ * (ConfigSync's SweepGate), which matters because this nudges every device
+ * after every change, the device whose own push caused it included. A nudge
+ * that never arrives (the device is off, or its address moved) still costs
+ * only latency: the device's own reconcile catches the change on its next
+ * tick.
  */
 class HubNudge(
     private val tokens: HubTokens,

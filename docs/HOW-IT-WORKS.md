@@ -360,9 +360,15 @@ direct push included (guard 81).
 ### 4c. The sweep — `ConfigSync.reconcile`
 
 Returns at once if nothing is paired (a TV with no hub sweeps nobody) or a
-sweep is already in flight (a nudge arriving mid-sweep is dropped; it was only
-latency). Then, for a parent, adopt any kid's pending restyle from each peer
-*first*, so the hash compared next already carries it. Per peer:
+sweep is already in flight. A nudge (`POST /sync-now`) that finds one in
+flight is not dropped: it leaves word in `SweepGate`, and the owner goes round
+the peers once more before it lets go, config only (no election, no index
+pull, no ledger trade), however many nudges arrived meanwhile (guard 95). The
+hub nudges every device after any change, the device whose own push caused it
+included, so before this the nudge for a console edit landed mid-sweep every
+time and waited for the worker's next tick. Then, for a parent, adopt any
+kid's pending restyle from each peer *first*, so the hash compared next
+already carries it. Per peer:
 
 - `GET /status`. On silence, `rediscover` scans the local /24 for a device
   answering with the stored identity — never for a hub, whose address a human

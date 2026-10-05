@@ -4016,6 +4016,35 @@ foreach ($k in @("needsHomeZone", "homeZoneNeeded")) {
     }
 }
 
+# 95. A nudge that lands mid-sweep is a sweep owed, never a sweep dropped.
+#     The hub nudges every device after any change, the device whose own push
+#     caused it included, and a device that was already sweeping returned at
+#     once: the nudge was "only latency". It was latency of up to the worker's
+#     fifteen minutes, on the one path a console-only family has, and nothing
+#     anywhere said a nudge was gone. So ConfigSync claims the sweep through
+#     SweepGate; a nudge that finds one running leaves word, the owner goes
+#     round once more (config only) before it lets go, and the nudge path says
+#     it is a nudge. Many nudges during one pass owe one pass, so no peer is
+#     asked for more than the sweep a nudge a second later would have caused.
+$cs95 = Get-Content "app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt" -Raw
+$rec95 = Kt-CodeLines ([regex]::Match($cs95, '(?s)    suspend fun reconcile\(.*?\n    \}[ \t]*\r?(\n|$)').Value)
+if (-not $rec95) {
+    Fail-Guard "guard 95 could not find ConfigSync.reconcile. A rename makes this guard pass vacuously - rename it here and in check.sh."
+}
+if (-not $rec95.Contains("gate.claim(")) {
+    Fail-Guard "ConfigSync.reconcile no longer claims the sweep through SweepGate (gate.claim). A nudge that finds a sweep running must leave word for it, or it is dropped until the next tick."
+}
+if (-not $rec95.Contains("gate.again()")) {
+    Fail-Guard "ConfigSync.reconcile no longer goes round for a nudge left owed (gate.again). The word is left and nobody reads it - the old drop, with extra steps."
+}
+if ($rec95.Contains("compareAndSet(")) {
+    Fail-Guard "ConfigSync.reconcile claims the sweep with a compareAndSet of its own again. SweepGate is the one claim; a second one is how a nudge mid-sweep was dropped."
+}
+$nudge95 = @(Get-Content "app/src/main/java/io/yosemitekids/app/ui/LanServers.kt" | Where-Object { $_ -notmatch '^\s*//' -and $_.Contains("nudged = true") })
+if ($nudge95.Count -eq 0) {
+    Fail-Guard "the nudge path no longer says it is a nudge (nudged = true in LanServers' onSyncRequested). Without it a nudge that lands mid-sweep is dropped, exactly as before."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

@@ -3584,6 +3584,28 @@ for k in needsHomeZone homeZoneNeeded; do
   case "$hz_page_code" in *"$k"*) ;; *) guard_fail "the console never reads $k. The hub refuses every browser play for a kid with a bedtime or a daily limit until a zone is named; the page has to say so where the parent is looking." ;; esac
 done
 
+# 95. A nudge that lands mid-sweep is a sweep owed, never a sweep dropped.
+#     The hub nudges every device after any change, the device whose own push
+#     caused it included, and a device that was already sweeping returned at
+#     once: the nudge was "only latency". It was latency of up to the worker's
+#     fifteen minutes, on the one path a console-only family has, and nothing
+#     anywhere said a nudge was gone. So ConfigSync claims the sweep through
+#     SweepGate; a nudge that finds one running leaves word, the owner goes
+#     round once more (config only) before it lets go, and the nudge path says
+#     it is a nudge. Many nudges during one pass owe one pass, so no peer is
+#     asked for more than the sweep a nudge a second later would have caused.
+cs95=app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt
+ls95=app/src/main/java/io/yosemitekids/app/ui/LanServers.kt
+rec95=$(sed -n '/    suspend fun reconcile(/,/^    }[[:space:]]*$/p' "$cs95" | grep -v '^[[:space:]]*//' || true)
+[ -n "$rec95" ] ||
+  guard_fail "guard 95 could not find ConfigSync.reconcile. A rename makes this guard pass vacuously - rename it here and in check.ps1."
+case "$rec95" in *"gate.claim("*) ;; *) guard_fail "ConfigSync.reconcile no longer claims the sweep through SweepGate (gate.claim). A nudge that finds a sweep running must leave word for it, or it is dropped until the next tick." ;; esac
+case "$rec95" in *"gate.again()"*) ;; *) guard_fail "ConfigSync.reconcile no longer goes round for a nudge left owed (gate.again). The word is left and nobody reads it - the old drop, with extra steps." ;; esac
+case "$rec95" in *"compareAndSet("*) guard_fail "ConfigSync.reconcile claims the sweep with a compareAndSet of its own again. SweepGate is the one claim; a second one is how a nudge mid-sweep was dropped." ;; esac
+nudge95=$(grep -v '^[[:space:]]*//' "$ls95" | grep -F "nudged = true" || true)
+[ -n "$nudge95" ] ||
+  guard_fail "the nudge path no longer says it is a nudge (nudged = true in LanServers' onSyncRequested). Without it a nudge that lands mid-sweep is dropped, exactly as before."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

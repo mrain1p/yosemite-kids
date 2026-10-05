@@ -290,6 +290,7 @@ SETTINGSUI=app/src/main/java/io/yosemitekids/app/ui/Settings.kt
 MERGE=core/src/main/kotlin/io/yosemitekids/app/data/ConfigMerge.kt
 FORM=app/src/main/java/io/yosemitekids/app/ui/SettingsForm.kt
 SWEEP=app/src/main/java/io/yosemitekids/app/data/CatalogueSweep.kt
+LANSERVERS=app/src/main/java/io/yosemitekids/app/ui/LanServers.kt
 HUBIMG=.github/workflows/hub-image.yml
 DOCKERFILE=hub/Dockerfile
 PLANFILE=docs/PLAN-canary
@@ -868,6 +869,13 @@ canary 94 "$HUBWEB" \
   "a hub that stores a zone it cannot read" \
   "refuses no zone it cannot read" \
   'sed -i "s/FamilyDay[.]zoneOrNull(/FamilyDay.zoneOrNullCanary(/" "$HUBWEB"'
+
+# The nudge path no longer saying it is a nudge: one that lands while the
+# device is still sweeping for its own push is dropped until the next tick.
+canary 95 "$LANSERVERS" \
+  "a nudge that lands mid-sweep dropped again" \
+  "the nudge path no longer says it is a nudge" \
+  'sed -i "s/nudged = true/nudged = false/" "$LANSERVERS"'
 
 echo
 if [ "$failed" -gt 0 ]; then

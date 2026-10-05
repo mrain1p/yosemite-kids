@@ -1800,10 +1800,10 @@ object LanClient {
         // byte, so a peer that trickles — a device asleep behind a NAT that
         // holds the connection, or whatever squatted the port after a DHCP
         // re-lease — answers `/status` with a 200 and then never finishes.
-        // `fullStatus` never returns, `reconcile`'s inFlight flag stays true,
-        // and config push, verdict exchange and the hub index pull are all
-        // silent no-ops until the app is force-stopped. This is the server's
-        // own REQUEST_DEADLINE_MS pointed the other way.
+        // `fullStatus` never returns, `reconcile` never lets go of the sweep
+        // (ConfigSync's SweepGate), and config push, verdict exchange and the
+        // hub index pull are all silent no-ops until the app is force-stopped.
+        // This is the server's own REQUEST_DEADLINE_MS pointed the other way.
         .callTimeout(LAN_CALL_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .build()

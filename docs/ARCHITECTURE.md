@@ -71,7 +71,8 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         read through peekBody), re-discovery sweep.
 │   │                         See docs/LAN-API.md.
 │   ├── ConfigSync.kt         The config reconcile, off the ViewModel: the backstop
-│   │                         behind Settings.pushAll
+│   │                         behind Settings.pushAll; SweepGate, so a nudge that
+│   │                         lands mid-sweep is owed a pass (guard 95)
 │   ├── ConfigSyncWorker.kt   The same sweep on a schedule, so a device nobody opens
 │   │                         still converges
 │   ├── CatalogueSweep.kt     A parent's phone screening the hub's catalogue: after the
