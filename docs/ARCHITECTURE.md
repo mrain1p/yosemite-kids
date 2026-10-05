@@ -316,7 +316,8 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 ├── CatalogueQueue.kt   The hub's catalogue as the rows still waiting for a
 │                       verdict (KidFilter.awaits, one note per uploader), the
 │                       /index-unscreened wire shape, and CatalogueSpend, what
-│                       screening it has cost in calls and tokens
+│                       screening it has cost in calls and tokens, and
+│                       CatalogueWords, what both faces say about it (guard 91)
 ├── SearchRank.kt / SearchOrder.kt   How good a hit is for this child, and the
 │                       orders the results screen can honestly offer, with their
 │                       words (label); "Newest" since the index kept its dates
@@ -347,6 +348,10 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubMedia.kt         Ranges, content types, the stream and segment slots
 ├── HubPolicy.kt        The one answer to "may this child play this video"; its
 │                       clock half is ScreenTime.decide over the kid's web sitting
+├── HubCatalogue.kt     The catalogue a parent's phone screens for the browser:
+│                       rows leased ten minutes at a time, the answer to a
+│                       lease adopted over a stale verdict, and the console's
+│                       count of what is still hidden (guard 91)
 ├── HubQr.kt            The claim QR the console draws
 ├── HubSavedLists.kt    The kid's four lists, over :crawl's store
 ├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump
@@ -620,6 +625,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what blocking or allowing one video for some kids does | `VideoRulings` in `:core` (`VideoRulingsTest`) ← the review queue's `onAllow`/`onBlock` in `Settings.kt` (the long-press dialog opens on `VideoRulings.allowedKids`/`blockedKids`, its note is `rulingNote` in `SettingsAi.kt`) and `HubWeb.rule` ← `POST /api/rule` from the console's buttons and chips, which draw `allowFor`/`blockFor` from `/api/state` (`HubRuleTest`, guard 87). The conversion's words are `SettingsSurface.RULING_SPLIT_NOTE` |
 | Change what a first run does, or what a new kid starts with | `FirstKid` in `:core` (`FirstKidTest`): `migrate` (a kid-less config holding rules, blocked times or a screening age becomes one kid called "Kid", once; anything else invents nobody), `adopt` (the first kid takes the house rules, the family keeps its pause), `newKid` (a later kid starts with the first kid's rules). Phone: `AdminScreen`'s `loadedConfig`, `FirstKidCard` on the Settings root and `KidsSection`'s add row in `KidsSettings.kt`, "Same rules as" on `KidPage`. Hub: `FirstKid.seated` in `HubWeb.applyPatch` when a patch names `profiles` (`HubWebTest`) |
 | Change what a kid is allowed to see | `KidFilter` in `:crawl` — the parent's blocks (`Whitelist.blockedIdsFor`), the minimum length and `Screening.isVisible`, the one row rule every shelf, both player rows, search and the hub's `catalogueFor`/`mayPlay` run (`KidFilterTest`, guard 46); which channels is `visibleTo`, joined to tiles by `KidReach.tilesFor`. `Screening.isVisible` / `needsScreening` is the verdict half (`ScreeningVisibilityTest`); `:app`'s `Screener` owns only the mutable state, the batching and the retries |
+| Change how the hub's catalogue is screened | `CatalogueQueue` in `:crawl` (what still waits for a verdict, through `KidFilter.awaits`, and the `/index-unscreened` wire), `HubCatalogue` (the leases, `answers` — the adoption `POST /verdicts` asks — and the console's count), `KidFilter.familyNotes` (one note per uploader, memoised by `HubPolicy.notes` for the browser's shelves too), `CatalogueWords` (every sentence the console card says; guard 91) |
 | Change what happens when a kid is deleted | `KidRefs` in `:core` `Whitelist.kt` (the rule: a list that loses its last kid becomes `PROFILE_NONE`, Reserved, never everyone) and `Whitelist.withKidRefsTo`; its two callers are `ConfigStamp.stamped` (every write, every face) and `ConfigMerge.scrubReferences` (every merge), held to one answer by `DeletedKidTest` and to the rule by guard 85. The phone's Reserved tab is `SourceFilter.Reserved` in `SettingsChannels.kt`, the chips' arithmetic `kidChipsOn`/`kidChipsToggle` in `KidsSettings.kt`; the console reads `state.reserved` from `HubWeb.state`; the words are `SettingsSurface.RESERVED_*` and `KID_REMOVAL_NOTE` |
 | Change the You tab | `YouScreen.kt`, `MainViewModel.youShelves` / `openYou` |
 | Change the television's rail (a stop, its widths, the time card) | `TvNavRail.kt` (`RailStop`, `railStopFor`, the two widths — `TvNavRailTest` pins what still fits beside them), wired in `YosemiteScreen.kt` (`railShown`, the asymmetric gutter, the page's focus group). Guard 35 holds the focus-modifier order the collapse depends on |

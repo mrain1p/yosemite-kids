@@ -163,6 +163,9 @@ class HubPolicy(
         /** The kid's sitting in the browser reached its cap and its break is running. */
         const val BREAK = "break"
         const val OUT_OF_TIME = "out-of-time"
+
+        /** The longest [notes] is kept without reading the noted channels' rows again. */
+        const val NOTES_MS = 60_000L
     }
 
     /**
@@ -351,8 +354,8 @@ class HubPolicy(
             } else {
                 no(UNKNOWN_VIDEO, "this hub has never indexed that video")
             }
-        val (entry, indexed) = hit
-        return rowRefusal(filter.withNotes(notesFor(entry, listOf(indexed))), indexed)
+        val (_, indexed) = hit
+        return rowRefusal(filter.withNotes(notes(config)), indexed)
     }
 
     /**
@@ -366,17 +369,33 @@ class HubPolicy(
         KidFilter.of(config, kidId, limits, screening)
 
     /**
-     * [entry]'s note keyed by every uploader name its [rows] carry.
-     * `Screening.isVisible` looks a note up by the row's uploader name, and
-     * one entry's note covers every video on it — a playlist's included,
-     * whoever uploaded them. Building the family-wide map would need the
-     * resolved name of every source, which this box does not hold, and would
-     * answer the same question for these rows.
+     * The family's channel notes, one per uploader (`KidFilter.familyNotes`):
+     * the phone's rule, so a verdict minted on either face is current or
+     * stale on both, and the catalogue queue (HubCatalogue) judges currency
+     * with this same map.
+     *
+     * Each entry's note used to cover the rows it was found on, a playlist's
+     * included, so a video on a noted channel and on a parent's playlist had
+     * two current notes at once: one verdict could satisfy only one of them,
+     * and the browser hid it from whichever shelf the other one drew. A
+     * playlist's note now covers nothing, as on the phone.
+     *
+     * Kept while neither the family's sources nor the index's states have
+     * moved, and for at most [NOTES_MS]: it reads every noted channel's rows,
+     * and `mayPlay` asks on every media chunk. The time bound is for a
+     * channel renamed on YouTube, which moves its rows' uploader name
+     * without moving a count.
      */
-    private fun notesFor(entry: WhitelistEntry, rows: List<ChannelIndex.IndexedVideo>): Map<String, String> {
-        val note = entry.aiNote?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyMap()
-        return rows.mapTo(HashSet()) { it.channelName }.associateWith { note }
+    fun notes(config: Whitelist): Map<String, String> {
+        val at = now()
+        val key = config.sources to index.allStates()
+        notesMemo?.let { (k, t, map) -> if (k == key && at - t in 0 until NOTES_MS) return map }
+        return KidFilter.familyNotes(config, index::loadSource).also { notesMemo = Triple(key, at, it) }
     }
+
+    @Volatile
+    private var notesMemo: Triple<Pair<List<WhitelistEntry>, Map<String, ChannelIndex.SourceState>>, Long, Map<String, String>>? =
+        null
 
     /**
      * A row's refusal as this hub's reason code: `KidFilter`'s three answers,
@@ -417,11 +436,9 @@ class HubPolicy(
      */
     fun catalogueFor(kidId: String?): List<VisibleSource> {
         val config = runCatching { store.load() }.getOrNull() ?: return emptyList()
-        val base = filterFor(config, config.limitsFor(kidId), kidId)
+        val filter = filterFor(config, config.limitsFor(kidId), kidId).withNotes(notes(config))
         return config.sources.filter { it.visibleTo(kidId) }.map { entry ->
-            val all = index.loadSource(entry.id)
-            val filter = base.withNotes(notesFor(entry, all))
-            VisibleSource(entry, all.filter(filter::passes))
+            VisibleSource(entry, index.loadSource(entry.id).filter(filter::passes))
         }
     }
 

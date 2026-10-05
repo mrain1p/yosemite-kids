@@ -99,7 +99,8 @@ keeps:
   token;
 - `secrets.json` — the AI key;
 - `usage.json` — the watch ledger (below);
-- `screening.json` — the AI verdicts;
+- `screening.json` — the AI verdicts: every phone's, and the catalogue's that a
+  parent's phone screened for the browser, up to 24,000;
 - `browsers.json` — every browser claimed for the kid app;
 - `kid-history.json`, `kid-searches.json` and `kid-lists/` — a browser
   child's progress, recent searches and saved lists;
@@ -367,8 +368,15 @@ needs no copy of the family's feed to draw one. It is also why the queue is
 empty on a hub nobody has synced with yet, and why it fills up on its own once
 a phone has.
 
-One thing the phone shows and this cannot: "12 still being screened". That
-count is measured against a device's cached feed, and the hub has none.
+The "still being screened" count is the one each face measures against what
+it holds. The phone's is its cached feed. The hub's is its own catalogue, on
+the card *The hub's catalogue* below the queue: how many indexed videos the
+browser cannot show yet because no verdict covers them, which phone is
+screening them and when it last asked, or that nobody is. With screening on,
+the browser shows a video only once a verdict clears it, and this box mints
+none: a parent's phone asks the hub for the unscreened videos, screens them
+with its own key and sends the verdicts back (`GET /index-unscreened` in
+`docs/LAN-API.md`).
 
 **This page makes third-party requests, and it is the only page here that
 does.** The thumbnails are loaded by *your browser*, directly from YouTube's

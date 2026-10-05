@@ -8,6 +8,7 @@ import io.yosemitekids.app.data.ChannelIndex
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.yosemitekids.app.data.BackupFile
+import io.yosemitekids.app.data.CatalogueQueue
 import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.ScreeningStore
@@ -50,11 +51,15 @@ class HubServer(
      */
     private val index: ChannelIndex = ChannelIndex(File(dataDir, "search-index")),
     /**
-     * The AI verdicts this hub holds. Not screened here — the hub reaches
-     * YouTube and nothing else (guard 7) — but pushed here by every phone on
-     * every sweep, which is what the review queue on the admin page is built
-     * from. Same file name a device uses, so a copy taken off either box reads
-     * on the other.
+     * The AI verdicts this hub holds. Never minted on this box — the hub
+     * reaches YouTube and nothing else (guard 7). They are written by two
+     * things: every phone's push on every sweep, which is what the review
+     * queue on the admin page is built from, and the answers a parent's
+     * phone sends for the catalogue rows this hub handed it to screen
+     * ([HubCatalogue]). So the store keeps [ScreeningStore.HUB_KEEP] where a
+     * device keeps four thousand, and a device is handed only what devices
+     * traded (`GET /verdicts`). Same file name a device uses, so a copy taken
+     * off either box reads on the other.
      *
      * Taken from [store]'s own directory rather than from [dataDir], which is
      * a display string the caller may pass anything for: `Main` never passes
@@ -63,7 +68,8 @@ class HubServer(
      * would be silently absent from every backup of the volume, and the queue
      * would empty itself on the next container move with nothing to say why.
      */
-    private val screening: ScreeningStore = ScreeningStore(File(store.dataDir, "screening.json")),
+    private val screening: ScreeningStore =
+        ScreeningStore(File(store.dataDir, "screening.json"), keep = ScreeningStore.HUB_KEEP),
     /** The election and the crawl, for the Devices page to report on. Null in tests that have neither. */
     private val master: HubMaster? = null,
     private val crawl: HubCrawl? = null,
@@ -127,6 +133,14 @@ class HubServer(
         now = now
     )
     private val meter: HubWatchMeter = HubWatchMeter(ledger, rulesFor = { kid -> policy.sittingRules(kid) }, now = now)
+
+    /**
+     * The catalogue a parent's phone screens for the browser: what waits, who
+     * holds which rows, and the console's count. Its notes are [policy]'s,
+     * so the rows it hands out are judged under the notes the browser's
+     * shelves test them against.
+     */
+    private val catalogue = HubCatalogue(index, screening, notes = policy::notes, now = now)
 
     /** Is a child watching in a browser right now? The crawl asks before it takes YouTube's attention. */
     fun anyoneWatching(): Boolean = meter.anyoneWatching()
@@ -212,6 +226,9 @@ class HubServer(
     /** Bounded and anchored: the id names a file under the data dir. Same alphabet and length as a device's /index. */
     private val sourceId = Regex("(?:^|&)source=([A-Za-z0-9_-]{1,64})(?:&|$)")
 
+    /** `/index-unscreened`'s batch size: three digits at most, clamped to a batch after. */
+    private val limitParam = Regex("(?:^|&)limit=([0-9]{1,3})(?:&|$)")
+
     /**
      * The static half of the admin GUI: what makes it installable.
      *
@@ -262,6 +279,13 @@ class HubServer(
         // app's one importer reads both.
         s.createContext("/index-status") { ex -> guarded(ex) { indexStatus(ex) } }
         s.createContext("/index") { ex -> guarded(ex) { indexSource(ex) } }
+        // The index rows no current verdict covers, leased to a parent's
+        // phone that turned on "Also screen the hub's catalogue". Hub-only:
+        // no device answers it, so guards 22 and 29 never see it, and guard
+        // 91 holds the handler to authorised(ex) and the parents-only check.
+        // Longer than "/index", so the JDK's longest-prefix match sends it
+        // here; a hub older than this answers it from "/index" with a 400.
+        s.createContext("/index-unscreened") { ex -> guarded(ex) { indexUnscreened(ex) } }
         // Verdict sharing, both ways, exactly as a device speaks it. A video
         // is billed to the AI once per rules version by whichever device sees
         // it first, and until now the hub was the one peer that answered the
@@ -453,6 +477,39 @@ class HubServer(
     }
 
     /**
+     * `GET /index-unscreened?limit=0..30` — up to a batch of the catalogue's
+     * rows no current verdict covers, each leased to the caller for ten
+     * minutes, and how many wait in all ([HubCatalogue.lease]).
+     *
+     * A parent's phone only. The rows are handed out to be screened with the
+     * family's key, which only a PARENT enrolment is ever given (`GET
+     * /config`); a television that leased rows would sit on them unscreened
+     * for the length of the lease. `limit=0` counts and leases nothing,
+     * which is how the phone's AI page says what waits before a parent opts
+     * in. A GET that leases is a GET that changes state, and that is safe
+     * here only because nothing reaches it without an enrolled parent's
+     * `X-Token`, which no browser holds.
+     *
+     * The caller is named by its enrolment, so the console can say which
+     * phone is screening.
+     */
+    private fun indexUnscreened(ex: HttpExchange) {
+        if (ex.requestMethod != "GET") return respond(ex, 405, "no")
+        if (!authorised(ex)) return
+        val token = enrolmentOf(ex)
+        if (tokens.kindOf(token) != HubTokens.Kind.PARENT) return respond(ex, 403, JSONObject().put("error", "parents only").toString())
+        // A config that will not parse reads as a family with no channels:
+        // an empty queue, which a phone would take as "nothing to screen".
+        if (store.degraded()) return respond(ex, 503, JSONObject().put("error", "config-unreadable").toString())
+        val config = runCatching { store.load() }.getOrNull()
+            ?: return respond(ex, 503, JSONObject().put("error", "no config").toString())
+        val limit = limitParam.find(ex.requestURI.rawQuery.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            ?.coerceIn(0, CatalogueQueue.BATCH) ?: CatalogueQueue.BATCH
+        val page = catalogue.lease(config, tokens.nameOf(token) ?: "a parent's phone", limit)
+        respond(ex, 200, CatalogueQueue.toJson(page))
+    }
+
+    /**
      * This hub's verdicts for the rules the family is on now, and a peer's
      * merged in.
      *
@@ -465,6 +522,17 @@ class HubServer(
      * exchange settles instead of ping-ponging — the one exception being a
      * peer's deep (pre-play) verdict over this box's title-only one, which is
      * one-way and therefore cannot loop either.
+     *
+     * And one narrower exception: the catalogue's answer to a row this hub
+     * leased, under that lease's rules and note, over a held verdict a note
+     * edit made stale ([HubCatalogue.answers]). Without it a note edit was a
+     * paid loop — re-queued, re-screened, refused. The lease is this hub's
+     * own record of the question, so it only ever moves toward the config
+     * this hub holds.
+     *
+     * A GET hands a device only what devices traded, never the catalogue's
+     * verdicts: a device cannot hold the catalogue, and importing it would
+     * trim away its own feed verdicts, which it would then pay for again.
      */
     private fun verdicts(ex: HttpExchange) {
         if (!authorised(ex)) return
@@ -473,10 +541,13 @@ class HubServer(
         // the honest answer rather than a 500.
         val rules = runCatching { store.load().ai.rulesVersion }.getOrDefault(0)
         when (ex.requestMethod) {
-            "GET" -> respond(ex, 200, screening.exportJson(rules))
+            "GET" -> respond(ex, 200, screening.exportJson(rules, forDevices = true))
             "POST" -> {
                 val body = readBody(ex) ?: return respond(ex, 413, "too large")
-                val fresh = screening.importJson(body, rules)
+                val fresh = screening.importJson(body, rules, supersedes = catalogue::answers)
+                // The console's count walks the index; a verdict that landed
+                // changed it, so the next poll walks again.
+                if (fresh > 0) catalogue.invalidate()
                 if (fresh < 0) respond(ex, 400, JSONObject().put("error", "bad verdicts").toString())
                 else respond(ex, 200, JSONObject().put("merged", fresh).toString())
             }
@@ -793,6 +864,7 @@ class HubServer(
                 HubWeb.state(
                     store, tokens, dataDir, now(), index, screening, master, crawl, startedAt,
                     browsers = browsers, reports = reports, policy = policy,
+                    catalogue = catalogue,
                     recoveryPinned = !envAdminToken.isNullOrBlank()
                 )
             )

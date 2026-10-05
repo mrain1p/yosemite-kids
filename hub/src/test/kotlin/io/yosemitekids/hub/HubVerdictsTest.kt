@@ -139,6 +139,27 @@ class HubVerdictsTest {
         assertNotNull(ScreeningStore(file).get("abc12345"))
     }
 
+    @Test
+    fun catalogueVerdictsStayOffTheDeviceExport() {
+        // The catalogue's verdicts are the hub's own, tens of thousands of
+        // them: a device that imported them would trim away its own feed
+        // verdicts and pay to screen those again.
+        val device = enrol("Mum's phone")
+        val catalogue = ScreeningStore.toWire(
+            mapOf(
+                "cat12345" to ScreeningStore.Entry(
+                    AiScreener.Verdict.ALLOW, "", "", "", null, rules, clock, catalogue = true
+                )
+            )
+        )
+        assertEquals(1, JSONObject(post("/verdicts", catalogue, device).second).getInt("merged"))
+        assertEquals(1, JSONObject(post("/verdicts", verdictJson("abc12345", rules), device).second).getInt("merged"))
+        val handed = JSONObject(getAs("/verdicts", device).second)
+        assertTrue(handed.has("abc12345"))
+        assertFalse("a catalogue verdict reached a device", handed.has("cat12345"))
+        assertNotNull("but the hub kept it", ScreeningStore(File(dir, "screening.json")).get("cat12345"))
+    }
+
     // --- who may ask -------------------------------------------------------
 
     @Test

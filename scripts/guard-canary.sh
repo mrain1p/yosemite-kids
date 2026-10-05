@@ -805,6 +805,13 @@ canary 90 "$PAIRING" \
   "LanClient.leave no longer names" \
   'sed -i "s/val path = if (device.isHub) \"\/unenrol\" else \"\/admin-leave\"/val path = \"\/admin-leave\"/" "$PAIRING"'
 
+# The hub handing its catalogue to any enrolment: a television that leased
+# rows would sit on them unscreened, and it holds no key to screen with.
+canary 91 "$HUBSRV" \
+  "the hub handing its catalogue to a device that cannot screen it" \
+  "no longer refuses a caller that is not a parent" \
+  'sed -i "s/!= HubTokens.Kind.PARENT) return respond(ex, 403/!= null) return respond(ex, 403/" "$HUBSRV"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

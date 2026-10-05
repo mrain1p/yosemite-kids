@@ -3376,6 +3376,48 @@ if grep -qE "[{,] *approve *:" hub/src/main/resources/web/index.html; then
   guard_fail "the console posts an approval again. A code is approved by the joining phone; the console's pending list is read-only."
 fi
 
+# 91. The hub's catalogue is screened from one queue, by a screener a parent turned on, and the console says how much is still hidden.
+#     With screening on, the browser draws from the index and fails closed on
+#     a missing verdict, and the hub mints none: a catalogue nobody screens is
+#     an empty page, and a queue that loops spends the parent's money every
+#     quarter hour. A parent's phone that opted in leases rows from GET
+#     /index-unscreened and posts the verdicts back through /verdicts.
+#     (a) One queue, on the one row rule: CatalogueQueue.waiting builds its
+#     filters with KidFilter.of and asks KidFilter.awaits, and nothing on the
+#     hub decides "still needs screening" for itself, or the console's count
+#     and the screeners disagree. (b) Only a parent's enrolment is handed
+#     rows: the route is registered, its handler calls authorised(ex), and it
+#     refuses any other kind - guards 22 and 29 walk only routes a device also
+#     answers, so this hub-only route is nobody else's. (d) The count reaches
+#     the console. Clause (c), the phone's side, lands with the phone.
+cq_src=crawl/src/main/kotlin/io/yosemitekids/app/data/CatalogueQueue.kt
+hubsrv91=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
+[ -f "$cq_src" ] || guard_fail "$cq_src is gone; guard 91 is blind. The hub's catalogue queue lives there."
+#    (a)
+cq_body=$(awk 'index($0, "    fun waiting(") == 1 { f = 1 } f { print } f && /^    }/ { exit }' "$cq_src" | grep -vE "^[[:space:]]*(//|[*])" || true)
+[ -n "$cq_body" ] || guard_fail "guard 91 cannot find CatalogueQueue.waiting( in $cq_src; it is blind."
+grep -qF "KidFilter.of(" <<<"$cq_body" ||
+  guard_fail "CatalogueQueue.waiting no longer builds its filters with KidFilter.of(. A second spelling of who may see a row lets the queue and the browser disagree, and the parent pays to screen videos no child is shown."
+grep -qF ".awaits(" <<<"$cq_body" ||
+  guard_fail "CatalogueQueue.waiting no longer asks KidFilter.awaits(. What still needs a verdict is decided where what may be shown is decided."
+cq_twice=$(grep -rlF "Screening.needsScreening(" hub/src/main/kotlin | tr "\n" " " || true)
+[ -z "$cq_twice" ] ||
+  guard_fail "the hub decides what still needs screening outside CatalogueQueue (in $cq_twice). One queue, or the console's count and the screeners disagree."
+#    (b)
+grep -qF "createContext(${q}/index-unscreened${q}) { ex -> guarded(ex) { indexUnscreened(ex) } }" "$hubsrv91" ||
+  guard_fail "the hub no longer registers /index-unscreened to indexUnscreened(ex). Without it a parent's phone that opted in has nothing to screen, and the browser's catalogue stays hidden."
+iu_body=$(awk 'index($0, "    private fun indexUnscreened(ex: HttpExchange)") == 1 { f = 1 } f { print } f && /^    }/ { exit }' "$hubsrv91" | grep -vE "^[[:space:]]*(//|[*])" || true)
+[ -n "$iu_body" ] || guard_fail "guard 91 cannot find indexUnscreened(ex: HttpExchange) in $hubsrv91; it is blind."
+grep -qF "authorised(ex)" <<<"$iu_body" ||
+  guard_fail "the hub answers /index-unscreened without calling authorised(ex). Guard 29 covers only routes a device also answers; this one is the hub's own."
+grep -qF "!= HubTokens.Kind.PARENT) return respond(ex, 403" <<<"$iu_body" ||
+  guard_fail "/index-unscreened no longer refuses a caller that is not a parent's phone. Only a parent's phone is handed the key to screen with; a television that leased rows would sit on them unscreened."
+#    (d)
+grep -qF ".put(${q}catalogue${q}" hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt ||
+  guard_fail "GET /api/state no longer carries the catalogue block. The console is where a household learns how many of the hub's videos are hidden for want of a verdict."
+grep -qF "state.catalogue" hub/src/main/resources/web/index.html ||
+  guard_fail "index.html no longer reads state.catalogue, so the hidden count reaches nobody."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

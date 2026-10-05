@@ -221,6 +221,31 @@ class HubPolicyTest {
     }
 
     @Test
+    fun `a channel's note covers its videos on a playlist too, and a playlist's note covers nothing`() {
+        // One note per uploader (KidFilter.familyNotes), the phone's rule. A
+        // video on a noted channel and on a parent's playlist used to have two
+        // current notes at once, so one verdict could clear only one shelf -
+        // and the catalogue queue would have screened it again for the other.
+        val playlist = WhitelistEntry(
+            "PL1", "https://youtube.com/playlist?list=PL1", "Mixtape", SourceKind.PLAYLIST,
+            aiNote = "no toys"
+        )
+        val noted = listOf(kids.copy(aiNote = "no slime"), playlist, teen)
+        val p = setUp(ai = ai, sources = noted)
+        index.addVideos(
+            "PL1",
+            listOf(ChannelIndex.IndexedVideo("vvvvvvvvvv1", "A video", "SciShow Kids", null, 600, "PL1")),
+            complete = true
+        )
+        screening.putAll(allowUnder("no slime"))
+        val shelves = p.catalogueFor(leoId).associate { it.entry.id to it.videos.map { v -> v.videoId } }
+        assertTrue("vvvvvvvvvv1" in shelves.getValue("UC1"))
+        assertTrue("the playlist's shelf judges by the uploader's note", "vvvvvvvvvv1" in shelves.getValue("PL1"))
+        assertTrue(p.mayPlay(leoId, "vvvvvvvvvv1").allowed)
+        assertEquals(mapOf("SciShow Kids" to "no slime"), p.notes(store.load()))
+    }
+
+    @Test
     fun `an ALLOW judged under no note is stale once the channel has one, on both paths`() {
         // Its own setUp, so its own verdict file: see the rules-version test
         // below for why one file is never rewritten in place here.

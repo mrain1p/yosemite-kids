@@ -290,3 +290,109 @@ data class CatalogueSpend(val calls: List<Call> = emptyList()) {
         }
     }
 }
+
+/**
+ * What both faces say about the hub's catalogue: the console's card, which
+ * the hub renders into `/api/state` so the page builds no sentence of its
+ * own, and the phone's AI page. One set of words, because a parent reads
+ * both, and one count said two ways reads as two counts. Parent words, in
+ * the voice skill's sense: what is true, about which thing, and what to do.
+ */
+object CatalogueWords {
+
+    const val TITLE = "The hub's catalogue"
+    const val HINT = "Videos the browser can show once they are screened. Nothing here asks YouTube for anything."
+    const val OFF = "Screening is off, so the browser shows every video the hub has indexed."
+    const val NO_INDEX = "No catalogue yet. The hub builds one once a phone or television pulls its search index."
+    const val ALL_SCREENED = "Every video on the hub has a verdict under your current rules."
+    const val NOBODY = "No phone is screening them. On a parent's phone, open Content screening and turn on " +
+        "Also screen the hub's catalogue."
+    const val HUB_SCREENS = "Your hub screens its own catalogue, so this phone has nothing to do."
+    const val NOT_A_PARENT = "The hub knows this phone as a television. Disconnect it from the hub, then join " +
+        "again from Devices, to screen its catalogue."
+    const val HUB_OLDER = "Your hub is older than this phone. Update its image to screen its catalogue from here."
+    const val HUB_SILENT = "The hub did not answer. This phone asks again when it next syncs."
+    const val OUT_OF_STEP = "This phone and the hub are on different screening rules until they next sync."
+
+    private val gapMinutes = CatalogueQueue.MIN_GAP_MS / 60_000L
+
+    /** "1,234 videos on the hub are hidden from the browser until they are screened." */
+    fun hidden(waiting: Int): String =
+        if (waiting == 1) "1 video on the hub is hidden from the browser until it is screened."
+        else "${grouped(waiting.toLong())} videos on the hub are hidden from the browser until they are screened."
+
+    /** What screening [waiting] would take from one phone: "About 42 calls, roughly 11 hours at one every 15 minutes." */
+    fun estimate(waiting: Int): String {
+        val calls = (waiting + CatalogueQueue.BATCH - 1) / CatalogueQueue.BATCH
+        if (calls <= 1) return "About one call."
+        return "About ${grouped(calls.toLong())} calls, roughly ${span(calls * gapMinutes)} at one every $gapMinutes minutes."
+    }
+
+    /** The hub stopped offering rows at [ceiling] current verdicts. */
+    fun full(ceiling: Int): String =
+        "The hub holds as many verdicts as it keeps (${grouped(ceiling.toLong())}). " +
+            "Removing channels nobody watches makes room."
+
+    /** A phone that took rows within the last hour, named by its enrolment. */
+    fun volunteer(name: String, agoMs: Long): String =
+        "$name screens ${CatalogueQueue.BATCH} every $gapMinutes minutes, and last asked ${ago(agoMs)}."
+
+    /** A phone that took rows once and has not asked for over an hour. */
+    fun lastAsked(name: String, agoMs: Long): String = "$name last asked ${ago(agoMs)}."
+
+    fun setAside(n: Int): String {
+        val times = CatalogueQueue.MAX_LEASES_PER_DAY
+        return if (n == 1) "1 came back unscreened $times times and waits a day before it is offered again."
+        else "${grouped(n.toLong())} came back unscreened $times times and wait a day before they are offered again."
+    }
+
+    /** The console's one-line summary of the screening page, when nothing waits for a parent's OK. */
+    fun short(waiting: Int): String = "On · ${grouped(waiting.toLong())} not yet screened"
+
+    /**
+     * "This phone, last 7 days: 12 calls · 360 videos · 41,200 tokens sent, 9,800 received."
+     * Tokens only when the provider reported them, and the failures only when there were any.
+     */
+    fun spend(who: String, days: Int, t: CatalogueSpend.Totals): String {
+        val window = if (days == 1) "last 24 hours" else "last $days days"
+        if (t.calls == 0) return "$who, $window: no calls."
+        val parts = ArrayList<String>()
+        parts += plural(t.calls, "call") + if (t.failed > 0) " (${t.failed} failed)" else ""
+        parts += plural(t.videos, "video")
+        if (t.tokensIn != null || t.tokensOut != null) {
+            parts += "${grouped(t.tokensIn ?: 0)} tokens sent, ${grouped(t.tokensOut ?: 0)} received"
+        }
+        return "$who, $window: ${parts.joinToString(" · ")}."
+    }
+
+    /** "just now", "3 minutes ago", "5 hours ago", "2 days ago": an elapsed time, never a date. */
+    fun ago(ms: Long): String {
+        val minutes = ms / 60_000L
+        return when {
+            minutes < 1 -> "just now"
+            minutes < 60 -> plural(minutes.toInt(), "minute") + " ago"
+            minutes < 48 * 60 -> plural((minutes / 60).toInt(), "hour") + " ago"
+            else -> plural((minutes / (24 * 60)).toInt(), "day") + " ago"
+        }
+    }
+
+    /** 1234567 as "1,234,567", whatever locale the box or the phone is in. */
+    fun grouped(n: Long): String {
+        val digits = kotlin.math.abs(n).toString()
+        val out = StringBuilder()
+        digits.forEachIndexed { i, c ->
+            if (i > 0 && (digits.length - i) % 3 == 0) out.append(',')
+            out.append(c)
+        }
+        return if (n < 0) "-$out" else out.toString()
+    }
+
+    private fun plural(n: Int, word: String): String =
+        if (n == 1) "1 $word" else "${grouped(n.toLong())} ${word}s"
+
+    private fun span(minutes: Long): String = when {
+        minutes < 60 -> "$minutes minutes"
+        minutes < 48 * 60 -> plural(((minutes + 30) / 60).toInt(), "hour")
+        else -> plural(((minutes + 12 * 60) / (24 * 60)).toInt(), "day")
+    }
+}

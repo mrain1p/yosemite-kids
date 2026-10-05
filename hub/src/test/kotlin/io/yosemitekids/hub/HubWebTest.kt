@@ -955,6 +955,28 @@ class HubWebTest {
         return code to text
     }
 
+    // --- the catalogue card, on Content screening -----------------------
+
+    @Test
+    fun theStateCarriesTheCatalogueBlockAndItsSentences() {
+        // A hub built without a catalogue says null, which the page renders
+        // as no card; with one, the numbers and the hub's own sentences.
+        assertTrue(JSONObject(HubWeb.state(store, tokens, "/data", clock)).isNull("catalogue"))
+        val dir = tmp.newFolder("catalogue")
+        val index = ChannelIndex(File(dir, "search-index"))
+        val screening = io.yosemitekids.app.data.ScreeningStore(File(dir, "screening.json"))
+        val c = HubCatalogue(index, screening, notes = { emptyMap() }) { clock }
+        val block = JSONObject(HubWeb.state(store, tokens, "/data", clock, index, screening, catalogue = c))
+            .getJSONObject("catalogue")
+        for (key in listOf("on", "indexed", "waiting", "full", "setAside", "ceiling", "batch", "gapMinutes", "lines", "title", "hint")) {
+            assertTrue("catalogue.$key", block.has(key))
+        }
+        assertEquals(io.yosemitekids.app.data.CatalogueQueue.CEILING, block.getInt("ceiling"))
+        assertEquals(io.yosemitekids.app.data.CatalogueQueue.BATCH, block.getInt("batch"))
+        assertEquals(15, block.getInt("gapMinutes"))
+        assertEquals(io.yosemitekids.app.data.CatalogueWords.OFF, block.getJSONArray("lines").getString(0))
+    }
+
     // --- the search index, on the console's Search index card ----------
 
     @Test

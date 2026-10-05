@@ -3770,6 +3770,54 @@ if ((Get-Content "hub/src/main/resources/web/index.html" -Raw) -cmatch '[{,] *ap
     Fail-Guard "the console posts an approval again. A code is approved by the joining phone; the console's pending list is read-only."
 }
 
+# 91. The hub's catalogue is screened from one queue, by a screener a parent turned on, and the console says how much is still hidden.
+#     (Same paragraph as check.sh: the browser fails closed on a missing
+#     verdict and the hub mints none, so a catalogue nobody screens is an
+#     empty page and a queue that loops spends the parent's money. (a) one
+#     queue, on the one row rule: KidFilter.of and KidFilter.awaits in
+#     CatalogueQueue.waiting, and no needsScreening of the hub's own; (b) the
+#     route is registered, authorised(ex), parents only; (d) the count
+#     reaches the console. (c), the phone's side, lands with the phone.)
+# Case-sensitive throughout (.Contains, -cmatch), as grep is.
+$cmt91 = '^\s*(//|\*)'
+$cqPath91 = "crawl/src/main/kotlin/io/yosemitekids/app/data/CatalogueQueue.kt"
+$hubSrvPath91 = "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt"
+if (-not (Test-Path $cqPath91)) { Fail-Guard "$cqPath91 is gone; guard 91 is blind. The hub's catalogue queue lives there." }
+#    (a)
+$cqText91 = (@(Get-Content $cqPath91) | Where-Object { $_ -cnotmatch $cmt91 }) -join "`n"
+$waiting91 = [regex]::Match($cqText91, '(?sm)^    fun waiting\(.*?^    \}')
+if (-not $waiting91.Success) { Fail-Guard "guard 91 cannot find CatalogueQueue.waiting( in $cqPath91; it is blind." }
+if (-not $waiting91.Value.Contains('KidFilter.of(')) {
+    Fail-Guard "CatalogueQueue.waiting no longer builds its filters with KidFilter.of(. A second spelling of who may see a row lets the queue and the browser disagree, and the parent pays to screen videos no child is shown."
+}
+if (-not $waiting91.Value.Contains('.awaits(')) {
+    Fail-Guard "CatalogueQueue.waiting no longer asks KidFilter.awaits(. What still needs a verdict is decided where what may be shown is decided."
+}
+$twice91 = @(Get-ChildItem -Recurse -File -Include *.kt -Path hub/src/main/kotlin | Where-Object { (Get-Content $_.FullName -Raw).Contains('Screening.needsScreening(') })
+if ($twice91.Count -gt 0) {
+    Fail-Guard "the hub decides what still needs screening outside CatalogueQueue (in $(($twice91 | ForEach-Object { $_.Name }) -join ' ')). One queue, or the console's count and the screeners disagree."
+}
+#    (b)
+$hubSrv91 = @(Get-Content $hubSrvPath91)
+if (@($hubSrv91 | Where-Object { $_.Contains('createContext("/index-unscreened") { ex -> guarded(ex) { indexUnscreened(ex) } }') }).Count -eq 0) {
+    Fail-Guard "the hub no longer registers /index-unscreened to indexUnscreened(ex). Without it a parent's phone that opted in has nothing to screen, and the browser's catalogue stays hidden."
+}
+$iu91 = [regex]::Match((@($hubSrv91 | Where-Object { $_ -cnotmatch $cmt91 }) -join "`n"), '(?sm)^    private fun indexUnscreened\(ex: HttpExchange\).*?^    \}')
+if (-not $iu91.Success) { Fail-Guard "guard 91 cannot find indexUnscreened(ex: HttpExchange) in $hubSrvPath91; it is blind." }
+if (-not $iu91.Value.Contains('authorised(ex)')) {
+    Fail-Guard "the hub answers /index-unscreened without calling authorised(ex). Guard 29 covers only routes a device also answers; this one is the hub's own."
+}
+if (-not $iu91.Value.Contains('!= HubTokens.Kind.PARENT) return respond(ex, 403')) {
+    Fail-Guard "/index-unscreened no longer refuses a caller that is not a parent's phone. Only a parent's phone is handed the key to screen with; a television that leased rows would sit on them unscreened."
+}
+#    (d)
+if (-not (Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt" -Raw).Contains('.put("catalogue"')) {
+    Fail-Guard "GET /api/state no longer carries the catalogue block. The console is where a household learns how many of the hub's videos are hidden for want of a verdict."
+}
+if (-not (Get-Content "hub/src/main/resources/web/index.html" -Raw).Contains('state.catalogue')) {
+    Fail-Guard "index.html no longer reads state.catalogue, so the hidden count reaches nobody."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

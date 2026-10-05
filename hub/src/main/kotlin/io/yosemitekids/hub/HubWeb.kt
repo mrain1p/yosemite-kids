@@ -5,6 +5,8 @@ import io.yosemitekids.app.data.MasterToken
 import io.yosemitekids.app.data.ChannelIndex
 
 import io.yosemitekids.app.data.AiScreener
+import io.yosemitekids.app.data.CatalogueQueue
+import io.yosemitekids.app.data.CatalogueWords
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ControlKind
 import io.yosemitekids.app.data.EnrolmentToken
@@ -161,6 +163,12 @@ object HubWeb {
          * the one the hub was enforcing.
          */
         policy: HubPolicy? = null,
+        /**
+         * The catalogue a parent's phone screens for the browser, for the
+         * card that says how much of it is still hidden and who is screening
+         * it. Null in tests that have none, which the page renders as no card.
+         */
+        catalogue: HubCatalogue? = null,
         /**
          * `YOSEMITE_KIDS_ADMIN_TOKEN` is set, so the recovery token is the
          * pinned one and the console must not offer to mint another: the
@@ -374,6 +382,11 @@ object HubWeb {
             // built without a verdict store at all, which the page renders as
             // "nothing here yet" rather than as an error.
             .put("review", reviewJson(screening, config))
+            // How many indexed videos the browser cannot show for want of a
+            // verdict, and who is screening them, in sentences the phone's AI
+            // page says too (CatalogueWords): the page draws them and decides
+            // nothing.
+            .put("catalogue", catalogueJson(config, index, catalogue, now))
             .put("devices", devices)
             .put("browsers", watchers)
             // What the clients reported going wrong, newest first. An empty
@@ -436,7 +449,7 @@ object HubWeb {
     /**
      * How many held-back videos the page is handed at once.
      *
-     * The store caps itself at 5000 verdicts, and a browser asked to draw five
+     * The store holds thousands of verdicts, and a browser asked to draw five
      * thousand cards with a thumbnail each — over a home LAN, from a NAS — is a
      * page nobody opens twice. A parent rules from the top; the count beside
      * the list says how much is behind it.
@@ -483,6 +496,73 @@ object HubWeb {
             // an item marked `familyBlocked`.
             .put("splitNote", SettingsSurface.RULING_SPLIT_NOTE)
     }
+
+    /**
+     * The catalogue card: how many indexed videos the browser cannot show for
+     * want of a verdict, whether the hub has stopped offering them, and which
+     * phone is screening them.
+     *
+     * Rendered here, every sentence, from CatalogueWords - the words the
+     * phone's AI page says about the same state - so the console builds none
+     * and the two faces cannot say one count two ways. A volunteer that has
+     * not asked for over an hour is not "screening": a phone turned off or a
+     * switch turned off looks exactly like that, so the card says nobody is
+     * and when that phone last asked.
+     */
+    private fun catalogueJson(
+        config: Whitelist,
+        index: ChannelIndex?,
+        catalogue: HubCatalogue?,
+        now: Long
+    ): Any {
+        catalogue ?: return JSONObject.NULL
+        val states = index?.allStates().orEmpty()
+        val indexed = config.sources.sumOf { states[it.id]?.count ?: 0 }
+        val on = config.ai.enabled
+        val s = if (on) runCatching { catalogue.summary(config) }.getOrNull() else null
+        val volunteer = catalogue.volunteer
+        val lines = ArrayList<String>()
+        when {
+            !on -> lines += CatalogueWords.OFF
+            indexed == 0 -> lines += CatalogueWords.NO_INDEX
+            s == null || s.waiting == 0 -> lines += CatalogueWords.ALL_SCREENED
+            else -> {
+                lines += CatalogueWords.hidden(s.waiting)
+                when {
+                    s.full -> lines += CatalogueWords.full(catalogue.ceiling)
+                    volunteer != null && now - volunteer.second < VOLUNTEER_FRESH_MS ->
+                        lines += CatalogueWords.volunteer(volunteer.first, now - volunteer.second)
+                    else -> {
+                        lines += CatalogueWords.NOBODY
+                        volunteer?.let { lines += CatalogueWords.lastAsked(it.first, now - it.second) }
+                    }
+                }
+            }
+        }
+        if (s != null && s.setAside > 0) lines += CatalogueWords.setAside(s.setAside)
+        return JSONObject()
+            .put("on", on)
+            .put("indexed", indexed)
+            .put("waiting", s?.waiting ?: 0)
+            .put("full", s?.full ?: false)
+            .put("setAside", s?.setAside ?: 0)
+            .put("ceiling", catalogue.ceiling)
+            .put("batch", CatalogueQueue.BATCH)
+            .put("gapMinutes", CatalogueQueue.MIN_GAP_MS / 60_000L)
+            .put(
+                "volunteer",
+                volunteer?.let { JSONObject().put("name", it.first).put("at", it.second) } ?: JSONObject.NULL
+            )
+            .put("title", CatalogueWords.TITLE)
+            .put("hint", CatalogueWords.HINT)
+            .put("lines", JSONArray(lines))
+            // The Screening row's summary on the console's home, when nothing
+            // waits for a parent's OK but videos wait for a verdict.
+            .put("line", if (s != null && s.waiting > 0) CatalogueWords.short(s.waiting) else JSONObject.NULL)
+    }
+
+    /** Four of a phone's quarter hours: a volunteer quieter than this is not screening. */
+    private const val VOLUNTEER_FRESH_MS = 60 * 60_000L
 
     private fun flaggedJson(entries: List<Pair<String, ScreeningStore.Entry>>, config: Whitelist): JSONArray =
         JSONArray().also { arr ->

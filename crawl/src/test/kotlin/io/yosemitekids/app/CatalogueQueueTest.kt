@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.AiScreener
 import io.yosemitekids.app.data.CatalogueQueue
 import io.yosemitekids.app.data.CatalogueSpend
+import io.yosemitekids.app.data.CatalogueWords
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Limits
@@ -214,5 +215,33 @@ class CatalogueQueueTest {
         assertEquals(CatalogueSpend(), CatalogueSpend.parse("garbage"))
         assertEquals(CatalogueSpend(), CatalogueSpend.parse(null))
         assertFalse(CatalogueSpend.parse(failed.toJson()).calls.last().ok)
+    }
+
+    @Test
+    fun `the words say what waits and what it would cost`() {
+        // One set of sentences for the console's card and the phone's AI page.
+        assertEquals("1,234,567", CatalogueWords.grouped(1_234_567))
+        assertEquals("999", CatalogueWords.grouped(999))
+        assertEquals(
+            "1,234 videos on the hub are hidden from the browser until they are screened.",
+            CatalogueWords.hidden(1234)
+        )
+        assertTrue(CatalogueWords.hidden(1).startsWith("1 video on the hub is hidden"))
+        assertEquals("About 42 calls, roughly 11 hours at one every 15 minutes.", CatalogueWords.estimate(1234))
+        assertEquals("About one call.", CatalogueWords.estimate(12))
+        assertTrue(CatalogueWords.full(CatalogueQueue.CEILING).contains("(20,000)"))
+        assertEquals("just now", CatalogueWords.ago(30_000))
+        assertEquals("1 minute ago", CatalogueWords.ago(60_000))
+        assertEquals("3 hours ago", CatalogueWords.ago(3 * 3_600_000L))
+        assertEquals("2 days ago", CatalogueWords.ago(2 * CatalogueSpend.DAY_MS))
+        assertEquals(
+            "This phone, last 7 days: 12 calls · 360 videos · 41,200 tokens sent, 9,800 received.",
+            CatalogueWords.spend("This phone", 7, CatalogueSpend.Totals(12, 0, 360, 41_200, 9_800))
+        )
+        assertEquals(
+            "This phone, last 24 hours: 2 calls (1 failed) · 30 videos.",
+            CatalogueWords.spend("This phone", 1, CatalogueSpend.Totals(2, 1, 30, null, null))
+        )
+        assertEquals("This phone, last 7 days: no calls.", CatalogueWords.spend("This phone", 7, CatalogueSpend.Totals(0, 0, 0, null, null)))
     }
 }

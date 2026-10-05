@@ -625,9 +625,12 @@ object SettingsSurface {
                 "GET|POST /verdicts, and a phone pushes its own to every peer " +
                 "on every sweep. And the video cache was never needed: an entry " +
                 "carries the title, channel, thumbnail and the AI's reason, " +
-                "which is the whole card. What the hub genuinely cannot show is " +
-                "the \"still screening\" count, which is measured against a " +
-                "cached feed only a device has.",
+                "which is the whole card. The \"still screening\" counts differ " +
+                "by what each face holds: a device's is measured against its " +
+                "cached feed, and the hub's is its own catalogue's - the indexed " +
+                "videos the browser cannot show for want of a verdict " +
+                "(HubCatalogue), in the words the phone's AI page uses " +
+                "(CatalogueWords).",
             controls = listOf(
                 SettingsControl(
                     "review-allowed", "Allowed anyway",

@@ -1603,6 +1603,10 @@
       return r.queueTotal + (r.queueTotal === 1 ? " video waiting" : " videos waiting") +
         " for your OK";
     }
+    // Next, what the browser cannot show yet. The hub words it (the card
+    // below says the rest), so this page builds no sentence about it.
+    var c = catalogue();
+    if (c && c.line) return c.line;
     return "On" + (ai.model ? " · " + ai.model : " · no model set");
   }
 
@@ -2593,6 +2597,8 @@
 
   function review() { return state.review || null; }
 
+  function catalogue() { return state.catalogue || null; }
+
   /**
    * A ruling, posted as the parent's answer and decided on the box.
    *
@@ -2803,6 +2809,20 @@
     return c;
   }
 
+  /**
+   * The hub's catalogue: how many indexed videos the browser cannot show for
+   * want of a verdict, and which phone is screening them. Every line is the
+   * hub's (CatalogueWords, the words the phone's AI page uses too); this
+   * draws them and decides nothing. No card on a hub built without one.
+   */
+  function cardCatalogue() {
+    var c = catalogue();
+    if (!c) return document.createDocumentFragment();
+    var out = card(c.title, c.hint);
+    (c.lines || []).forEach(function (line) { out.appendChild(el("p", "sub", line)); });
+    return out;
+  }
+
   function cardAiBlocked() {
     var r = review();
     return flaggedCard(
@@ -2830,6 +2850,7 @@
         "kid can see them."
     ));
     out.appendChild(cardReview());
+    out.appendChild(cardCatalogue());
     out.appendChild(cardAiBlocked());
 
     out.appendChild(phoneOnlyNote("Content screening"));
