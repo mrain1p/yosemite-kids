@@ -176,6 +176,45 @@ class HubTokensTest {
     }
 
     @Test
+    fun aDeviceSaysWhichBuildItIsAndTheHubKeepsIt() {
+        val t = tokens()
+        val token = t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()
+        t.noteSeen(token, "10.0.0.2", 8765, PairingToken(TV), T, build = "1.16.0")
+        assertEquals("1.16.0", t.devices().single().build)
+        // The latest, not the first: unlike the identity, a build moves once
+        // a release, and the console compares the one it runs now.
+        t.noteSeen(token, "10.0.0.2", 8765, PairingToken(TV), T, build = "1.16.1")
+        assertEquals("1.16.1", t.devices().single().build)
+    }
+
+    @Test
+    fun aBuildThatIsNotAVersionIsIgnored() {
+        // It comes off the wire and lands on the console, so it is kept only
+        // in a version's shape, and a refused one leaves the last good one.
+        val t = tokens()
+        val token = t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()
+        t.noteSeen(token, "10.0.0.2", 8765, PairingToken(TV), T, build = "<script>")
+        assertNull(t.devices().single().build)
+        t.noteSeen(token, "10.0.0.2", 8765, PairingToken(TV), T, build = "1.".repeat(20))
+        assertNull("forty characters is not a version", t.devices().single().build)
+        t.noteSeen(token, "10.0.0.2", 8765, PairingToken(TV), T, build = "1.16.0")
+        t.noteSeen(token, "10.0.0.2", 8765, PairingToken(TV), T, build = "1.16.0 ; rm")
+        assertEquals("1.16.0", t.devices().single().build)
+    }
+
+    @Test
+    fun anUnchangedBuildDoesNotRewriteTheFile() {
+        val dir = tmp.newFolder()
+        val t = HubTokens(dir)
+        val token = t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()
+        t.noteSeen(token, "10.0.0.2", 8765, PairingToken(TV), T, build = "1.16.0")
+        val file = File(dir, "devices.json")
+        val bytes = file.readBytes()
+        t.noteSeen(token, "10.0.0.2", 8765, PairingToken(TV), T + 60_000L, build = "1.16.0")
+        assertTrue("a sync that names the same build writes nothing", bytes.contentEquals(file.readBytes()))
+    }
+
+    @Test
     fun anEmptyOrUnknownTokenIsNeverEnrolled() {
         val t = tokens()
         t.approve(t.startEnrolment("TV", T)!!, T).getOrThrow()

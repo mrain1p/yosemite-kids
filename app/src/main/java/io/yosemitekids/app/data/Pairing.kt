@@ -2349,6 +2349,12 @@ object LanClient {
                 // hears under an enrolment and flags a second.
                 selfId?.takeIf { it.isNotBlank() }
                     ?.let { header("X-Device-Id", it) }
+                // And which build we are. The hub keeps it per enrolment, so
+                // its console can say when a device is newer than the hub: the
+                // one state in which a save there can drop a setting, because
+                // the hub writes the document back in its own build's shape.
+                // A claim like the two above, and a TV ignores it.
+                header("X-Device-Build", io.yosemitekids.app.BuildConfig.VERSION_NAME)
             }
             .method(method, body?.toRequestBody("application/json".toMediaType()))
             .build()

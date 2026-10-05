@@ -1587,7 +1587,11 @@ class HubServer(
                 // config.deviceProfiles by, and the only way the hub can
                 // learn it.
                 announcedId(ex),
-                now()
+                now(),
+                // And which build it runs, so the console can say when a
+                // device is newer than this hub. A claim, shaped and bounded
+                // in noteSeen; a build that does not send it records nothing.
+                build = ex.requestHeaders.getFirst("X-Device-Build")
             )
             return true
         }

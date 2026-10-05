@@ -72,7 +72,12 @@ class HubTokens(dataDir: File) {
          * failing closed here costs a parent one re-join and failing open
          * hands a credential to a television.
          */
-        val kind: Kind = Kind.DEVICE
+        val kind: Kind = Kind.DEVICE,
+        /**
+         * The build it last announced (`X-Device-Build`), or null from a build
+         * that does not say. See [noteSeen] and HubWeb.behindJson.
+         */
+        val build: String? = null
     ) {
         /** Where to reach it, or null when it has never said. */
         val address: String? get() = if (host != null && port in 1..65535) "$host:$port" else null
@@ -156,6 +161,14 @@ class HubTokens(dataDir: File) {
          * second copy appears anywhere under `hub/src`.
          */
         internal const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+        /**
+         * What a build name may look like ("1.15.0", "0.12.2-fork"). It comes
+         * off the wire from anything holding an enrolment token and lands in
+         * devices.json and on the console, so it is bounded and shaped before
+         * it is kept; anything else is ignored, not trimmed into shape.
+         */
+        private val BUILD_SHAPE = Regex("[A-Za-z0-9.+_-]{1,32}")
     }
 
     private fun read(): JSONObject = synchronized(lock) {
@@ -185,7 +198,8 @@ class HubTokens(dataDir: File) {
                     // word at all from an older one, is a device — never a
                     // parent, because the only thing this field opens is the
                     // API key.
-                    runCatching { Kind.valueOf(it.optString("kind")) }.getOrDefault(Kind.DEVICE)
+                    runCatching { Kind.valueOf(it.optString("kind")) }.getOrDefault(Kind.DEVICE),
+                    build = it.optString("build").ifBlank { null }
                 )
             }
         }
@@ -217,13 +231,19 @@ class HubTokens(dataDir: File) {
      * Each fact is recorded independently: a device whose own LAN server has
      * not bound sends no port, and must still be able to say who it is.
      *
+     * [build] is which build it runs (`X-Device-Build`), the latest one
+     * heard: unlike the identity it changes, once a release, and the console
+     * warns when a device is newer than this hub (HubWeb.behindJson). A claim
+     * like the port, so a lie moves a warning and nothing else. Kept only in
+     * [BUILD_SHAPE], and written only when it changes.
+     *
      * Written only when something actually moved, or when [Device.lastSeenAt]
      * is an hour stale. It used to be re-dated only on an address change, so
      * a television on a DHCP reservation that synced every few minutes read
      * "last here three weeks ago" on the console and counted as quiet. Every
      * sync writing would rewrite devices.json on a schedule instead.
      */
-    fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long) {
+    fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long, build: String? = null) {
         synchronized(lock) {
             val root = read()
             val arr = root.optJSONArray("devices") ?: return
@@ -249,6 +269,11 @@ class HubTokens(dataDir: File) {
                         d.put("idConflict", true)
                         moved = true
                     }
+                }
+                val b = build?.trim()?.takeIf { BUILD_SHAPE.matches(it) }
+                if (b != null && d.optString("build") != b) {
+                    d.put("build", b)
+                    moved = true
                 }
                 if (moved) write(root)
                 return

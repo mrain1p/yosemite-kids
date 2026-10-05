@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.MasterToken
 import io.yosemitekids.app.data.ChannelIndex
 
 import io.yosemitekids.app.data.AiScreener
+import io.yosemitekids.app.data.BuildSkew
 import io.yosemitekids.app.data.CatalogueQueue
 import io.yosemitekids.app.data.CatalogueWords
 import io.yosemitekids.app.data.ConfigJson
@@ -243,7 +244,10 @@ object HubWeb {
         }
 
         val devices = JSONArray()
-        tokens.devices().forEach {
+        // Read once: the rows below and the hub's own "behind" are the same
+        // list, and devices.json is a file read each time it is asked.
+        val enrolled = tokens.devices()
+        enrolled.forEach {
             devices.put(
                 JSONObject()
                     // Never the token itself. It is a bearer credential, and a
@@ -274,6 +278,9 @@ object HubWeb {
                     // enrolled before Kind existed reads "device" here, and the
                     // page says how to fix it.
                     .put("kind", it.kind.name.lowercase())
+                    // The build it last said it runs (X-Device-Build), for the
+                    // device page; "" from a build that does not say.
+                    .put("build", it.build ?: "")
             )
         }
 
@@ -407,6 +414,10 @@ object HubWeb {
                     // save here (hub/build.gradle.kts says why). This is the
                     // number to read back when a setting will not stick.
                     .put("version", HubBuild.VERSION)
+                    // A device newer than this hub has called it: the one state
+                    // in which a save here can drop a setting. Same rule and
+                    // words as the phone's (BuildSkew).
+                    .put("behind", behindJson(HubBuild.VERSION, enrolled))
                     .put("dataDir", dataDir)
                     // The one state in which the console must not be believed:
                     // a config.json that is there and will not parse reads as
@@ -1480,6 +1491,32 @@ object HubWeb {
     }
 
 
+
+    /**
+     * The newest build among the devices that have called this hub, when it
+     * is newer than this hub's own, or null. The one state in which a save on
+     * the console can cost the family a setting: HubStore.edit writes the
+     * document back through this build's model, and so do a restore, the AI
+     * key and the master heartbeat. The phone judges the same skew from its
+     * side through the same BuildSkew, so the two faces cannot disagree about
+     * whether the hub is behind, or word it differently.
+     *
+     * It is the last build each device announced, so a device that was wiped
+     * and never removed keeps naming the one it had. The banner names that
+     * device, and removing it here clears it.
+     */
+    internal fun behindJson(hubVersion: String, devices: List<HubTokens.Device>): Any {
+        val newest = devices
+            .filter { BuildSkew.older(hubVersion, it.build) }
+            .maxWithOrNull { a, b -> BuildSkew.compare(a.build, b.build) ?: 0 }
+            ?: return JSONObject.NULL
+        val build = newest.build ?: return JSONObject.NULL
+        return JSONObject()
+            .put("peer", newest.name)
+            .put("peerVersion", build)
+            .put("say", BuildSkew.hubBehind("This hub", hubVersion, newest.name, build))
+            .put("update", BuildSkew.UPDATE_HUB)
+    }
 
     internal fun pageIdOf(page: Page): String = when (page) {
         Page.KIDS -> "kids"

@@ -3,6 +3,8 @@ package io.yosemitekids.hub
 import java.io.File
 
 import io.yosemitekids.app.data.ChannelIndex
+import io.yosemitekids.app.data.BuildSkew
+import io.yosemitekids.app.data.EnrolmentToken
 
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigMerge
@@ -953,6 +955,51 @@ class HubWebTest {
         val text = (if (code in 200..299) c.inputStream else c.errorStream)
             ?.bufferedReader()?.readText().orEmpty()
         return code to text
+    }
+
+    // --- a hub older than a device that calls it ------------------------
+
+    private fun enrolled(name: String, build: String?) = HubTokens.Device(
+        token = EnrolmentToken("a".repeat(32)), name = name, enrolledAt = clock, build = build
+    )
+
+    @Test
+    fun theNewestDeviceAboveTheHubIsNamed() {
+        val behind = HubWeb.behindJson(
+            "1.15.0",
+            listOf(enrolled("TV", "1.16.0"), enrolled("Phone", "1.16.2"), enrolled("Old", "1.14.0"), enrolled("Never", null))
+        ) as JSONObject
+        assertEquals("Phone", behind.getString("peer"))
+        assertEquals("1.16.2", behind.getString("peerVersion"))
+        // The phone's sentence, from the same place, with the console's names.
+        assertEquals(BuildSkew.hubBehind("This hub", "1.15.0", "Phone", "1.16.2"), behind.getString("say"))
+        assertEquals(BuildSkew.UPDATE_HUB, behind.getString("update"))
+    }
+
+    @Test
+    fun noDeviceAboveTheHubMeansNull() {
+        assertEquals(
+            JSONObject.NULL,
+            HubWeb.behindJson("1.15.0", listOf(enrolled("Same", "1.15.0"), enrolled("Old", "1.14.0"), enrolled("Never", null)))
+        )
+        assertEquals(JSONObject.NULL, HubWeb.behindJson("1.15.0", emptyList()))
+    }
+
+    @Test
+    fun theStateCarriesTheWarningEndToEnd() {
+        val token = tokens.approve(tokens.startEnrolment("Kitchen TV", clock)!!, clock).getOrThrow()
+        tokens.noteSeen(token, "10.0.0.2", 8765, null, clock, build = "999.0.0")
+        val session = signIn()!!
+        val state = JSONObject(call("/api/state", cookie = session).second)
+        val behind = state.getJSONObject("hub").getJSONObject("behind")
+        assertEquals("Kitchen TV", behind.getString("peer"))
+        assertEquals("999.0.0", behind.getString("peerVersion"))
+        assertEquals("999.0.0", state.getJSONArray("devices").getJSONObject(0).getString("build"))
+
+        // On this hub's own build there is nothing to say.
+        tokens.noteSeen(token, "10.0.0.2", 8765, null, clock, build = HubBuild.VERSION)
+        val after = JSONObject(call("/api/state", cookie = session).second)
+        assertTrue(after.getJSONObject("hub").isNull("behind"))
     }
 
     // --- the catalogue card, on Content screening -----------------------

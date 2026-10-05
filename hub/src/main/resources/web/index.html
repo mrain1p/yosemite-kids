@@ -366,6 +366,16 @@
       want.
       <div class="line"><button id="repairedOk">Got it</button></div>
     </div>
+    <!--
+      A device newer than this hub has called it: the one state in which a
+      save on this page can drop a setting, because the hub writes the
+      family's document back in the shape its own build knows. The words come
+      from the hub (BuildSkew in :core), the sentence the phone shows too.
+    -->
+    <div class="warn" id="stalehub" hidden>
+      <strong>This hub is older than a device that syncs with it.</strong>
+      <span id="stalehubWhat"></span>
+    </div>
     <div class="warn" id="nopass" hidden>
       <strong>No password is set.</strong>
       Anyone who can read this hub's container log can administer it, and the
@@ -651,10 +661,27 @@
     hideAll();
     $("app").hidden = false;
     $("nopass").hidden = !!setup.password;
-    // Only once the state has been fetched: `configOk` absent (a hub too old
-    // to send it, or a page shown before the first refresh) must not read as
-    // "unreadable" and frighten a parent whose hub is fine.
-    $("badconfig").hidden = !(state && state.hub && state.hub.configOk === false);
+    stateBanners();
+  }
+
+  /**
+   * The banners that follow the state, set on every render rather than once
+   * at sign-in. #badconfig used to be decided in showApp() alone, which a
+   * fresh sign-in reaches before its first /api/state has landed, so a hub
+   * that could not read its settings showed no banner until a reload.
+   *
+   * Only once the state has been fetched: `configOk` absent (a hub too old
+   * to send it, or a page shown before the first refresh) must not read as
+   * "unreadable" and frighten a parent whose hub is fine, and `hub.behind`
+   * absent says nothing either way.
+   */
+  function stateBanners() {
+    var hub = state && state.hub;
+    $("badconfig").hidden = !(hub && hub.configOk === false);
+    var behind = hub && hub.behind;
+    $("stalehub").hidden = !behind;
+    // As text: the sentence carries a device's name, and a name is never markup.
+    $("stalehubWhat").textContent = behind ? behind.say + " " + behind.update : "";
   }
 
   /**
@@ -3105,6 +3132,9 @@
       ["Enrolment", dev.ref],
       ["Joined", new Date(dev.enrolledAt).toLocaleDateString()],
       ["Last here", dev.lastSeenAt ? new Date(dev.lastSeenAt).toLocaleString() : "never"],
+      // The build it last said it runs; the banner above compares the newest
+      // of these against this hub's own.
+      ["Version", dev.build || "not said yet"],
       ["Address", dev.address || "not known yet"]
     ];
     facts.forEach(function (pair) {
@@ -3479,7 +3509,9 @@
       // First, because it is the first thing to check when something on this
       // page does not behave the way the phone does: an image left behind
       // does not model the newest settings and drops them on save.
-      ["Version", state.hub.version || "unknown"],
+      ["Version", (state.hub.version || "unknown") + (state.hub.behind
+        ? " · older than " + state.hub.behind.peer + " (" + state.hub.behind.peerVersion + ")"
+        : "")],
       ["Settings", "#" + state.hub.hash],
       ["Last changed", state.hub.updatedAt
         ? new Date(state.hub.updatedAt).toLocaleString() + " · " + changeAge(state.hub.updatedAt)
@@ -3728,6 +3760,7 @@
       shown = here;
       window.scrollTo(0, 0);
     }
+    stateBanners();
   }
 
   /**

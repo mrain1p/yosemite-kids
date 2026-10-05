@@ -90,15 +90,16 @@ and reports a `versionCode` at or above `FIRST_SELF_UPDATING_VERSION_CODE`;
 older builds get the by-hand wording without a button that could only ever
 answer `off`.
 
-## `X-Device-Port`, `X-Device-Id`, and why the hub only ever nudges
+## `X-Device-Port`, `X-Device-Id`, `X-Device-Build`, and why the hub only ever nudges
 
-Every outbound LAN call a device makes carries two headers about itself, both
+Every outbound LAN call a device makes carries three headers about itself, all
 stamped in `LanClient.raw`:
 
 | Header | Value | What it is for |
 | --- | --- | --- |
 | `X-Device-Port` | the port its own `LanServer` bound, omitted before it has | where to nudge it |
 | `X-Device-Id` | its own **pairing token** (`PairingStore.deviceToken()`), exactly 32 lowercase hex — the hub reads anything else as no identity at all | who it is |
+| `X-Device-Build` | its own `versionName` (`BuildConfig.VERSION_NAME`) | which build it runs: the hub keeps the latest per enrolment (`HubTokens.noteSeen`; letters, digits and `.+-_`, at most 32, anything else ignored) and its console warns when a device is newer than the hub |
 
 A peer's address can be observed from the socket; its *listening* port cannot,
 because an inbound connection's source port is ephemeral. So the device states
@@ -123,12 +124,21 @@ types — `HubServer.enrolmentOf` parses `X-Token` into an `EnrolmentToken`,
 (guard 88) — and `deviceProfiles`/`devicePaused` take only the second, so
 filing under the first no longer compiles.
 
-Both are claims, not credentials. The only thing ever sent to the port is a
+All three are claims, not credentials. The only thing ever sent to the port is a
 nudge carrying no data, so the worst a lie achieves is that the liar is told
 "something changed" and the real device is not — and the real device's own
 reconcile still catches up on its next tick. A lie about the identity buys
 nothing either: the liar is already holding an enrolment token, which can
-rewrite the whole config.
+rewrite the whole config. A lie about the build moves a warning on a parent's
+console, and nothing else.
+
+The build is why a hub left behind can be seen from the console as well as
+from a phone. `GET /api/state` carries `hub.behind`: null, or
+`{peer, peerVersion, say, update}` for the newest device build above the hub's
+own, with the sentence and the remedy both faces show (`BuildSkew.hubBehind`,
+`BuildSkew.UPDATE_HUB`); each `devices` row carries that device's `build`.
+Like the address and the identity, it is recorded only on calls that proved a
+token (`HubServer.authorised`), and a TV ignores the header.
 
 **The hub announces; it never commands.** It could not push config even if it
 wanted to: it holds no token any device would accept, and giving it one would
@@ -265,7 +275,7 @@ other half, that every device route the hub *does* answer calls
 | `GET /index-unscreened?limit=<0..30>` | the device token of a **parent** enrolment | — | `{rulesVersion, waiting, full, hubScreens, setAside, videos: [{id, t, c, th?, d, s, n?}]}`; `403 {"error": "parents only"}` for any other enrolment, 401 with none, 405 for anything but GET, 503 while `config.json` will not parse | The index rows no current verdict covers (`CatalogueQueue.waiting`: some kid could be shown them once a verdict clears them), for a parent's phone that turned on "Also screen the hub's catalogue". Each row handed out is **leased** to the caller for 10 minutes, so two co-parents' phones never pay for the same video, and a row handed out three times in 24 h with no answer waits a day (`setAside`). `limit` defaults to 30 and is clamped there; `limit=0` counts and leases nothing. Each channel's newest come first and channels take turns. The rows are in the index's own short keys plus `s` (the source) and `n`, the channel note to judge the row under — one per uploader, the phone's rule (`KidFilter.familyNotes`). Verdicts go back through `POST /verdicts`, each marked `cq`. `full` means the hub holds `CatalogueQueue.CEILING` (20,000) current verdicts and offers nothing more; `hubScreens` means the hub screens its own catalogue and a phone should stand aside — no hub sets it yet. A GET that leases changes state, which is safe only because nothing reaches it without an enrolled parent's `X-Token`, and no browser holds one. Hub-only, so guards 22 and 29 never see it; guard 91 holds it to `authorised(ex)` and the parents-only check. A hub older than this route answers it from its `/index` context with a 400 (`bad source`), which the phone reads as "not offered". **No YouTube request is made**: the rows come from the index the hub already holds. |
 | `POST /enrol` | none | `{name}` | `{"code": "<8 chars>"}` / `429 {retryAfter}` | A device asking to join, and the only hub route gated by neither a token nor a session. It hands back a code to show on the joining device's own screen; the code proves someone is standing in front of it and `POST /approve` proves whoever approves holds the admin secret. Neither alone enrols anything. Codes are 8 characters from an alphabet with no O/0/I/1, expire in ten minutes, and expired ones are dropped on the next call so abandoned attempts cannot grow the file. It also **writes** on every call, so it is bounded twice: fifteen calls a minute (`HubServer.MAX_ENROLMENTS_PER_WINDOW`, deliberately wider than the admin lockout — see its KDoc) and `HubTokens.MAX_PENDING` (20) codes outstanding at once, both far above any real household — a 429 past either. At the cap the hub refuses rather than evicting the oldest, because eviction silently invalidates a code somebody is reading off a television at that moment. Note that `HubEnrolment.mint` reads **any** non-200 here as "that is not a Yosemite Kids hub", so a parent meeting one of these limits is told the wrong thing; teaching the phone to read the 429 is app-side work. |
 | `GET /pending` | admin secret | — | `{"pending": [{code, name, createdAt}]}` | What is waiting to be approved. Through `adminGate()` like every other presentation of the secret, so it is throttled — it used to be an unmetered oracle, which behind a password KDF is also a way to keep all four worker threads busy. |
-| `GET /health` | none | — | `{"ok": true, "version": "<x.y.z>", "configOk": true}` | A liveness probe for the container runtime. It says nothing about the family: a hub that is up and holds no config still answers this, which is what a restart policy wants to know. `configOk` is false when `config.json` is there and will not parse — the one state in which everything else the hub says about the family is a plausible emptiness rather than the truth, and in which every save is refused (`HubServer.mutate`) so a parent cannot write that emptiness over the file. It is the one question a parent on the LAN could otherwise only answer over ssh, and it is answered without the store's lock (`HubStore.configOk`, a flag keyed by the file's own stamp), so the probe never queues behind a restore or a slow merge. `version` is the build the image was made from (`HubBuild.VERSION`, generated by `hub/build.gradle.kts` and held equal to the app's `versionName` by guard 39). It is here, on the one route anything can reach before it holds a credential, because an image left behind does not merely lack a new control: `HubStore.edit` round-trips through `ConfigJson.toJson` on every admin save, so an old hub **drops** the config key behind that control the first time a parent saves anything on the NAS. Config fields ride a two-release gate for exactly that window; the phone now says which side of it a hub is on (`BuildSkew`). The same string is on `GET /status` as `hubVersion` and on the admin page's "This hub" card. The reply used to be the bare word `ok`; it is now the JSON this route's `Content-Type` always claimed. |
+| `GET /health` | none | — | `{"ok": true, "version": "<x.y.z>", "configOk": true}` | A liveness probe for the container runtime. It says nothing about the family: a hub that is up and holds no config still answers this, which is what a restart policy wants to know. `configOk` is false when `config.json` is there and will not parse — the one state in which everything else the hub says about the family is a plausible emptiness rather than the truth, and in which every save is refused (`HubServer.mutate`) so a parent cannot write that emptiness over the file. It is the one question a parent on the LAN could otherwise only answer over ssh, and it is answered without the store's lock (`HubStore.configOk`, a flag keyed by the file's own stamp), so the probe never queues behind a restore or a slow merge. `version` is the build the image was made from (`HubBuild.VERSION`, generated by `hub/build.gradle.kts` and held equal to the app's `versionName` by guard 39). It is here, on the one route anything can reach before it holds a credential, because an image left behind does not merely lack a new control: `HubStore.edit` round-trips through `ConfigJson.toJson` on every admin save, so an old hub **drops** the config key behind that control the first time a parent saves anything on the NAS. Config fields ride a two-release gate for exactly that window; the phone and the console now say which side of it a hub is on (`BuildSkew`). The same string is on `GET /status` as `hubVersion` and on the admin page's "This hub" card. The reply used to be the bare word `ok`; it is now the JSON this route's `Content-Type` always claimed. |
 
 The GUI's front door sits outside `/api`, because on a hub nobody has claimed
 there is no session yet to gate it with — and because `/` has to answer a

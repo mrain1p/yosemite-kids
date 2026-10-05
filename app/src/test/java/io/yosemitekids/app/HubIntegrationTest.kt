@@ -500,6 +500,14 @@ class HubIntegrationTest {
         assertEquals("hub", status.kind)
     }
 
+    @Test
+    fun theHubLearnsWhichBuildEachDeviceRuns() {
+        // X-Device-Build rides every LAN call, and the hub keeps it for the
+        // console's warning. The two sides have to spell the header the same.
+        runBlocking { LanClient.fullStatus(joined("Dad's phone")) }
+        assertEquals(BuildConfig.VERSION_NAME, tokens.devices().single { it.name == "Dad's phone" }.build)
+    }
+
     // --- the unmaking half -------------------------------------------------
 
     @Test
