@@ -327,6 +327,34 @@ internal fun HubSection(
                 )
                 Text(state, style = MaterialTheme.typography.bodySmall, color = tone)
             }
+            // Which build the hub runs (its own /status), and the one fact
+            // about it that can cost the family a setting. lastAnswer outlives
+            // an Offline, like the device rows: a switched-off hub is still the
+            // build it was.
+            fleet.lastAnswer[hub.key]?.let { last ->
+                last.versionText()?.let { version ->
+                    val behind = last.behind(isHub = true)
+                    SettingsDivider()
+                    Column(
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text("Version", modifier = Modifier.weight(1f))
+                            Text(
+                                if (behind) "$version · older than this phone" else version,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (behind) StatusAmber else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (behind) Text(
+                            hubBehindText(version),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
             SettingsDivider()
             // One field, two jobs: connecting TVs added since, or rejoining
             // when the hub no longer takes this phone as it should.

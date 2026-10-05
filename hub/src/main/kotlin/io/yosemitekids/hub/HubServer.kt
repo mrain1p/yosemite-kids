@@ -389,10 +389,12 @@ class HubServer(
                 .put("kind", "hub")
                 // Which build a paired device is talking to. `/health` says
                 // the same thing to anything that can reach the port; this
-                // says it inside the sweep a device already makes, so a phone
-                // can one day refuse to push a field an old image would drop
-                // rather than watching it disappear. Additive: a peer that
-                // does not read it is unaffected.
+                // says it inside the sweep a device already makes. The phone
+                // reads it as this hub's build (LanClient.fullStatus) and says
+                // when the hub is behind it (BuildSkew). It does not refuse to
+                // push: a push is merged as JSON here and drops nothing this
+                // hub holds; the drop is HubStore.edit's. Additive: a peer
+                // that does not read it is unaffected.
                 .put("hubVersion", HubBuild.VERSION)
                 .put("holdsKey", shared)
                 .apply { if (shared) put("hashWithKey", store.fingerprintWithKey()) }

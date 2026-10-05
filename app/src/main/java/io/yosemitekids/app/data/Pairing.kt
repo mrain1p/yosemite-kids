@@ -1890,7 +1890,12 @@ object LanClient {
                     // Both already on the wire and both were being dropped.
                     // The version is how "pushed, still out of sync" gets to
                     // be answered as version skew instead of guessed at.
-                    versionName = json.optString("versionName").ifEmpty { null },
+                    // A hub is not an APK: it names its build `hubVersion`
+                    // and sends no versionCode. Folded into the one field, so
+                    // every line that shows a peer's build shows the hub's
+                    // too; behind() judges it by name, because this phone
+                    // filed it as a hub (PairedDevice.isHub).
+                    versionName = json.optString("versionName").ifEmpty { json.optString("hubVersion") }.ifEmpty { null },
                     versionCode = if (json.has("versionCode")) json.optInt("versionCode") else null,
                     hasHub = json.optBoolean("hub", false),
                     kind = json.optString("kind").ifEmpty { null },

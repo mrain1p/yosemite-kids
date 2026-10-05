@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.BuildConfig
+import io.yosemitekids.app.data.BuildSkew
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.LanClient
@@ -314,9 +315,15 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
         syncStates[d.key].let { it is DeviceSync.Reachable || it is DeviceSync.Offline || it is DeviceSync.Revoked }
     }
 
-    /** Devices whose last answer named an older build than this phone. */
-    fun behindCount(myVersionCode: Int = BuildConfig.VERSION_CODE): Int =
-        devices.count { d -> lastAnswer[d.key]?.behind(myVersionCode) == true }
+    /**
+     * Devices whose last answer named an older build than this phone, the hub
+     * among them: the root's tile says "1 behind on updates" for an older hub
+     * too, and Devices & sync says which, and what to do about it.
+     */
+    fun behindCount(
+        myVersionCode: Int = BuildConfig.VERSION_CODE,
+        myVersionName: String = BuildConfig.VERSION_NAME
+    ): Int = devices.count { d -> lastAnswer[d.key]?.behind(d.isHub, myVersionCode, myVersionName) == true }
     val kidDevices: List<PairedDevice> get() = devices.filterNot { it.isHub }
 
     /**
@@ -388,8 +395,20 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
         }
     }
 
-    /** Devices reporting an older build than this phone. Unknown versions are not "behind". */
-    fun behind(): List<PairedDevice> = devices.filter { d -> lastAnswer[d.key]?.behind() == true }
+    /**
+     * Kid devices reporting an older build than this phone: the ones Update
+     * now, or a walk with an APK, can reach. Unknown versions are not
+     * "behind". The hub is [hubBehind]'s, because neither remedy reaches a
+     * container.
+     */
+    fun behind(): List<PairedDevice> = kidDevices.filter { d -> lastAnswer[d.key]?.behind(isHub = false) == true }
+
+    /**
+     * The hub's last answer when it named a build older than this phone, else
+     * null. A person updates it where it runs ([BuildSkew.UPDATE_HUB]).
+     */
+    fun hubBehind(): DeviceSync.Reachable? =
+        hub?.let { h -> lastAnswer[h.key] }?.takeIf { it.behind(isHub = true) }
 
     /**
      * Whether to offer "Update now" for [device]: answering right now, and
@@ -575,22 +594,34 @@ internal fun holdings(
 internal fun DeviceSync.Reachable.versionText(): String? = versionName?.ifBlank { null }
 
 /**
- * Older than this phone, by versionCode — the one number that compares. A
- * device that never said (the hub, an old build) is not "behind": the amber
- * dot has to mean something is known, not that something is unknown.
+ * Older than this phone. An APK by versionCode, the one number that compares.
+ * The hub is not an APK and sends no code, only `hubVersion` (folded into
+ * versionName by LanClient.fullStatus), so it is judged by name, through the
+ * same [BuildSkew] its console uses. [isHub] is this phone's own record
+ * ([PairedDevice.isHub]), never the peer's `kind`: what a peer says about
+ * itself does not choose the rule it is judged by. A device that never said
+ * is not "behind": the amber dot has to mean something is known, not that
+ * something is unknown.
  */
-internal fun DeviceSync.Reachable.behind(myVersionCode: Int = BuildConfig.VERSION_CODE): Boolean =
-    versionCode != null && versionCode < myVersionCode
+internal fun DeviceSync.Reachable.behind(
+    isHub: Boolean,
+    myVersionCode: Int = BuildConfig.VERSION_CODE,
+    myVersionName: String = BuildConfig.VERSION_NAME
+): Boolean =
+    if (isHub) BuildSkew.older(versionName, myVersionName)
+    else versionCode != null && versionCode < myVersionCode
 
 /**
  * Whether "Update now" is worth offering: behind this phone, AND on a build
  * that has an update check to be sent to. A build older than
  * [Updater.FIRST_SELF_UPDATING_VERSION_CODE] has no manifest URL, so asking
  * it can only ever come back "off"; the banner and the page name those with
- * the by-hand wording instead of a button that cannot work.
+ * the by-hand wording instead of a button that cannot work. An APK's
+ * question, judged by versionCode: a hub sends none, so it is never offered.
  */
 internal fun DeviceSync.Reachable.canBeAskedToUpdate(myVersionCode: Int = BuildConfig.VERSION_CODE): Boolean =
-    behind(myVersionCode) && (versionCode ?: 0) >= Updater.FIRST_SELF_UPDATING_VERSION_CODE
+    behind(isHub = false, myVersionCode = myVersionCode) &&
+        (versionCode ?: 0) >= Updater.FIRST_SELF_UPDATING_VERSION_CODE
 
 /**
  * The one by-hand sentence, for the banner and the device page alike. Null
@@ -603,6 +634,44 @@ internal fun installByHandText(names: List<String>, myVersionName: String): Stri
         "by hand once, and every later version arrives on its own."
     else -> "${names.joinToString(", ")} are on builds with no update check: install " +
         "$myVersionName on them by hand once, and every later version arrives on its own."
+}
+
+/**
+ * What a hub older than this phone costs, and the one thing that fixes it,
+ * for the banner over Devices & sync and the hub's card. The sentence is
+ * :core's, the one the hub's own console shows.
+ */
+internal fun hubBehindText(hubVersion: String, myVersionName: String = BuildConfig.VERSION_NAME): String =
+    BuildSkew.hubBehind("The hub", hubVersion, "this phone", myVersionName) + " " + BuildSkew.UPDATE_HUB
+
+/**
+ * What Push says when [device] took the config and still disagrees.
+ *
+ * Two honest causes: it merged in something this phone has not pulled yet,
+ * or it is an older build that does not know a setting this phone does. The
+ * first is the common one, and blaming a version for it sent a parent to
+ * update a hub built from the same commit. Against a hub known to be older
+ * the second is known rather than guessed, so it is named: a push lands on
+ * an older hub as JSON, and a setting it has no name for stays out of its
+ * fingerprint until it is updated.
+ */
+internal fun stillDiffersText(
+    device: PairedDevice,
+    last: DeviceSync.Reachable?,
+    myVersionName: String = BuildConfig.VERSION_NAME
+): String {
+    val hubVersion = last
+        ?.takeIf { device.isHub && it.behind(isHub = true, myVersionName = myVersionName) }
+        ?.versionText()
+    return if (hubVersion != null)
+        "${device.name} saved it but still holds different settings: it runs $hubVersion, " +
+            "older than this phone's $myVersionName, and does not know every setting this " +
+            "phone has, so the two stay apart until it is updated. " + BuildSkew.UPDATE_HUB
+    else
+        "${device.name} saved it but still holds different " +
+            "settings — it knows something this phone hasn't " +
+            "pulled yet. Pull, then push again. If that never " +
+            "settles, it may be on an older build."
 }
 
 /**
@@ -670,13 +739,21 @@ internal fun deviceStatusLine(
     last: DeviceSync.Reachable?,
     seenAt: Long?,
     inSync: Boolean,
-    /** A hub "no longer knows" this phone; a television "no longer trusts" it. */
+    /**
+     * A hub "no longer knows" this phone; a television "no longer trusts" it.
+     * And a hub is judged behind by its build's name ([behind]).
+     */
     isHub: Boolean = false,
     myVersionCode: Int = BuildConfig.VERSION_CODE,
+    myVersionName: String = BuildConfig.VERSION_NAME,
     now: Long = System.currentTimeMillis()
 ): Pair<String, Boolean> {
     val version = last?.versionText()
-    val update = if (last?.behind(myVersionCode) == true) "update available" else null
+    // Update now cannot reach a container, so a hub's row offers no update;
+    // it says which side is behind, and the banner says what to do.
+    val update = if (last?.behind(isHub, myVersionCode, myVersionName) == true) {
+        if (isHub) "older than this phone" else "update available"
+    } else null
     return when (sync) {
         is DeviceSync.Reachable ->
             listOfNotNull(if (inSync) "In sync" else "Out of sync", version, update)
@@ -702,7 +779,13 @@ private fun rowStatusLine(
     val sync = fleet.syncStates[device.key]
     val inSync = (sync as? DeviceSync.Reachable)
         ?.matches(device, expectedHash(device, localHash, localSecretlessHash), localSyncHash) == true
-    return deviceStatusLine(sync, fleet.lastAnswer[device.key], fleet.lastSeen[device.key], inSync, device.isHub)
+    return deviceStatusLine(
+        sync = sync,
+        last = fleet.lastAnswer[device.key],
+        seenAt = fleet.lastSeen[device.key],
+        inSync = inSync,
+        isHub = device.isHub
+    )
 }
 /** The kid-device badge, from what the device said about itself. Null = say nothing. */
 private fun kindBadge(kind: String?): String? = when (kind) {
@@ -774,6 +857,12 @@ internal fun PhoneDevicesSection(
             .filter { d -> (fleet.lastAnswer[d.key]?.versionCode ?: Int.MAX_VALUE) < Updater.FIRST_SELF_UPDATING_VERSION_CODE }
             .map { it.name }
         UpdateBanner(behind.size, cannotSelfUpdate)
+        Spacer(Modifier.height(16.dp))
+    }
+    // The hub, on its own: Update now cannot reach a container, and a walk
+    // with an APK is the wrong remedy. A person updates it where it runs.
+    fleet.hubBehind()?.versionText()?.let { hubVersion ->
+        HubBehindBanner(hubVersion)
         Spacer(Modifier.height(16.dp))
     }
 
@@ -849,7 +938,7 @@ internal fun PhoneDevicesSection(
                     line
                 ).joinToString(" · "),
                 amber = amber,
-                dot = fleet.lastAnswer[hub.key]?.behind() == true,
+                dot = fleet.hubBehind() != null,
                 refreshing = fleet.syncStates[hub.key] is DeviceSync.Checking,
                 onRefresh = { fleet.refresh(hub) },
                 onClick = { onOpenDevice(hub) }
@@ -901,7 +990,7 @@ internal fun PhoneDevicesSection(
                 name = device.name,
                 badge = kindBadge(last?.kind),
                 status = line, amber = amber,
-                dot = last?.behind() == true,
+                dot = last?.behind(isHub = false) == true,
                 refreshing = fleet.syncStates[device.key] is DeviceSync.Checking,
                 onRefresh = { fleet.refresh(device) },
                 onClick = { onOpenDevice(device) },
@@ -1018,6 +1107,37 @@ private fun UpdateBanner(count: Int, cannotSelfUpdate: List<String>) {
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
+        }
+    }
+}
+
+/**
+ * "The hub is behind this phone", over what that can cost and the one fix.
+ * Not part of [UpdateBanner]: its remedies (Update now, an APK by hand)
+ * cannot reach a container, and its count is of kid devices.
+ */
+@Composable
+private fun HubBehindBanner(hubVersion: String) {
+    Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+        color = WarningAmberSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, WarningAmberBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
+            Text(
+                "The hub is behind this phone",
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp,
+                color = WarningAmber
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                hubBehindText(hubVersion),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -1364,7 +1484,7 @@ internal fun DevicePage(
         val facts = listOfNotNull(
             last?.let { l ->
                 l.versionText()?.let { v ->
-                    "Running $v" + if (l.behind()) " · behind this phone's ${BuildConfig.VERSION_NAME}" else ""
+                    "Running $v" + if (l.behind(device.isHub)) " · behind this phone's ${BuildConfig.VERSION_NAME}" else ""
                 }
             },
             fleet.lastSeen[device.key]?.let { changeAge(it) }?.let { "Last answered $it" }
@@ -1376,7 +1496,9 @@ internal fun DevicePage(
         )
         // Where the install actually happens, in plain words: the phone can
         // bring the prompt up, and only a person at the device can accept it.
-        if (last?.behind() == true) Text(
+        // Not for the hub: no APK reaches a container, and the hub card under
+        // "Hub setup" below says what its build costs and how to update it.
+        if (!device.isHub && last?.behind(isHub = false) == true) Text(
             if (last.canBeAskedToUpdate())
                 "Update now has it fetch the latest release and put up its install " +
                     "prompt. Someone at ${device.name} still confirms the install on its " +
@@ -1429,18 +1551,10 @@ internal fun DevicePage(
                                 "Sent, but ${device.name} stopped answering — check it arrived."
                             // Through matches(), not a second copy of its rule.
                             after.matches(device, expectedNow, syncNow) -> "Pushed ✓"
-                            // The device took the config and still disagrees.
-                            // Two honest causes: it merged in something this
-                            // phone has not pulled yet, or it is an older build
-                            // that cannot see a setting this phone knows about.
-                            // The first is the common one, and blaming a
-                            // version for it sent a parent to update a hub
-                            // built from the same commit.
-                            else ->
-                                "${device.name} saved it but still holds different " +
-                                    "settings — it knows something this phone hasn't " +
-                                    "pulled yet. Pull, then push again. If that never " +
-                                    "settles, it may be on an older build."
+                            // The device took the config and still disagrees;
+                            // stillDiffersText says which of the two causes,
+                            // from the answer refreshOne just read.
+                            else -> stillDiffersText(device, fleet.lastAnswer[device.key])
                         })
                     }
                 }) { Text("Push") }

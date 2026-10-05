@@ -7,10 +7,13 @@ import io.yosemitekids.app.ui.NOT_REACHED_YET
 import io.yosemitekids.app.ui.UnpairStep
 import io.yosemitekids.app.ui.askingCount
 import io.yosemitekids.app.ui.behind
+import io.yosemitekids.app.ui.canBeAskedToUpdate
 import io.yosemitekids.app.ui.deviceStatusLine
 import io.yosemitekids.app.ui.devicesRowLine
 import io.yosemitekids.app.ui.holdings
+import io.yosemitekids.app.ui.hubBehindText
 import io.yosemitekids.app.ui.otherParents
+import io.yosemitekids.app.ui.stillDiffersText
 import io.yosemitekids.app.ui.unpairStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,14 +33,18 @@ class DeviceFleetTest {
 
     @Test
     fun inSyncCarriesTheVersionAndNothingElse() {
-        val (line, amber) = deviceStatusLine(answer(), answer(), now, inSync = true, myVersionCode = 49, now = now)
+        val (line, amber) = deviceStatusLine(
+            sync = answer(), last = answer(), seenAt = now, inSync = true, myVersionCode = 49, now = now
+        )
         assertEquals("In sync · 0.12.2-fork", line)
         assertFalse(amber)
     }
 
     @Test
     fun outOfSyncIsAmber() {
-        val (line, amber) = deviceStatusLine(answer(), answer(), now, inSync = false, myVersionCode = 49, now = now)
+        val (line, amber) = deviceStatusLine(
+            sync = answer(), last = answer(), seenAt = now, inSync = false, myVersionCode = 49, now = now
+        )
         assertEquals("Out of sync · 0.12.2-fork", line)
         assertTrue(amber)
     }
@@ -47,7 +54,8 @@ class DeviceFleetTest {
         // The version outlives the Offline: a switched-off TV is still the
         // build it was twenty minutes ago.
         val (line, amber) = deviceStatusLine(
-            DeviceSync.Offline, answer(), now - 20 * 60_000L, inSync = false, myVersionCode = 49, now = now
+            sync = DeviceSync.Offline, last = answer(), seenAt = now - 20 * 60_000L, inSync = false,
+            myVersionCode = 49, now = now
         )
         assertEquals("Offline · seen 20m ago · 0.12.2-fork", line)
         assertTrue(amber)
@@ -55,7 +63,9 @@ class DeviceFleetTest {
 
     @Test
     fun offlineWithNoAnswerYetIsJustOffline() {
-        val (line, _) = deviceStatusLine(DeviceSync.Offline, null, null, inSync = false, myVersionCode = 49, now = now)
+        val (line, _) = deviceStatusLine(
+            sync = DeviceSync.Offline, last = null, seenAt = null, inSync = false, myVersionCode = 49, now = now
+        )
         assertEquals("Offline", line)
     }
 
@@ -64,19 +74,23 @@ class DeviceFleetTest {
         // It used to read "Offline — open Yosemite Kids on it", which sent a
         // parent to a television that was on, answering, and refusing.
         val (line, amber) = deviceStatusLine(
-            DeviceSync.Revoked(403), answer(), now, inSync = false, isHub = false, myVersionCode = 49, now = now
+            sync = DeviceSync.Revoked(403), last = answer(), seenAt = now, inSync = false, isHub = false,
+            myVersionCode = 49, now = now
         )
         assertEquals("No longer trusts this phone · 0.12.2-fork", line)
         assertTrue(amber)
         val (hubLine, _) = deviceStatusLine(
-            DeviceSync.Revoked(401), null, null, inSync = false, isHub = true, myVersionCode = 49, now = now
+            sync = DeviceSync.Revoked(401), last = null, seenAt = null, inSync = false, isHub = true,
+            myVersionCode = 49, now = now
         )
         assertTrue(hubLine, hubLine.startsWith("No longer knows this phone"))
     }
 
     @Test
     fun checkingIsNeverAmber() {
-        val (line, amber) = deviceStatusLine(null, null, null, inSync = false, myVersionCode = 49, now = now)
+        val (line, amber) = deviceStatusLine(
+            sync = null, last = null, seenAt = null, inSync = false, myVersionCode = 49, now = now
+        )
         assertEquals("Checking…", line)
         assertFalse(amber)
     }
@@ -84,17 +98,104 @@ class DeviceFleetTest {
     @Test
     fun behindMeansAnOlderVersionCodeAndNamesTheUpdate() {
         val old = answer("0.12.1-fork", 47)
-        assertTrue(old.behind(myVersionCode = 49))
-        val (line, _) = deviceStatusLine(old, old, now, inSync = true, myVersionCode = 49, now = now)
+        assertTrue(old.behind(isHub = false, myVersionCode = 49))
+        val (line, _) = deviceStatusLine(
+            sync = old, last = old, seenAt = now, inSync = true, myVersionCode = 49, now = now
+        )
         assertEquals("In sync · 0.12.1-fork · update available", line)
     }
 
     @Test
     fun anUnknownVersionIsNotBehind() {
-        // The hub serves no versionCode. Unknown must not light the amber dot.
-        assertFalse(answer(name = null, code = null).behind(myVersionCode = 49))
-        val (line, _) = deviceStatusLine(answer(null, null), answer(null, null), now, inSync = true, myVersionCode = 49, now = now)
+        // A build that names neither number. Unknown must not light the amber dot.
+        assertFalse(answer(name = null, code = null).behind(isHub = false, myVersionCode = 49))
+        val (line, _) = deviceStatusLine(
+            sync = answer(null, null), last = answer(null, null), seenAt = now, inSync = true,
+            myVersionCode = 49, now = now
+        )
         assertEquals("In sync", line)
+    }
+
+    // --- a hub older than this phone ------------------------------------------
+
+    /** What a hub answers once LanClient.fullStatus has folded hubVersion in: a name, never a code. */
+    private fun hubAnswer(name: String?) =
+        DeviceSync.Reachable("h", 0L, versionName = name, versionCode = null, kind = "hub")
+
+    @Test
+    fun aHubOlderThanThisPhoneIsBehindByItsName() {
+        val old = hubAnswer("1.14.0")
+        assertTrue(old.behind(isHub = true, myVersionCode = 24, myVersionName = "1.15.0"))
+        val (line, _) = deviceStatusLine(
+            sync = old, last = old, seenAt = now, inSync = true, isHub = true,
+            myVersionCode = 24, myVersionName = "1.15.0", now = now
+        )
+        // Not "update available": Update now cannot reach a container.
+        assertEquals("In sync · 1.14.0 · older than this phone", line)
+    }
+
+    @Test
+    fun aHubOnThisPhonesBuildOrNewerIsNotBehind() {
+        assertFalse(hubAnswer("1.15.0").behind(isHub = true, myVersionCode = 24, myVersionName = "1.15.0"))
+        assertFalse(hubAnswer("1.16.0").behind(isHub = true, myVersionCode = 24, myVersionName = "1.15.0"))
+    }
+
+    @Test
+    fun aHubThatNamesNoBuildIsNotBehind() {
+        val silent = hubAnswer(null)
+        assertFalse(silent.behind(isHub = true, myVersionCode = 24, myVersionName = "1.15.0"))
+        val (line, _) = deviceStatusLine(
+            sync = silent, last = silent, seenAt = now, inSync = true, isHub = true,
+            myVersionCode = 24, myVersionName = "1.15.0", now = now
+        )
+        assertEquals("In sync", line)
+    }
+
+    @Test
+    fun onlyWhatThisPhoneFiledAsTheHubIsJudgedByName() {
+        // A television that names an old build and no code is not behind:
+        // unknown stays unknown for an APK.
+        val tv = DeviceSync.Reachable("h", 0L, versionName = "0.1.0", versionCode = null, kind = "tv")
+        assertFalse(tv.behind(isHub = false, myVersionCode = 24, myVersionName = "1.15.0"))
+        // And a peer saying it is a hub does not choose the rule it is judged
+        // by: this phone's own record (PairedDevice.isHub) does.
+        val claims = hubAnswer("0.1.0")
+        assertFalse(claims.behind(isHub = false, myVersionCode = 24, myVersionName = "1.15.0"))
+    }
+
+    @Test
+    fun theHubIsNeverOfferedUpdateNow() {
+        // No versionCode, so the APK question is never asked of it.
+        assertFalse(hubAnswer("1.14.0").canBeAskedToUpdate(myVersionCode = 24))
+    }
+
+    @Test
+    fun theHubBehindTextSaysWhatToDo() {
+        val say = hubBehindText("1.14.0", "1.15.0")
+        assertTrue(say, say.contains("The hub runs 1.14.0 and this phone runs 1.15.0"))
+        assertTrue(say, say.contains("docker compose pull"))
+    }
+
+    @Test
+    fun aPushThatStillDiffersBlamesAnOlderHubByName() {
+        val hubDevice = PairedDevice("Hub", "10.0.0.9", 8765, "t", isHub = true)
+        val blamed = stillDiffersText(hubDevice, hubAnswer("1.14.0"), "1.15.0")
+        assertTrue(blamed, blamed.contains("runs 1.14.0"))
+        assertTrue(blamed, blamed.contains("docker compose pull"))
+
+        // A television, or a hub on this phone's build, gets the sentence that
+        // names the common cause first: blaming a version sent a parent to
+        // update a hub built from the same commit.
+        val tvDevice = PairedDevice("Living Room TV", "10.0.0.2", 8765, "t")
+        val oldTv = DeviceSync.Reachable("h", 0L, versionName = "1.14.0", versionCode = 20)
+        val common = "Living Room TV saved it but still holds different settings — it knows " +
+            "something this phone hasn't pulled yet. Pull, then push again. If that never " +
+            "settles, it may be on an older build."
+        assertEquals(common, stillDiffersText(tvDevice, oldTv, "1.15.0"))
+        assertTrue(
+            stillDiffersText(hubDevice, hubAnswer("1.15.0"), "1.15.0")
+                .endsWith("it may be on an older build.")
+        )
     }
 
     @Test

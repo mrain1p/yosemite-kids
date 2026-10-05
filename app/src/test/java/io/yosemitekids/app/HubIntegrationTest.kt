@@ -488,6 +488,18 @@ class HubIntegrationTest {
         assertEquals("hub", status.kind)
     }
 
+    @Test
+    fun theAppReadsTheHubsBuildOffStatus() {
+        // The hub names its build hubVersion and sends no versionCode. Folded
+        // into versionName, it is what the hub's row, card and page show and
+        // what behind() judges the hub by; read as nothing, a hub left on an
+        // old image was invisible on the one screen a parent looks at.
+        val status = runBlocking { LanClient.fullStatus(joined("Dad's phone")) }.status!!
+        assertEquals(io.yosemitekids.hub.HubBuild.VERSION, status.versionName)
+        assertEquals(null, status.versionCode)
+        assertEquals("hub", status.kind)
+    }
+
     // --- the unmaking half -------------------------------------------------
 
     @Test
