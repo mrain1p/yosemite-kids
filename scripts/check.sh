@@ -231,10 +231,11 @@ fi
 # is this". Reading the first to answer the second fails silently and in four
 # directions at once: rediscovery sweeps the /24 for a NAS, the hub card
 # cannot find it, the index relay pushes at a peer that answers 405, and
-# POST /leave-hub removes nothing. Pairing.kt declares, parses and writes the
-# flag; ConfigSync picks the fingerprint to compare against and
+# POST /leave-hub removes nothing. PairedDevice.kt declares the flag,
+# PairingStore.kt parses and writes it, and LanClient.kt's DeviceStatus.hashFor
+# names it; ConfigSync picks the fingerprint to compare against and
 # SettingsDevices computes it. Anywhere else, someone meant isHub.
-keyless_readers=$(grep -rl '[A-Za-z_)]\.secretless' app/src/main | grep -vE '/(Pairing|ConfigSync|SettingsDevices)\.kt$' || true)
+keyless_readers=$(grep -rl '[A-Za-z_)]\.secretless' app/src/main | grep -vE '/(PairedDevice|PairingStore|LanClient|ConfigSync|SettingsDevices)\.kt$' || true)
 if [ -n "$keyless_readers" ]; then
   guard_fail "$keyless_readers reads PairedDevice.secretless. That flag only picks a fingerprint; to ask whether a peer is the hub, read isHub."
 fi
@@ -509,7 +510,15 @@ done
 #     what a device does; a route added to LanServer.handle and not to the
 #     table exists for nobody but its author. /join-hub and /leave-hub had
 #     been missing for a whole round before this guard existed.
-for r in $(grep -oE 'path == "/[a-z0-9._-]+"' app/src/main/java/io/yosemitekids/app/data/Pairing.kt | grep -oE '/[a-z0-9._-]+' | sort -u); do
+#     Routes are read out of LanServer.kt in both spellings a route has had,
+#     a `path == "/x"` test and a `"GET", "/x"` LanServer.Route entry, and a
+#     read that finds none fails: a for-loop over an empty list says nothing,
+#     so when Pairing.kt was split (ROADMAP 10.8) a stale path would have
+#     left this guard passing over no routes at all.
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+lan_routes14=$(grep -oE '(path == |"(GET|POST)", )"/[a-z0-9._-]+"' "$lansrv" | grep -oE '/[a-z0-9._-]+' | sort -u || true)
+[ -n "$lan_routes14" ] || guard_fail "guard 14 read no routes out of $lansrv; it is blind."
+for r in $lan_routes14; do
   grep -qE "(GET|POST) $r[^a-z-]" docs/LAN-API.md ||
     guard_fail "LanServer answers $r and docs/LAN-API.md has no row for it. Add it to the route table."
 done
@@ -637,7 +646,11 @@ fi
 hubsrv=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
 device_only=$(sed -n '/val DEVICE_ONLY = setOf(/,/)$/p' "$hubsrv")
 [ -n "$device_only" ] || guard_fail "HubServer.kt declares no DEVICE_ONLY set; guard 22 is blind."
-for r in $(grep -oE 'path == "/[a-z0-9._-]+"' app/src/main/java/io/yosemitekids/app/data/Pairing.kt | grep -oE '/[a-z0-9._-]+' | sort -u); do
+# The device's routes, read as guard 14 reads them.
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+lan_routes22=$(grep -oE '(path == |"(GET|POST)", )"/[a-z0-9._-]+"' "$lansrv" | grep -oE '/[a-z0-9._-]+' | sort -u || true)
+[ -n "$lan_routes22" ] || guard_fail "guard 22 read no routes out of $lansrv; it is blind."
+for r in $lan_routes22; do
   if grep -qF "createContext(${q}$r${q})" "$hubsrv"; then continue; fi
   grep -qF "${q}$r${q}" <<<"$device_only" ||
     guard_fail "LanServer answers $r and the hub neither implements it nor names it in HubServer.DEVICE_ONLY — its catch-all would hand a device the admin page with a 200."
@@ -671,7 +684,7 @@ grep -q "Profile.newId(" hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt ||
 #     compiles, every test still passes, and "this device is for Emma" goes
 #     back to doing nothing at all, silently, because a map lookup that
 #     misses is indistinguishable from a device nobody assigned.
-for f in app/src/main/java/io/yosemitekids/app/data/Pairing.kt \
+for f in app/src/main/java/io/yosemitekids/app/data/LanClient.kt \
          hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt; do
   grep -qF "${q}X-Device-Id${q}" "$f" ||
     guard_fail "$f no longer names ${q}X-Device-Id${q}. Both ends must spell it the same, or the hub cannot key a device→kid assignment by anything the device will ever read."
@@ -909,7 +922,11 @@ done
 #     passes every other check here, and is invisible from outside unless
 #     someone thinks to call the route with no token.
 hubsrv=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
-for r in $(grep -oE 'path == "/[a-z0-9._-]+"' app/src/main/java/io/yosemitekids/app/data/Pairing.kt | grep -oE '/[a-z0-9._-]+' | sort -u); do
+# The device's routes, read as guard 14 reads them.
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+lan_routes29=$(grep -oE '(path == |"(GET|POST)", )"/[a-z0-9._-]+"' "$lansrv" | grep -oE '/[a-z0-9._-]+' | sort -u || true)
+[ -n "$lan_routes29" ] || guard_fail "guard 29 read no routes out of $lansrv; it is blind."
+for r in $lan_routes29; do
   reg=$(grep -F "createContext(${q}$r${q})" "$hubsrv" || true)
   [ -n "$reg" ] || continue
   fn=$(printf "%s" "$reg" | sed -nE "s/.*guarded\(ex\) \{ ([a-zA-Z]+)\(ex\).*/\1/p")
@@ -921,7 +938,7 @@ for r in $(grep -oE 'path == "/[a-z0-9._-]+"' app/src/main/java/io/yosemitekids/
 done
 
 # 30. Every route the HUB registers has a row in docs/LAN-API.md too.
-#     Guard 14 does this for LanServer by reading Pairing.kt, and has done
+#     Guard 14 does this for LanServer by reading LanServer.kt, and has done
 #     since /join-hub went a whole round undocumented. The hub's own routes
 #     were never covered by it, and the omission is not academic: /enrol,
 #     /pending, /health, /login, /logout and "/" had all been live for rounds
@@ -966,12 +983,12 @@ done
 #     answer travelled onward under four different names (cards, rounded,
 #     greet, voice), so no call site could tell whether two screens were
 #     making the same decision or two different ones. FormFactor.kt is now the
-#     only place that asks, and Pairing.kt is the deliberate exception: it
+#     only place that asks, and DeviceKind.kt is the deliberate exception: it
 #     looks identical but answers "what kind of device is this on the LAN",
 #     which decides whether a device auto-assumes the KID role. Folding them
 #     together would couple pairing behaviour to a layout concern.
 ffhits=$(grep -rl "UI_MODE_TYPE_TELEVISION" --include=*.kt app/src/main | sort || true)
-ffwant="app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+ffwant="app/src/main/java/io/yosemitekids/app/data/DeviceKind.kt
 app/src/main/java/io/yosemitekids/app/ui/FormFactor.kt"
 [ "$ffhits" = "$ffwant" ] ||
   guard_fail "the form factor is detected somewhere new. Call formFactorOf() (or read LocalFormFactor in a container) instead of asking UiModeManager again. Found in:
@@ -2630,14 +2647,14 @@ done
 
 
 # 75. A reply from somewhere else is read with a limit on it.
-#     `ResponseBody.string()` reads whatever arrives. The LAN server half of
-#     Pairing.kt has bounded every read since it was written - request line,
-#     header count, body, discard - with a comment saying why, because it
-#     faces the whole LAN before any token is checked. The CLIENT half faced
-#     the same LAN and read without a limit at fifteen call sites, and the
-#     hub enrolment at two more: a peer that answers with an endless body
-#     takes the phone down with it, and the phone is where a parent goes to
-#     fix things.
+#     `ResponseBody.string()` reads whatever arrives. The LAN server,
+#     LanServer.kt, has bounded every read since it was written - request
+#     line, header count, body, discard - with a comment saying why, because
+#     it faces the whole LAN before any token is checked. The client,
+#     LanClient.kt, faced the same LAN and read without a limit at fifteen
+#     call sites, and the hub enrolment at two more: a peer that answers with
+#     an endless body takes the phone down with it, and the phone is where a
+#     parent goes to fix things.
 #
 #     `peekBody(cap)` is the bound, and it is one call.
 #
@@ -3277,7 +3294,7 @@ core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt|fun limitsFor(profile
 hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|val token: EnrolmentToken,
 hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|val deviceId: PairingToken? = null,
 hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long
-app/src/main/java/io/yosemitekids/app/data/Pairing.kt|fun deviceToken(): PairingToken
+app/src/main/java/io/yosemitekids/app/data/PairingStore.kt|fun deviceToken(): PairingToken
 SEAMS
 for hdr in "X-Token|EnrolmentToken.parse(" "X-Device-Id|PairingToken.parse("; do
   h=${hdr%%|*}; via=${hdr#*|}
@@ -3312,12 +3329,12 @@ the code is about to file something under a key nothing reads."
 #     and a third caller of approvePhone (a grant nobody decided). The window
 #     is read on the same line as the verdict on purpose: that is how this
 #     line-based check knows the one is the other's argument.
-pairing=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
 # The slice is printed only once the end marker is seen: without it awk ran
 # to the end of the file, took in pairVerdict's own declaration and answered
 # for (a) whatever the route did, while the PowerShell half failed as blind.
-pr_branch=$(awk -v a="path == ${q}/pair-request${q}" -v b="path == ${q}/pair-status${q}" 'index($0, a) { f = 1 } f && index($0, b) { e = 1; exit } f { s = s $0 "\n" } END { if (e) printf "%s", s }' "$pairing")
-[ -n "$pr_branch" ] || guard_fail "guard 89 cannot find the /pair-request branch in $pairing; it is blind."
+pr_branch=$(awk -v a="path == ${q}/pair-request${q}" -v b="path == ${q}/pair-status${q}" 'index($0, a) { f = 1 } f && index($0, b) { e = 1; exit } f { s = s $0 "\n" } END { if (e) printf "%s", s }' "$lansrv")
+[ -n "$pr_branch" ] || guard_fail "guard 89 cannot find the /pair-request branch in $lansrv; it is blind."
 grep -qF "pairVerdict(" <<<"$pr_branch" ||
   guard_fail "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
 window_reads=$(grep -rnF --include=*.kt "PairingWindow.isOpen(" app/src/main | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
@@ -3350,7 +3367,8 @@ boot_test=app/src/test/java/io/yosemitekids/app/PairBootstrapTest.kt
 #     callers of clearHub; (d) a refusal is read on both paths that ask;
 #     (e) no console control mints a credential nobody collects.
 hubsrv=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
-pairing=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+lancli=app/src/main/java/io/yosemitekids/app/data/LanClient.kt
 code_only() { grep -vE "^[[:space:]]*(//|[*]|/[*])" "$1" || true; }
 #    (a) Registered in guard 29's one-line shape, so the handler can be found.
 unenrol_reg=$(grep -F "createContext(${q}/unenrol${q})" "$hubsrv" || true)
@@ -3369,15 +3387,17 @@ n_self=$(grep -cF "revokeSelf(" <<<"$self_callers" || true)
 $self_callers
 Removing somebody else is the console's Remove, behind a session."
 #    (b) /unenrol to a hub, /admin-leave to a television.
-leave_body=$(awk 'index($0, "    suspend fun leave(") == 1 { f = 1 } f { print; if (/^    }$/) exit }' "$pairing")
-[ -n "$leave_body" ] || guard_fail "guard 90 cannot find LanClient.leave in $pairing; it is blind."
+leave_body=$(awk 'index($0, "    suspend fun leave(") == 1 { f = 1 } f { print; if (/^    }$/) exit }' "$lancli")
+[ -n "$leave_body" ] || guard_fail "guard 90 cannot find LanClient.leave in $lancli; it is blind."
 for w in "${q}/unenrol${q}" "${q}/admin-leave${q}" "isHub"; do
   grep -qF "$w" <<<"$leave_body" ||
     guard_fail "LanClient.leave no longer names $w. It sends /unenrol to a hub and /admin-leave to a device; a hub answers /admin-leave with a 404 and revokes nothing."
 done
-n_admin_leave=$(code_only "$pairing" | grep -cF "${q}/admin-leave${q}" || true)
+# Counted across both halves of what was one file: the route is in
+# LanServer.kt and the one sender in LanClient.kt.
+n_admin_leave=$( { code_only "$lansrv"; code_only "$lancli"; } | grep -cF "${q}/admin-leave${q}" || true)
 [ "$n_admin_leave" -eq 2 ] ||
-  guard_fail "${q}/admin-leave${q} appears on $n_admin_leave code lines of $pairing (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
+  guard_fail "${q}/admin-leave${q} appears on $n_admin_leave code lines of $lansrv and $lancli (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
 #    (c) The disconnect tells the devices, and the sweep tells the ones that were off.
 for f in app/src/main/java/io/yosemitekids/app/data/HubEnrolment.kt app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt; do
   grep -qF "LanClient.clearHub(" <<<"$(code_only "$f")" ||

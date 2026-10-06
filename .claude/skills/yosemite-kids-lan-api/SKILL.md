@@ -1,11 +1,12 @@
 ---
 name: yosemite-kids-lan-api
-description: Reference and safe-probing rules for Yosemite Kids' phone-to-device LAN HTTP API (LanServer/LanClient in data/Pairing.kt). Use when adding a route, debugging sync/pairing, or testing a device over the network.
+description: Reference and safe-probing rules for Yosemite Kids' phone-to-device LAN HTTP API (LanServer in data/LanServer.kt, LanClient in data/LanClient.kt). Use when adding a route, debugging sync/pairing, or testing a device over the network.
 ---
 
 # Yosemite Kids LAN API
 
-Full route table: `docs/LAN-API.md`. Code: `app/src/main/java/io/yosemitekids/app/data/Pairing.kt`
+Full route table: `docs/LAN-API.md`. Code: `app/src/main/java/io/yosemitekids/app/data/LanServer.kt`
+and `LanClient.kt` beside it
 (`LanServer.handle` is the router, `LanClient` the phone side).
 
 ## Non-negotiables

@@ -195,13 +195,14 @@ if (@(Get-ChildItem -Recurse -File hub/src/main | Select-String -Pattern 'secret
 # is this". Reading the first to answer the second fails silently and in four
 # directions at once: rediscovery sweeps the /24 for a NAS, the hub card
 # cannot find it, the index relay pushes at a peer that answers 405, and
-# POST /leave-hub removes nothing. Pairing.kt declares, parses and writes the
-# flag; ConfigSync picks the fingerprint to compare against and
+# POST /leave-hub removes nothing. PairedDevice.kt declares the flag,
+# PairingStore.kt parses and writes it, and LanClient.kt's DeviceStatus.hashFor
+# names it; ConfigSync picks the fingerprint to compare against and
 # SettingsDevices computes it. Anywhere else, someone meant isHub.
 $keylessReaders = @(Get-ChildItem -Recurse -File app/src/main |
     Select-String -Pattern '[A-Za-z_)]\.secretless' |
     ForEach-Object { $_.Path } | Sort-Object -Unique |
-    Where-Object { $_ -notmatch '[\\/](Pairing|ConfigSync|SettingsDevices)\.kt$' })
+    Where-Object { $_ -notmatch '[\\/](PairedDevice|PairingStore|LanClient|ConfigSync|SettingsDevices)\.kt$' })
 if ($keylessReaders.Count -ne 0) {
     Fail-Guard "$($keylessReaders -join ', ') reads PairedDevice.secretless. That flag only picks a fingerprint; to ask whether a peer is the hub, read isHub."
 }
@@ -539,11 +540,18 @@ foreach ($copyLine in (Get-Content hub/Dockerfile | Where-Object { $_ -cmatch '^
 #     what a device does; a route added to LanServer.handle and not to the
 #     table exists for nobody but its author. /join-hub and /leave-hub had
 #     been missing for a whole round before this guard existed.
+#     Routes are read out of LanServer.kt in both spellings a route has had,
+#     a `path == "/x"` test and a `"GET", "/x"` LanServer.Route entry, and a
+#     read that finds none fails (the bash loop would otherwise pass over
+#     nothing). [regex]::Matches and -cnotmatch, because grep is
+#     case-sensitive and Select-String is not.
 $lanApi = Get-Content docs/LAN-API.md -Raw
-$routes = Select-String -Path app/src/main/java/io/yosemitekids/app/data/Pairing.kt -Pattern 'path == "(/[a-z0-9._-]+)"' -AllMatches |
-    ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+$lanSrv14 = Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt" -Raw
+$routes = @([regex]::Matches($lanSrv14, '(?:path == |"(?:GET|POST)", )"(/[a-z0-9._-]+)"') |
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+if ($routes.Count -eq 0) { Fail-Guard "guard 14 read no routes out of LanServer.kt; it is blind." }
 foreach ($r in $routes) {
-    if ($lanApi -notmatch "(GET|POST) $([regex]::Escape($r))[^a-z-]") {
+    if ($lanApi -cnotmatch "(GET|POST) $([regex]::Escape($r))[^a-z-]") {
         Fail-Guard "LanServer answers $r and docs/LAN-API.md has no row for it. Add it to the route table."
     }
 }
@@ -682,9 +690,11 @@ if (@(Get-ChildItem -Recurse -File -Filter *.kt app/src/main/java | Select-Strin
 $hubSrvSrc = Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt" -Raw
 $deviceOnly = ([regex]::Match($hubSrvSrc, '(?s)val DEVICE_ONLY = setOf\((.*?)\)')).Groups[1].Value
 if (-not $deviceOnly) { Fail-Guard "HubServer.kt declares no DEVICE_ONLY set; guard 22 is blind." }
+# The device's routes, read as guard 14 reads them.
 $lanRoutes = @([regex]::Matches(
-    (Get-Content "app/src/main/java/io/yosemitekids/app/data/Pairing.kt" -Raw), 'path == "(/[a-z0-9._-]+)"') |
+    (Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt" -Raw), '(?:path == |"(?:GET|POST)", )"(/[a-z0-9._-]+)"') |
     ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+if ($lanRoutes.Count -eq 0) { Fail-Guard "guard 22 read no routes out of LanServer.kt; it is blind." }
 foreach ($r in $lanRoutes) {
     if ($hubSrvSrc -match [regex]::Escape('createContext("' + $r + '")')) { continue }
     if ($deviceOnly -notmatch [regex]::Escape('"' + $r + '"')) {
@@ -723,7 +733,7 @@ if (-not (Select-String -Path "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
 #     back to doing nothing at all, silently, because a map lookup that
 #     misses is indistinguishable from a device nobody assigned.
 foreach ($f in @(
-    "app/src/main/java/io/yosemitekids/app/data/Pairing.kt",
+    "app/src/main/java/io/yosemitekids/app/data/LanClient.kt",
     "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt")) {
     if (-not (Select-String -Path $f -Pattern '"X-Device-Id"' -SimpleMatch -Quiet)) {
         Fail-Guard "$f no longer names ""X-Device-Id"". Both ends must spell it the same, or the hub cannot key a device to a kid by anything the device will ever read."
@@ -987,9 +997,11 @@ foreach ($word in @("yosemite-kids-backup", "pickwick-backup")) {
 #     someone thinks to call the route with no token.
 $hubSrvLines = Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt"
 $hubSrvText = ($hubSrvLines -join "`n")
+# The device's routes, read as guard 14 reads them.
 $lanRoutes29 = @([regex]::Matches(
-    (Get-Content "app/src/main/java/io/yosemitekids/app/data/Pairing.kt" -Raw), 'path == "(/[a-z0-9._-]+)"') |
+    (Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt" -Raw), '(?:path == |"(?:GET|POST)", )"(/[a-z0-9._-]+)"') |
     ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+if ($lanRoutes29.Count -eq 0) { Fail-Guard "guard 29 read no routes out of LanServer.kt; it is blind." }
 foreach ($r in $lanRoutes29) {
     $reg = @($hubSrvLines | Where-Object { $_.Contains('createContext("' + $r + '")') })
     if ($reg.Count -eq 0) { continue }
@@ -1007,7 +1019,7 @@ foreach ($r in $lanRoutes29) {
     }
 }
 # 30. Every route the HUB registers has a row in docs/LAN-API.md too.
-#     Guard 14 does this for LanServer by reading Pairing.kt, and has done
+#     Guard 14 does this for LanServer by reading LanServer.kt, and has done
 #     since /join-hub went a whole round undocumented. The hub's own routes
 #     were never covered by it, and the omission is not academic: /enrol,
 #     /pending, /health, /login, /logout and "/" had all been live for rounds
@@ -1060,14 +1072,14 @@ foreach ($r in $hubRoutes) {
 #     answer travelled onward under four different names (cards, rounded,
 #     greet, voice), so no call site could tell whether two screens were
 #     making the same decision or two different ones. FormFactor.kt is now the
-#     only place that asks, and Pairing.kt is the deliberate exception: it
+#     only place that asks, and DeviceKind.kt is the deliberate exception: it
 #     looks identical but answers "what kind of device is this on the LAN",
 #     which decides whether a device auto-assumes the KID role. Folding them
 #     together would couple pairing behaviour to a layout concern.
 $ffHits = @(Get-ChildItem -Recurse -Filter *.kt app/src/main |
     Where-Object { (Get-Content $_.FullName -Raw) -match "UI_MODE_TYPE_TELEVISION" } |
     ForEach-Object { $_.Name } | Sort-Object)
-$ffWant = @("FormFactor.kt", "Pairing.kt")
+$ffWant = @("DeviceKind.kt", "FormFactor.kt")
 if (($ffHits -join ",") -ne ($ffWant -join ",")) {
     Fail-Guard "the form factor is detected somewhere new. Call formFactorOf() (or read LocalFormFactor in a container) instead of asking UiModeManager again. Found in: $($ffHits -join ', ')"
 }
@@ -2948,14 +2960,14 @@ foreach ($page in @("hub/src/main/resources/web/kid.html", "hub/src/main/resourc
 
 
 # 75. A reply from somewhere else is read with a limit on it.
-#     `ResponseBody.string()` reads whatever arrives. The LAN server half of
-#     Pairing.kt has bounded every read since it was written — request line,
-#     header count, body, discard — with a comment saying why, because it
-#     faces the whole LAN before any token is checked. The CLIENT half faced
-#     the same LAN and read without a limit at fifteen call sites, and the
-#     hub enrolment at two more: a peer that answers with an endless body
-#     takes the phone down with it, and the phone is where a parent goes to
-#     fix things.
+#     `ResponseBody.string()` reads whatever arrives. The LAN server,
+#     LanServer.kt, has bounded every read since it was written — request
+#     line, header count, body, discard — with a comment saying why, because
+#     it faces the whole LAN before any token is checked. The client,
+#     LanClient.kt, faced the same LAN and read without a limit at fifteen
+#     call sites, and the hub enrolment at two more: a peer that answers with
+#     an endless body takes the phone down with it, and the phone is where a
+#     parent goes to fix things.
 #
 #     The exemptions are the clients that talk to the internet rather than to
 #     the house, and they are NAMED rather than pattern-matched away, so the
@@ -3638,7 +3650,7 @@ $idsSeams = @(
     @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "val token: EnrolmentToken,"),
     @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "val deviceId: PairingToken? = null,"),
     @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long"),
-    @("app/src/main/java/io/yosemitekids/app/data/Pairing.kt", "fun deviceToken(): PairingToken")
+    @("app/src/main/java/io/yosemitekids/app/data/PairingStore.kt", "fun deviceToken(): PairingToken")
 )
 foreach ($s in $idsSeams) {
     $hit = @(Get-Content $s[0] -ErrorAction SilentlyContinue | Where-Object { $_ -cnotmatch $idsCmt -and $_.Contains($s[1]) })
@@ -3682,13 +3694,13 @@ if ($idsMiss.Count -gt 0) {
 #     is read on the verdict's own line, which is how a line-based check knows
 #     the one is the other's argument.)
 # Case-sensitive throughout (.Contains, -cnotmatch), as grep is.
-$pairing89 = @(Get-Content "app/src/main/java/io/yosemitekids/app/data/Pairing.kt")
+$pairing89 = @(Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt")
 $prStart89 = -1; $prEnd89 = -1
 for ($i = 0; $i -lt $pairing89.Count; $i++) {
     if ($prStart89 -lt 0 -and $pairing89[$i].Contains('path == "/pair-request"')) { $prStart89 = $i; continue }
     if ($prStart89 -ge 0 -and $pairing89[$i].Contains('path == "/pair-status"')) { $prEnd89 = $i; break }
 }
-if ($prStart89 -lt 0 -or $prEnd89 -lt 0) { Fail-Guard "guard 89 cannot find the /pair-request branch in Pairing.kt; it is blind." }
+if ($prStart89 -lt 0 -or $prEnd89 -lt 0) { Fail-Guard "guard 89 cannot find the /pair-request branch in LanServer.kt; it is blind." }
 $prBranch89 = ($pairing89[$prStart89..($prEnd89 - 1)] -join "`n")
 if (-not $prBranch89.Contains('pairVerdict(')) {
     Fail-Guard "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
@@ -3757,17 +3769,20 @@ if ($selfCallers90.Count -ne 1) {
     Fail-Guard "revokeSelf( is called $($selfCallers90.Count) time(s) under hub/src/main/kotlin (want 1, in the /unenrol handler): $($selfCallers90 -join '; '). Removing somebody else is the console's Remove, behind a session."
 }
 #    (b) /unenrol to a hub, /admin-leave to a television.
-$pairingPath90 = "app/src/main/java/io/yosemitekids/app/data/Pairing.kt"
-$leave90 = [regex]::Match(((Get-Content $pairingPath90) -join "`n"), '(?sm)^    suspend fun leave\(.*?^    \}$')
-if (-not $leave90.Success) { Fail-Guard "guard 90 cannot find LanClient.leave in Pairing.kt; it is blind." }
+$lanSrvPath90 = "app/src/main/java/io/yosemitekids/app/data/LanServer.kt"
+$lanCliPath90 = "app/src/main/java/io/yosemitekids/app/data/LanClient.kt"
+$leave90 = [regex]::Match(((Get-Content $lanCliPath90) -join "`n"), '(?sm)^    suspend fun leave\(.*?^    \}$')
+if (-not $leave90.Success) { Fail-Guard "guard 90 cannot find LanClient.leave in $lanCliPath90; it is blind." }
 foreach ($w in @('"/unenrol"', '"/admin-leave"', 'isHub')) {
     if (-not $leave90.Value.Contains($w)) {
         Fail-Guard "LanClient.leave no longer names $w. It sends /unenrol to a hub and /admin-leave to a device; a hub answers /admin-leave with a 404 and revokes nothing."
     }
 }
-$adminLeave90 = @(Code-Lines90 $pairingPath90 | Where-Object { $_.Contains('"/admin-leave"') })
+# Counted across both halves of what was one file: the route is in
+# LanServer.kt and the one sender in LanClient.kt.
+$adminLeave90 = @(@(Code-Lines90 $lanSrvPath90) + @(Code-Lines90 $lanCliPath90) | Where-Object { $_.Contains('"/admin-leave"') })
 if ($adminLeave90.Count -ne 2) {
-    Fail-Guard """/admin-leave"" appears on $($adminLeave90.Count) code lines of $pairingPath90 (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
+    Fail-Guard """/admin-leave"" appears on $($adminLeave90.Count) code lines of $lanSrvPath90 and $lanCliPath90 (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
 }
 #    (c) The disconnect tells the devices, and the sweep tells the ones that were off.
 foreach ($f in @("app/src/main/java/io/yosemitekids/app/data/HubEnrolment.kt", "app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt")) {

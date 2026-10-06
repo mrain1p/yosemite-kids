@@ -19,6 +19,12 @@ git fetch --quiet upstream main
 
 # Files the fork has changed relative to the fork point (committed or not).
 fork_files=$( { git diff --name-only "$FORK_POINT"; git diff --name-only --cached; git ls-files --others --exclude-standard; } | sort -u )
+# Pairing.kt was split in ROADMAP 10.8 into PairedDevice, PairingStore,
+# PairingWindow, LanServer, LanClient, SweepBackoff and DeviceKind, so the path
+# upstream still edits has dropped out of the diff above and its commits would
+# read as cherry-picks. Kept on the list: an upstream change to it is a port by
+# hand into the seven, never a cherry-pick that brings the whole file back.
+fork_files=$(printf '%s\n%s\n' "$fork_files" app/src/main/java/io/yosemitekids/app/data/Pairing.kt | sort -u)
 
 last_seen=$(cat "$STATE" 2>/dev/null || echo "$FORK_POINT")
 new_commits=$(git rev-list --reverse "$last_seen..upstream/main")

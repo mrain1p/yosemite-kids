@@ -1,6 +1,6 @@
 # Yosemite Kids LAN API
 
-Every device runs `LanServer` (`data/Pairing.kt`) on the first free port in
+Every device runs `LanServer` (`data/LanServer.kt`) on the first free port in
 **8765–8775**, plain HTTP on the home network. A phone finds a device by
 scanning the QR its settings screen shows (`yosemitekids://pair?name=…&host=…&port=…`)
 and, if the device later changes address, by sweeping its own /24

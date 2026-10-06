@@ -65,11 +65,27 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         (sitting, lock, pass, tallies, grants); the rules
 │   │                         are ScreenTime's. Its rules mirror has one writer,
 │   │                         mirrorEveryKid (guard 81).
-│   ├── Pairing.kt            PairingStore (tokens, paired devices), LanServer (the
-│   │                         token-gated HTTP listener, bounded reads and a whole-
-│   │                         request deadline), LanClient (the phone side, replies
-│   │                         read through peekBody), re-discovery sweep.
+│   ├── PairedDevice.kt       A peer this device administers or syncs with: its
+│   │                         token, its identity, isHub vs secretless, and the
+│   │                         list operations keyed by it (upsertPaired,
+│   │                         removePaired, renamePaired)
+│   ├── PairingStore.kt       This device's pairing prefs: role, its own pairing
+│   │                         token, the phones it approved or has pending, the
+│   │                         paired list; PairingEvents, bumped on every change
+│   │                         to that list
+│   ├── PairingWindow.kt      The first-admin window, open only while the TV's QR
+│   │                         is on screen
+│   ├── LanServer.kt          The token-gated HTTP listener every device runs
+│   │                         (bounded reads, a whole-request deadline), and
+│   │                         ConfigEvents, fired by an accepted push.
 │   │                         See docs/LAN-API.md.
+│   ├── LanClient.kt          The phone side of every LAN call (replies read
+│   │                         through peekBody), the re-discovery sweep, and
+│   │                         LanPushScope, which outlives the settings screen
+│   ├── SweepBackoff.kt       How long before the /24 is swept again for a
+│   │                         device that has gone missing
+│   ├── DeviceKind.kt         tv / tablet / phone as /status reports it (guard
+│   │                         31's one exception to FormFactor)
 │   ├── ConfigSync.kt         The config reconcile, off the ViewModel: the backstop
 │   │                         behind Settings.pushAll; SweepGate, so a nudge that
 │   │                         lands mid-sweep is owed a pass (guard 95)

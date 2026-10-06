@@ -257,7 +257,11 @@ KIDPAGE=hub/src/main/resources/web/kid.html
 CONSOLE=hub/src/main/resources/web/index.html
 ARCH=docs/ARCHITECTURE.md
 PROBE=app/src/test/java/io/yosemitekids/app/SingleChannelProbeTest.kt
-PAIRING=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+# What was Pairing.kt until ROADMAP 10.8 split it: the device's server, the
+# phone's client, and the first-admin window.
+LANSRV=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+LANCLI=app/src/main/java/io/yosemitekids/app/data/LanClient.kt
+PAIRWIN=app/src/main/java/io/yosemitekids/app/data/PairingWindow.kt
 CHANIDX=crawl/src/main/kotlin/io/yosemitekids/app/data/ChannelIndex.kt
 HOMESTATE=app/src/main/java/io/yosemitekids/app/ui/HomeState.kt
 TILES=app/src/main/java/io/yosemitekids/app/ui/Tiles.kt
@@ -334,6 +338,16 @@ canary 9 "$BACKUP" \
   "the AI API key included in a cloud backup" \
   "backs up the AI API key store" \
   'sed -i "/<full-backup-content>/a\    <include domain=\"sharedpref\" path=\"secrets\" \/>" "$BACKUP"'
+
+# A device route the LAN-API table does not have. Proves guard 14 reads
+# LanServer.kt's routes at all: its bash loop passed over nothing, silently,
+# the moment the file it named was renamed, which is what ROADMAP 10.8's
+# split of Pairing.kt would have done to it. The literal is both the old
+# `path == "/x"` spelling and the LanServer.Route entry's.
+canary 14 "$LANSRV" \
+  "a device route with no row in the LAN-API table" \
+  "docs/LAN-API.md has no row for it" \
+  'sed -i "s/\"\/check-updates\"/\"\/zz-canary-route\"/" "$LANSRV"'
 
 canary 21 "$CONFIGSYNC" \
   "a grant that never lands on the device that was asleep" \
@@ -644,10 +658,10 @@ canary 74 "$CONSOLE" \
   'sed -i "s/min-height: 44px/min-height: 33px/" "$CONSOLE"'
 
 
-canary 75 "$PAIRING" \
+canary 75 "$LANCLI" \
   "the phone reading a peer reply with no limit on it" \
-  "unbounded body read in Pairing.kt" \
-  'sed -i "s/if (resp.isSuccessful) resp.text() else null/if (resp.isSuccessful) resp.body?.string() else null/" "$PAIRING"'
+  "unbounded body read in LanClient.kt" \
+  'sed -i "s/if (resp.isSuccessful) resp.text() else null/if (resp.isSuccessful) resp.body?.string() else null/" "$LANCLI"'
 
 
 canary 76 "$ARCH" \
@@ -695,10 +709,10 @@ canary 81 "$GUARD" \
   "SessionGuard.saveLimits is no longer private" \
   'sed -i "s/^    private fun saveLimits(/    fun saveLimits(/" "$GUARD"'
 
-canary 82 "$PAIRING" \
+canary 82 "$LANCLI" \
   "a refused push logged with the device's name stripped out of it" \
   "has lost an interpolation" \
-  'sed -i "s/ to [^ ]* was refused/ to  was refused/" "$PAIRING"'
+  'sed -i "s/ to [^ ]* was refused/ to  was refused/" "$LANCLI"'
 
 # The continuation half: the literal sits on the line after its println(,
 # which is the logic most likely to drift between the awk and the PowerShell.
@@ -805,25 +819,25 @@ canary 88 "$HUBSRV" \
 
 # The first-admin bootstrap decided inline in the route again, out of reach of
 # the test that states it.
-canary 89 "$PAIRING" \
+canary 89 "$LANSRV" \
   "the pairing route deciding the first admin inline again" \
   "no longer asks LanServer.pairVerdict" \
-  'sed -i "s/pairVerdict(phoneToken, pairingStore/inlineVerdict(phoneToken, pairingStore/" "$PAIRING"'
+  'sed -i "s/pairVerdict(phoneToken, pairingStore/inlineVerdict(phoneToken, pairingStore/" "$LANSRV"'
 
 # A second reader of the pairing window: a second door to the admin slot.
-canary 89 "$PAIRING" \
+canary 89 "$PAIRWIN" \
   "a second reader of the pairing window" \
   "must be read exactly once" \
-  'sed -i "s/^        openUntil = 0L$/        openUntil = 0L; if (PairingWindow.isOpen()) Unit/" "$PAIRING"'
+  'sed -i "s/^        openUntil = 0L$/        openUntil = 0L; if (PairingWindow.isOpen()) Unit/" "$PAIRWIN"'
 
 # The /pair-status branch, where the slice ends, spelled the other way round.
 # The bash half ran to the end of the file instead, took in pairVerdict's own
 # declaration and passed (a) whatever the route did; the PowerShell half was
 # already blind, and both have to say so.
-canary 89 "$PAIRING" \
+canary 89 "$LANSRV" \
   "the branch the /pair-request slice ends at no longer found" \
   "cannot find the /pair-request branch" \
-  'sed -i "s|path == \"/pair-status\"|\"/pair-status\" == path|" "$PAIRING"'
+  'sed -i "s|path == \"/pair-status\"|\"/pair-status\" == path|" "$LANSRV"'
 
 # The hub revoking a token the caller named in the body instead of the one
 # it presented: one device ending another's access.
@@ -834,10 +848,10 @@ canary 90 "$HUBSRV" \
 
 # The phone's Disconnect sending a hub the television's word again, which the
 # hub answers with a 404 while it keeps serving the API key.
-canary 90 "$PAIRING" \
+canary 90 "$LANCLI" \
   "the phone sending a hub the device's leave route" \
   "LanClient.leave no longer names" \
-  'sed -i "s/val path = if (device.isHub) \"\/unenrol\" else \"\/admin-leave\"/val path = \"\/admin-leave\"/" "$PAIRING"'
+  'sed -i "s/val path = if (device.isHub) \"\/unenrol\" else \"\/admin-leave\"/val path = \"\/admin-leave\"/" "$LANCLI"'
 
 # The hub handing its catalogue to any enrolment: a television that leased
 # rows would sit on them unscreened, and it holds no key to screen with.

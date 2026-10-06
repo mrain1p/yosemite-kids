@@ -31,7 +31,7 @@ enum class FormFactor {
  * impossible to tell from a call site whether two screens were making the same
  * decision or two different ones.
  *
- * Not to be confused with the identical-looking check in `data/Pairing.kt`,
+ * Not to be confused with the identical-looking check in `data/DeviceKind.kt`,
  * which answers "what kind of device is this on the LAN" and decides whether a
  * device auto-assumes the KID role. Same expression, different question —
  * folding them together would couple pairing behaviour to a layout concern.
