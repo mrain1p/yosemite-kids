@@ -80,10 +80,21 @@ object RefreshRun {
          * the extractor's ten-minute memo, so the playlist pass takes them
          * first and a listing taken for one costs only its Playlists tab.
          */
-        val warm: Set<String> = emptySet()
+        val warm: Set<String> = emptySet(),
+        /** The walk ended on a bot wall, whatever it got before it. */
+        val wall: Boolean = false
     ) {
-        /** Ended early with nothing to show: a bot wall, or the extractor failing twice in a row. The hub backs off. */
-        val walled: Boolean get() = stopped && refreshed == 0
+        /**
+         * Ended early on a bot wall, or with nothing to show after the
+         * extractor failed twice in a row. The hub backs off and skips the
+         * playlist pass. A wall counts whatever came before it: the pages
+         * that arrived first say nothing about the next request, and the
+         * playlist pass would otherwise walk the rest of its twelve straight
+         * into it.
+         * Two plain failures after a success are one bad channel's, not an
+         * outage, as `IndexCrawlRun.failed` reads them.
+         */
+        val walled: Boolean get() = stopped && (wall || refreshed == 0)
 
         val summary: String
             get() = "refresh: $refreshed checked, $fresh new video(s)" +
@@ -158,6 +169,7 @@ object RefreshRun {
         val picked = due(index, sources, now()).take(perRun.coerceAtLeast(0))
         var fresh = 0
         var gaps = 0
+        var wall = false
         val warm = mutableSetOf<String>()
         // Every attempt gets a next-due time, answered or not: one that
         // failed and kept its old one would lead every tick's walk.
@@ -170,6 +182,9 @@ object RefreshRun {
             },
             onFailure = { s, e ->
                 index.setRefreshDue(s.id, now() + RETRY_MS)
+                // The walk stops on it; the Outcome has to say why, or a wall
+                // met after one good page reads as a healthy tick.
+                if (WarmPace.walled(e)) wall = true
                 onFailure(s, e)
             },
             delayMs = delayMs
@@ -188,7 +203,8 @@ object RefreshRun {
             failures = walked.failed,
             gone = walked.gone,
             stopped = walked.stopped,
-            warm = warm
+            warm = warm,
+            wall = wall
         )
     }
 }

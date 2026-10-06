@@ -252,6 +252,29 @@ class HubCrawlTest {
     }
 
     @Test
+    fun `a wall the refresh meets after a page arrived still backs the hub off and skips the playlist pass`() {
+        config(ME.value, "UCa", "UCb")
+        index.addVideos("UCa", listOf(video("UCa")), complete = true)
+        index.addVideos("UCb", listOf(video("UCb")), complete = true)
+        var lists = 0
+        var reads = 0
+        val c = HubCrawl(
+            store, index, ME, crawlOnce = { false },
+            dropSource = { index.dropSource(it) }, pacingMs = 0,
+            listPlaylists = { lists++; listOf(PlaylistRef("PL${it.id}", "https://www.youtube.com/playlist?list=PL${it.id}", "Songs", null, 3)) },
+            playlistVideos = { reads++; emptyList() },
+            // Both are due and never refreshed, so config order holds: UCa's
+            // page arrives and the wall is on UCb.
+            refreshOnce = { s -> if (s.id == "UCb") throw ReCaptchaException("x", "u") else RefreshRun.Seen(0, false) }
+        ) { clock }
+        assertNotNull(c.runOnce())
+        assertTrue(c.last, c.last.contains("refresh: 1 checked"))
+        assertEquals(HubCrawl.PERIOD_MS, c.backoffMs)
+        assertEquals("a bot wall is a bot wall, whatever came before it", 0, lists + reads)
+        assertTrue("the red dot comes up", index.lastRunInfo()!!.failed)
+    }
+
+    @Test
     fun `the passes are paced from one another`() {
         config(ME.value, "UCa", "UCb")
         index.addVideos("UCb", listOf(video("UCb")), complete = true)

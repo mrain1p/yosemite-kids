@@ -213,6 +213,41 @@ class RefreshRunTest {
     }
 
     @Test
+    fun `a wall after a page that arrived is still a wall`() = runBlocking {
+        val index = newIndex()
+        listOf("A", "B", "C").forEach { finished(index, it, "${it.lowercase()}1") }
+        val asked = mutableListOf<String>()
+        val out = RefreshRun.run(
+            index, listOf(channel("A"), channel("B"), channel("C")),
+            refreshOnce = { s ->
+                asked += s.id
+                if (s.id == "B") throw ReCaptchaException("x", "u")
+                RefreshRun.Seen(0, false)
+            },
+            delayMs = 0, now = { T }
+        )
+        assertEquals(listOf("A", "B"), asked)
+        assertEquals(1, out.refreshed)
+        assertTrue(out.stopped)
+        assertTrue("one good page says nothing about the next request: the hub backs off", out.walled)
+        assertEquals(setOf("A"), out.warm)
+    }
+
+    @Test
+    fun `two plain failures after a page that arrived are one bad channel, not a wall`() = runBlocking {
+        val index = newIndex()
+        listOf("A", "B", "C").forEach { finished(index, it, "${it.lowercase()}1") }
+        val out = RefreshRun.run(
+            index, listOf(channel("A"), channel("B"), channel("C")),
+            refreshOnce = { s -> if (s.id == "A") RefreshRun.Seen(0, false) else throw java.io.IOException("parse") },
+            delayMs = 0, now = { T }
+        )
+        assertEquals(1, out.refreshed)
+        assertTrue("two in a row ends the walk", out.stopped)
+        assertFalse("but with a page to show and no wall, nothing backs off", out.walled)
+    }
+
+    @Test
     fun `dropping a source forgets when it was due`() {
         val index = newIndex()
         index.setRefreshDue("UC1", 5)
