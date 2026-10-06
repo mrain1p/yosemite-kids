@@ -93,6 +93,17 @@ object FamilyDay {
         id?.takeIf { it.isNotBlank() }?.let { runCatching { ZoneId.of(it) }.getOrNull() }
 
     /**
+     * Whether [id] names a place, which follows summer time ("Europe/London"),
+     * rather than a fixed offset ("UTC", "GMT", "Etc/GMT+5", "SystemV/EST5"):
+     * the only kind of zone a family's clock is ever named from without a
+     * parent choosing it, and the only kind the phone's picker offers. A
+     * device set by UTC offset reports one of the latter, and a family whose
+     * clock became it would find every bedtime an hour out for half the year.
+     */
+    fun isPlace(id: String?): Boolean =
+        id != null && '/' in id && !id.startsWith("Etc/") && !id.startsWith("SystemV/") && zoneOrNull(id) != null
+
+    /**
      * Whether a browser sending [acceptLanguage] belongs to a household that
      * reads a clock in 24 hours — the hub's stand-in for a device's own
      * 12/24-hour setting, which a browser never sends but whose language it

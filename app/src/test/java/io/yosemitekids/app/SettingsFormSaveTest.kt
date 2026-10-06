@@ -101,6 +101,19 @@ class SettingsFormSaveTest {
     }
 
     @Test
+    fun aPhoneSetByUtcOffsetNamesNoZoneUnasked() {
+        // Android's "Select by UTC offset" sets Etc/GMT+5 or Etc/UTC, and
+        // libcore falls back to GMT. A fixed offset made the family's clock
+        // with nobody choosing it would put every bedtime an hour out for
+        // half the year; the Kids row asks a parent to pick instead.
+        for ((n, offset) in listOf("Etc/GMT+5", "Etc/UTC", "GMT").withIndex()) {
+            val (store, opened, baseline0) = opened(seedWithBedtime(), file = "offset$n.json")
+            save(store, opened.copy(sponsorSkip = false), baseline0, zoneHere = offset)
+            assertEquals(offset, null, store.load().homeZone)
+        }
+    }
+
+    @Test
     fun aZoneTheConsoleSetUnderTheOpenFormSurvivesTheFormsNextSave() {
         val (store, opened, baseline0) = opened(seedWithBedtime())
         // The console names the family's clock while this form sits open.

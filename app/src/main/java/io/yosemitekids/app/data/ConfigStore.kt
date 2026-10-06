@@ -305,12 +305,18 @@ class ConfigStore internal constructor(
             // are one blob to the stamper, so a null here would otherwise
             // write over it on any unrelated toggle). Only when neither names
             // one and a rule needs one does this device name its own, which
-            // is a real addition and stamped as one. Decided here, under the
-            // lock and against the disk as it is, because the form's baseline
-            // is as old as the form.
+            // is a real addition and stamped as one - and only when its own
+            // is a place (FamilyDay.isPlace): a phone set by UTC offset would
+            // otherwise make a fixed offset the family's clock without anyone
+            // choosing it, and the Kids row asks a parent to pick instead.
+            // Decided here, under the lock and against the disk as it is,
+            // because the form's baseline is as old as the form.
             val knew = base ?: previous
             val w = if (handed.homeZone != null) handed
-            else handed.copy(homeZone = previous.homeZone ?: homeZoneHere?.takeIf { handed.needsHomeZone() })
+            else handed.copy(
+                homeZone = previous.homeZone
+                    ?: homeZoneHere?.takeIf { handed.needsHomeZone() && FamilyDay.isPlace(it) }
+            )
             val b = if (handed.homeZone != null) knew else knew.copy(homeZone = previous.homeZone)
             // A grant expires after the FAMILY's day, because that is the day
             // it was dated by (UsageSync.today at the tap) and the day every

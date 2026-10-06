@@ -1290,7 +1290,8 @@ internal fun PauseTodayRow(
  * ([SettingsSurface.homeZoneNeeded], naming [kids]). CUSTOM, because a place
  * is not a value a generic row could offer; the words are still the
  * manifest's. Mostly a confirmation: this phone fills in its own the first
- * time a save finds a rule that needs one (ConfigStore.save).
+ * time a save finds a rule that needs one (ConfigStore.save), unless its own
+ * is a fixed offset rather than a place (FamilyDay.isPlace).
  */
 @Composable
 internal fun HomeZoneRow(zone: String?, needed: Boolean, kids: List<String>, onChanged: (String) -> Unit) {
@@ -1302,7 +1303,9 @@ internal fun HomeZoneRow(zone: String?, needed: Boolean, kids: List<String>, onC
         resolved != null && zone != null -> zoneName(zone) + " · " +
             formatMinuteOfDay(FamilyDay.clockAt(System.currentTimeMillis(), resolved).second, use24h) + " there now"
         needed -> SettingsSurface.homeZoneNeeded(kids)
-        else -> "Not set yet. This phone fills in its own the first time a kid gets a bedtime or a daily limit."
+        FamilyDay.isPlace(java.util.TimeZone.getDefault().id) ->
+            "Not set yet. This phone fills in its own the first time a kid gets a bedtime or a daily limit."
+        else -> "Not set yet. This phone is set by UTC offset, so pick the family's city before a kid gets a bedtime or a daily limit."
     }
     ValueRow(
         title = control.label,
@@ -1347,7 +1350,8 @@ private fun HomeZoneDialog(current: String?, here: String, onPick: (String) -> U
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (here != current && FamilyDay.zoneOrNull(here) != null) {
+                // Only a place, as the list below: the phone's own may be an offset.
+                if (here != current && FamilyDay.isPlace(here)) {
                     TextButton(onClick = { onPick(here) }, modifier = Modifier.tvFocusHighlight()) {
                         Text("Use this phone's: ${zoneName(here)}")
                     }
@@ -1384,10 +1388,11 @@ private fun HomeZoneDialog(current: String?, here: String, onPick: (String) -> U
  * The zones the picker offers: places, never offsets. A fixed offset
  * ("Etc/GMT+5", "SystemV/EST5", a bare "UTC") does not follow summer time,
  * so a family that picked one would find every bedtime an hour out for half
- * the year.
+ * the year. The rule is FamilyDay.isPlace, which also decides whether this
+ * phone may name its own zone unasked (ConfigStore.save).
  */
 internal fun offeredZones(all: Collection<String>): List<String> =
-    all.filter { '/' in it && !it.startsWith("Etc/") && !it.startsWith("SystemV/") }.sorted()
+    all.filter { FamilyDay.isPlace(it) }.sorted()
 
 /** "America/New_York" as a parent reads it. */
 internal fun zoneName(id: String): String = id.replace('_', ' ')

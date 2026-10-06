@@ -48,6 +48,17 @@ class FamilyDayTest {
     }
 
     @Test
+    fun `a place follows summer time and an offset is not one`() {
+        listOf("Europe/London", "America/New_York", "Pacific/Auckland").forEach {
+            assertEquals(it, true, FamilyDay.isPlace(it))
+        }
+        // What a device set by UTC offset reports, and what libcore falls back to.
+        listOf("UTC", "GMT", "Etc/UTC", "Etc/GMT+5", "SystemV/EST5", "Pacific/Atlantis", "", null).forEach {
+            assertEquals("$it", false, FamilyDay.isPlace(it))
+        }
+    }
+
+    @Test
     fun `a device and the hub name the same family day`() {
         // A device reads the family's day through zoneOf (SessionGuard's day,
         // grants and windows, UsageSync's cells), the hub through zoneOrNull.
