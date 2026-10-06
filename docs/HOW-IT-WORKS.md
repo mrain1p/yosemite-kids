@@ -429,7 +429,7 @@ path, and is incomplete there:
 | console poll | browser | 20 s while visible and nothing is being typed | `/api/state` |
 | midnight | device | on the next read | today's counters roll over in the **device's** zone; the ledger files under `homeZone` |
 | title screening | device | every refresh (each visible channel's newest 30 cached rows, at no cost to YouTube), warm, channel open, search window; 30 per batch, 2 in flight | verdicts for every kid in one call. **The hub never calls the provider** (guard 7): a parent's phone screens its catalogue for it (next row) |
-| catalogue screening | a parent's phone that turned on "Also screen the hub's catalogue" (a pref on that phone, never config) | after `ConfigSync.reconcile` releases its claim, on any of its callers; at most one batch of 30 per 15 min (`CatalogueSweep.before`, guard 91) | `GET /index-unscreened` leases the rows no current verdict covers (`CatalogueQueue.waiting`, `HubCatalogue`) → the phone's `Screener` judges them under each row's note → every verdict back through `POST /verdicts` (`cq`), the held and blocked kept on the phone. No YouTube request |
+| catalogue screening | a parent's phone that turned on "Also screen the hub's catalogue" (a pref on that phone, never config) | after `ConfigSync.reconcile` releases its claim, on any of its callers; at most one batch of 30 per 15 min (`CatalogueSweep.before`, guard 91) | `GET /index-unscreened` leases the rows no current verdict covers (`CatalogueQueue.waiting`, `HubCatalogue`) → the phone's `Screener` judges them under each row's note, answering from its own store any it already holds a current verdict for (`CatalogueQueue.heldAnswer`) → every verdict back through `POST /verdicts` (`cq`), the held and blocked kept on the phone. No YouTube request |
 | deep check | device | first play press per video per rules version | transcript verdict; fail-open unless `reviewIncompleteChecks` |
 | update check | device | once per process, plus the button | `version.json` |
 | extractor canary | CI | 05:17 and 17:17 UTC | opens or closes the breakage issue; also takes a channel's pages and a poster through the hub's armed allow-list, so a YouTube redirect off it is seen here first |
@@ -611,12 +611,19 @@ screened for it: a parent's phone that turned on "Also screen the hub's
 catalogue" asks the hub for 30 rows no current verdict covers at most every
 quarter hour (`GET /index-unscreened`, each row leased to it for ten minutes,
 so two co-parents never pay for one video), judges them with its own key and
-posts every verdict back; the hub takes the answer to its own question over a
+posts every verdict back, answering a row it already holds a current verdict
+for from its own store rather than asking again (`CatalogueQueue.heldAnswer`),
+so a title-only ALLOW never reaches the hub over its own pre-play BLOCK; the hub takes the answer to its own question over a
 verdict a note edit made stale (`HubCatalogue.answers`), so a note edit is
 re-screened once, not every quarter hour. Channel notes are one per uploader
-on both faces (`KidFilter.familyNotes`: a channel's note covers its uploads on
-a parent's playlist too, and a playlist's note covers nothing), so a verdict
-minted on either face is current or stale on both. The console's Content
+on both faces, by one rule (`KidFilter.familyNotes`, which the phone's
+`DeepCheck.notesByChannelName` calls): a channel's note covers the uploader
+names on the rows the face holds for it, its uploads on a parent's playlist
+too, the first noted channel in the parent's order wins a shared name, and a
+playlist's note covers nothing. Never a tile's label, which is what the phone
+used to key by, so a channel renamed on YouTube after it was added had its
+note cover none of its videos there. A verdict minted on either face is
+current or stale on both, as far as the rows they hold agree. The console's Content
 screening page says how many indexed videos are still hidden and which phone
 last asked, in the words the phone's AI page uses (`CatalogueWords`). A
 household with no Android phone still has nothing to screen with: the hub's

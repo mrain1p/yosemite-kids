@@ -180,34 +180,47 @@ class KidFilter(
         )
 
         /**
-         * The family's channel notes, keyed by uploader name, for a face that
-         * holds index rows rather than resolved tiles: the hub.
+         * The family's channel notes, keyed by uploader name: the one rule
+         * both screening faces judge a verdict's note by, the hub's policy
+         * and catalogue queue and the phone's screener (DeepCheck.notesByChannelName).
          *
-         * The phone's rule (DeepCheck.notesByChannelName) keys a note by the
-         * resolved name of a CHANNEL tile, so a note covers what that channel
-         * uploaded wherever it is shown, and a playlist's note covers nothing.
-         * This is the same rule with the tile's name read off the rows a
-         * channel's own index holds ([rowsOf]). One note per uploader is what
-         * lets a verdict be current or stale whichever shelf draws the video:
-         * the hub used to apply each entry's note to its own rows, so a video
-         * on a noted channel and on a parent's playlist had two current notes
-         * at once, and a verdict could satisfy only one of them. The first
+         * A note covers what a CHANNEL entry uploaded wherever it is shown,
+         * keyed by the uploader names on the rows the face holds for it
+         * ([uploadersOf]), and a playlist's note covers nothing. The first
          * noted channel in the parent's order wins a shared uploader name.
+         *
+         * One note per uploader is what lets a verdict be current or stale
+         * whichever shelf draws the video: the hub used to apply each entry's
+         * note to its own rows, so a video on a noted channel and on a
+         * parent's playlist had two current notes at once. And one rule for
+         * both faces is what lets a verdict minted on one be current on the
+         * other: the phone used to key by a tile's name, which is a parent's
+         * label when there is one (a channel renamed on YouTube after it was
+         * added keeps its old one), with the last entry winning, so its
+         * verdicts read stale on the hub and the browser hid what phones
+         * showed. The faces can still differ by which rows each holds, never
+         * by the rule.
          */
         fun familyNotes(
-            config: Whitelist,
-            rowsOf: (String) -> List<ChannelIndex.IndexedVideo>
+            entries: List<WhitelistEntry>,
+            uploadersOf: (WhitelistEntry) -> Iterable<String>
         ): Map<String, String> {
             val notes = LinkedHashMap<String, String>()
-            for (entry in config.sources) {
+            for (entry in entries) {
                 if (entry.kind != SourceKind.CHANNEL) continue
                 val note = entry.aiNote?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-                for (row in rowsOf(entry.id)) {
-                    if (row.channelName.isNotBlank()) notes.putIfAbsent(row.channelName, note)
+                for (name in uploadersOf(entry)) {
+                    if (name.isNotBlank()) notes.putIfAbsent(name, note)
                 }
             }
             return notes
         }
+
+        /** [familyNotes] for a face that holds index rows by source id: the hub. */
+        fun familyNotes(
+            config: Whitelist,
+            rowsOf: (String) -> List<ChannelIndex.IndexedVideo>
+        ): Map<String, String> = familyNotes(config.sources) { e -> rowsOf(e.id).map { it.channelName } }
     }
 }
 

@@ -1,6 +1,10 @@
 package io.yosemitekids.app
 
+import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.ConfigJson
+import io.yosemitekids.app.data.DeepCheck
+import io.yosemitekids.app.data.KidFilter
+import io.yosemitekids.app.data.Source
 import io.yosemitekids.app.data.AiScreener
 import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.Screener
@@ -12,6 +16,7 @@ import io.yosemitekids.app.data.SourceKind
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -145,5 +150,41 @@ class ChannelNoteTest {
         // The fingerprint must move on a note edit, or the push button never appears.
         val edited = w.copy(sources = listOf(w.sources[0].copy(aiNote = "changed"), w.sources[1]))
         assertTrue(ConfigJson.fingerprint(w) != ConfigJson.fingerprint(edited))
+    }
+    @Test
+    fun `the phone keys a note by the uploader names on its rows, by the hub's rule`() {
+        fun channel(id: String, label: String?, note: String?) =
+            WhitelistEntry(id, "https://www.youtube.com/channel/$id", label, SourceKind.CHANNEL, aiNote = note)
+        val entries = listOf(
+            // Renamed on YouTube after it was added: the label kept the old name.
+            channel("UC1", "Old Name", "no slime"),
+            // Two channels whose uploader names YouTube lets collide.
+            channel("UC2", null, "first"),
+            channel("UC3", null, "second"),
+            WhitelistEntry("PL1", "https://www.youtube.com/playlist?list=PL1", null, SourceKind.PLAYLIST, aiNote = "a playlist's"),
+            // Added a moment ago: no row on this phone yet.
+            channel("UC4", null, "new")
+        )
+        val tiles = listOf(
+            Source("UC1", entries[0].url, "Old Name", null, SourceKind.CHANNEL),
+            Source("UC2", entries[1].url, "Twin", null, SourceKind.CHANNEL),
+            Source("UC3", entries[2].url, "Twin", null, SourceKind.CHANNEL),
+            Source("PL1", entries[3].url, "Songs", null, SourceKind.PLAYLIST),
+            Source("UC4", entries[4].url, "Brand New", null, SourceKind.CHANNEL)
+        )
+        val uploaders = mapOf("UC1" to listOf("New Name"), "UC2" to listOf("Twin"), "UC3" to listOf("Twin"), "PL1" to listOf("Songs"))
+        val phone = DeepCheck.notesByChannelName(entries, tiles) { uploaders[it.id].orEmpty() }
+        assertEquals("no slime", phone["New Name"])
+        assertNull("never the label alone", phone["Old Name"])
+        assertEquals("the first noted channel in the parent's order wins", "first", phone["Twin"])
+        assertNull("a playlist's note covers nothing", phone["Songs"])
+        assertEquals("no row yet: the tile's name, so a first page is not paid for twice", "new", phone["Brand New"])
+
+        // The hub over the same rows names the same notes.
+        val rows = uploaders.mapValues { (id, names) ->
+            names.map { ChannelIndex.IndexedVideo("v$id", "t", it, null, 60, id) }
+        }
+        val hub = KidFilter.familyNotes(Whitelist(sources = entries, blockedVideoIds = emptySet())) { rows[it].orEmpty() }
+        assertEquals(phone - "Brand New", hub)
     }
 }

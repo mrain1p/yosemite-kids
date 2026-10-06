@@ -132,21 +132,39 @@ object DeepCheck {
     }
 
     /**
-     * Channel name → note, resolved through the source cache: whitelist
-     * entries are keyed by id/URL but verdict-time lookups only have the
-     * uploader name a video carries. Matched by URL, never id — resolution
-     * canonicalizes user/, c/ and @handle ids, so an id join silently drops
-     * those entries. Playlist notes only match when the uploader name happens
-     * to equal the playlist name — notes are a channel feature.
+     * Uploader name → note, as this phone's screener judges by: the hub's
+     * rule, KidFilter.familyNotes, so a verdict minted here is current or
+     * stale on the hub alike. Verdict-time lookups only have the uploader
+     * name a video carries, so each noted channel is keyed by the uploader
+     * names on the rows this phone holds for its tile ([uploadersOf]), the
+     * tile joined by URL, never id: resolution canonicalizes user/, c/ and
+     * @handle ids, so an id join silently drops those entries.
+     *
+     * Never by the tile's name alone, which is a parent's label when there is
+     * one: a channel renamed on YouTube after it was added kept its old name
+     * there and its note covered none of its videos. The tile's name is the
+     * fallback only while this phone holds no row for it, so a channel added
+     * a moment ago has its first page judged under its note rather than paid
+     * for twice.
      */
     fun notesByChannelName(
         entries: List<WhitelistEntry>,
-        sources: List<Source>
-    ): Map<String, String> {
-        val byUrl = entries
-            .filter { !it.aiNote.isNullOrBlank() }
-            .associate { it.url to it.aiNote!!.trim() }
-        if (byUrl.isEmpty()) return emptyMap()
-        return sources.mapNotNull { s -> byUrl[s.url]?.let { s.name to it } }.toMap()
+        sources: List<Source>,
+        uploadersOf: (Source) -> List<String>
+    ): Map<String, String> = KidFilter.familyNotes(entries) { e ->
+        val tile = sources.firstOrNull { it.url == e.url } ?: return@familyNotes emptyList()
+        uploadersOf(tile).filter { it.isNotBlank() }.ifEmpty { listOf(tile.name) }
+    }
+
+    /**
+     * The uploader names this phone holds for a tile, for [notesByChannelName]:
+     * its cached pages', else its search index's rows (pulled from the hub on
+     * a hub-mastered family, so both faces read the same ones), the index
+     * only for a tile with no cached page. Disk reads: off the main thread.
+     */
+    fun uploadersOn(videoCache: VideoCache, index: ChannelIndex?): (Source) -> List<String> = { s ->
+        videoCache.load(s.id).map { it.channelName }
+            .ifEmpty { index?.loadSource(s.id)?.map { it.channelName }.orEmpty() }
+            .distinct()
     }
 }

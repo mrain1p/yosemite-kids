@@ -372,8 +372,23 @@ class PlayerActivity : ComponentActivity() {
 
     /** Identity token for [RemotePlayerControl.owner]; see onDestroy. */
     private val remoteToken = Any()
-    /** Channel name → parent's channel note, resolved once alongside the config. */
+    /** Uploader name → parent's channel note, resolved once alongside the config: [notes]. */
     private var channelNotes: Map<String, String>? = null
+
+    /**
+     * The channel notes the gate and the rows judge by, read once: the
+     * screener's rule over this phone's own rows (DeepCheck.notesByChannelName),
+     * so a verdict this screen mints is current wherever the feed's is. Disk
+     * reads: off-main.
+     */
+    private fun notes(cfg: io.yosemitekids.app.data.Whitelist): Map<String, String> =
+        channelNotes ?: io.yosemitekids.app.data.DeepCheck.notesByChannelName(
+            cfg.sources, io.yosemitekids.app.data.SourceCache(this).load(),
+            io.yosemitekids.app.data.DeepCheck.uploadersOn(
+                io.yosemitekids.app.data.VideoCache(this), io.yosemitekids.app.data.ChannelIndex(this)
+            )
+        ).also { channelNotes = it }
+
     private val screeningStore by lazy { io.yosemitekids.app.data.ScreeningStore(this) }
 
     /** [familyConfig], read now if onCreate's load has not landed yet. A file read: off-main only. */
@@ -388,10 +403,7 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun rowFilter(): KidFilter {
         val cfg = config()
-        val notes = channelNotes ?: io.yosemitekids.app.data.DeepCheck.notesByChannelName(
-            cfg.sources, io.yosemitekids.app.data.SourceCache(this).load()
-        ).also { channelNotes = it }
-        return KidFilter.of(cfg, gateProfileId, sessionGuard.rulesFor(cfg, gateProfileId), screeningStore, notes)
+        return KidFilter.of(cfg, gateProfileId, sessionGuard.rulesFor(cfg, gateProfileId), screeningStore, notes(cfg))
     }
 
     /**
@@ -2126,9 +2138,7 @@ class PlayerActivity : ComponentActivity() {
         // A parent's explicit allow beats every AI verdict, deep ones included.
         if (id in cfg.allowedIdsFor(gateProfileId)) return@withContext false
 
-        val note = (channelNotes ?: io.yosemitekids.app.data.DeepCheck.notesByChannelName(
-            cfg.sources, io.yosemitekids.app.data.SourceCache(this@PlayerActivity).load()
-        ).also { channelNotes = it })[currentChannel]
+        val note = notes(cfg)[currentChannel]
 
         io.yosemitekids.app.data.DeepCheck.cached(
             screeningStore, id, ai.rulesVersion, AiScreener.noteHash(note)

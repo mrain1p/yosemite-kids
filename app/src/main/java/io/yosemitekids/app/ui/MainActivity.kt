@@ -310,8 +310,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 .exportJson(configStore.load().ai.rulesVersion)
                         },
                         mergeVerdicts = {
+                            // Never the hub's catalogue verdicts: a hub older
+                            // than catalogue screening hands them all out.
                             io.yosemitekids.app.data.ScreeningStore(appContext)
-                                .importJson(it, configStore.load().ai.rulesVersion) > 0
+                                .importJson(it, configStore.load().ai.rulesVersion, dropCatalogue = true) > 0
                         },
                         cacheStats = { device ->
                             LanClient.stats(device)?.let {

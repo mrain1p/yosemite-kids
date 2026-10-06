@@ -187,11 +187,19 @@ class ScreeningStore(private val file: File, private val keep: Int = DEVICE_KEEP
      * answer over a verdict a note edit made stale. It is asked under
      * [LOCK], so it must take no monitor that is ever held while calling
      * into a store - a lock-free read, or a deadlock.
+     *
+     * [dropCatalogue] skips every catalogue verdict, the rule the hub's own
+     * [exportJson] with forDevices applies, for a device pulling from a hub
+     * too old to apply it. A hub rolled back behind catalogue screening hands
+     * out its whole file, tens of thousands of lean ALLOWs, and adopting them
+     * trims this device's own feed verdicts away, which it then pays to
+     * screen again.
      */
     /** Number of verdicts adopted; -1 when [json] isn't a verdict map at all. */
     fun importJson(
         json: String,
         rulesVersion: Int,
+        dropCatalogue: Boolean = false,
         supersedes: ((String, Entry, Entry) -> Boolean)? = null
     ): Int {
         val incoming = runCatching { JSONObject(json) }.getOrNull() ?: return -1
@@ -205,6 +213,7 @@ class ScreeningStore(private val file: File, private val keep: Int = DEVICE_KEEP
                 val e = runCatching { parseEntry(incoming.getJSONObject(id)) }.getOrNull()
                     ?: return@forEach
                 if (e.rulesVersion != rulesVersion) return@forEach
+                if (dropCatalogue && e.catalogue) return@forEach
                 val held = existing[id]?.takeIf { it.rulesVersion == rulesVersion }
                 if (held == null || (e.deep && !held.deep) || supersedes?.invoke(id, e, held) == true) {
                     fresh[id] = e

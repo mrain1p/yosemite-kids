@@ -1071,8 +1071,9 @@ internal fun SourcePage(
  * this phone's own rows - the search index's when it holds the source, else
  * its cached pages - so the two faces can differ by what each has indexed,
  * never by the rule. The notes are the phone's own
- * (DeepCheck.notesByChannelName over its tiles): what its screener judged by,
- * so a verdict counted current here is one its shelves show. Null with
+ * (DeepCheck.notesByChannelName over its tiles' rows, the hub's rule): what
+ * its screener judged by, so a verdict counted current here is one its
+ * shelves show. Null with
  * screening off, when nothing is told apart. Disk reads: off the main thread.
  */
 internal fun sourceTally(
@@ -1091,7 +1092,9 @@ internal fun sourceTally(
     val rows = ids.asSequence().map { id -> index.loadSource(id).map { it.toVideo() } }.firstOrNull { it.isNotEmpty() }
         ?: ids.asSequence().map { cache.load(it) }.firstOrNull { it.isNotEmpty() }
         ?: emptyList()
-    val notes = io.yosemitekids.app.data.DeepCheck.notesByChannelName(config.sources, tiles)
+    val notes = io.yosemitekids.app.data.DeepCheck.notesByChannelName(
+        config.sources, tiles, io.yosemitekids.app.data.DeepCheck.uploadersOn(cache, index)
+    )
     return io.yosemitekids.app.data.KidFilter.forParent(config, io.yosemitekids.app.data.ScreeningStore(context), notes)
         .tally(rows)
 }

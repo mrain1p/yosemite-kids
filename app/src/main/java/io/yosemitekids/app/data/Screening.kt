@@ -67,8 +67,17 @@ class Screener(val store: ScreeningStore) {
         private val RETRY_DELAYS_MS = longArrayOf(30_000, 120_000)
     }
 
-    /** What one catalogue call produced: every verdict in the wire shape, for the hub, and what it used. */
-    data class CatalogueBatch(val json: String, val count: Int, val usage: AiScreener.Usage?)
+    /**
+     * What one catalogue turn produced: every verdict in the wire shape, for
+     * the hub, how many the AI judged, what it used, and whether the AI was
+     * asked at all (not when this phone already held every answer).
+     */
+    data class CatalogueBatch(
+        val json: String,
+        val count: Int,
+        val usage: AiScreener.Usage?,
+        val called: Boolean = true
+    )
 
     /**
      * Screens rows the hub handed this phone ([CatalogueSweep]), each judged
@@ -82,13 +91,24 @@ class Screener(val store: ScreeningStore) {
      * store past what a phone keeps and evict its own feed's verdicts. A
      * deep verdict still current here is not overwritten, as in [screenBatch].
      *
+     * A row this phone already holds a current verdict for is answered from
+     * the store and never asked about ([CatalogueQueue.heldAnswer]): a fresh
+     * title-only ALLOW could otherwise reach the hub for a video this phone
+     * holds a deep BLOCK or a REVIEW for.
+     *
      * Null when the call failed: nothing is stored, nothing is sent.
      */
     suspend fun screenCatalogue(
         cfg: AiConfig,
         profiles: List<Profile>,
-        rows: List<CatalogueQueue.Row>
+        leased: List<CatalogueQueue.Row>
     ): CatalogueBatch? {
+        val held = leased.mapNotNull { row ->
+            CatalogueQueue.heldAnswer(store.get(row.video.videoId), row, cfg.rulesVersion)
+                ?.let { row.video.videoId to it }
+        }.toMap()
+        val rows = leased.filterNot { it.video.videoId in held }
+        if (rows.isEmpty()) return CatalogueBatch(ScreeningStore.toWire(held), 0, null, called = false)
         val videos = rows.map { it.video.toVideo() }
         val noteById = rows.associate { it.video.videoId to it.note }
         val batch = try {
@@ -104,7 +124,7 @@ class Screener(val store: ScreeningStore) {
             e.verdict != AiScreener.Verdict.ALLOW && Screening.mayReplace(store.get(id), cfg.rulesVersion, e.noteHash)
         }
         if (kept.isNotEmpty()) store.putAll(kept)
-        return CatalogueBatch(ScreeningStore.toWire(entries), entries.size, batch.usage)
+        return CatalogueBatch(ScreeningStore.toWire(held + entries), entries.size, batch.usage)
     }
 
     /** Whether the kid may see this video right now. See [Screening.isVisible]. */

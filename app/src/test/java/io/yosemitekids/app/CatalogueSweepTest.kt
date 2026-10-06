@@ -14,9 +14,13 @@ import io.yosemitekids.app.data.ScreeningStore
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 /**
  * A phone's share of screening the hub's catalogue, which spends a parent's
@@ -24,6 +28,9 @@ import org.junit.Test
  * does with the call it pays for.
  */
 class CatalogueSweepTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
 
     private val ai = AiConfig(enabled = true, model = "m", rulesVersion = 7)
     private val t = 1_780_000_000_000L
@@ -112,6 +119,22 @@ class CatalogueSweepTest {
             now = t
         )
         assertEquals("{\"x\":1}", unsent)
+
+        // A turn answered from this phone's own store asked nobody: it is
+        // posted, and the AI page's count of calls does not move.
+        pushed = null
+        calls.clear()
+        val fromStore = CatalogueSweep.turn(
+            rows,
+            judge = { Screener.CatalogueBatch("{\"y\":1}", 0, null, called = false) },
+            push = { pushed = it; true },
+            keepUnsent = { unsent = it },
+            record = { calls += it },
+            now = t
+        )
+        assertEquals(Outcome.SCREENED, fromStore)
+        assertEquals("{\"y\":1}", pushed)
+        assertTrue(calls.isEmpty())
     }
 
     @Test
@@ -127,5 +150,24 @@ class CatalogueSweepTest {
         assertTrue(CatalogueSweep.line(LanClient.CatalogueReply(200, page(full = true))).contains("20,000"))
         val spend = CatalogueWords.spend("This phone", 7, CatalogueSpend.Totals(12, 0, 360, null, null))
         assertEquals("This phone, last 7 days: 12 calls · 360 videos.", spend)
+    }
+    @Test
+    fun aRowThisPhoneAlreadyJudgedIsAnsweredFromItsStoreAndAsksNobody() = runBlocking {
+        // A pre-play BLOCK this phone holds and never got to the hub (a
+        // whole-store push past the hub's cap is refused). Asked again by
+        // title, the AI could answer ALLOW, and the browser would play it.
+        val store = ScreeningStore(File(tmp.root, "screening.json"))
+        store.putAll(mapOf("aaaaaaaaaa1" to ScreeningStore.Entry(
+            verdict = AiScreener.Verdict.BLOCK, reason = "scary", title = "Title", channel = "Chan",
+            thumb = null, rulesVersion = 7, at = 1L, deep = true
+        )))
+        // No key and no reachable provider: a call would fail and answer null.
+        val batch = Screener(store).screenCatalogue(ai, emptyList(), listOf(row("aaaaaaaaaa1", "no slime")))!!
+        assertFalse("nobody was asked, so the AI page counts no call", batch.called)
+        val hub = ScreeningStore(File(tmp.root, "hub.json"))
+        assertEquals(1, hub.importJson(batch.json, 7))
+        val sent = hub.get("aaaaaaaaaa1")!!
+        assertEquals(AiScreener.Verdict.BLOCK, sent.verdict)
+        assertTrue("the hub takes it as its lease's answer", sent.catalogue)
     }
 }

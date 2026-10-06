@@ -375,9 +375,10 @@ class HubPolicy(
 
     /**
      * The family's channel notes, one per uploader (`KidFilter.familyNotes`):
-     * the phone's rule, so a verdict minted on either face is current or
-     * stale on both, and the catalogue queue (HubCatalogue) judges currency
-     * with this same map.
+     * the rule the phone's screener calls too (DeepCheck.notesByChannelName,
+     * over the rows the phone holds), so a verdict minted on either face is
+     * current or stale on both as far as their rows agree, and the catalogue
+     * queue (HubCatalogue) judges currency with this same map.
      *
      * Each entry's note used to cover the rows it was found on, a playlist's
      * included, so a video on a noted channel and on a parent's playlist had

@@ -29,8 +29,11 @@ object DownloadChecker {
         screeningStore: ScreeningStore,
         downloads: DownloadStore,
         yt: YouTubeRepository,
-        /** Resolves channel names for per-channel note lookup. */
-        sourceCache: SourceCache,
+        /**
+         * The family's channel notes for a config, as the feed's screener
+         * judges by (DeepCheck.notesByChannelName). Called off-main.
+         */
+        notesOf: (Whitelist) -> Map<String, String>,
         /** Kid whose request this is — their per-kid verdict decides. */
         profileId: String?,
         /** A request was refused; the caller tells the kid and re-filters. */
@@ -56,7 +59,7 @@ object DownloadChecker {
                         continue
                     }
 
-                    val note = DeepCheck.notesByChannelName(cfg.sources, sourceCache.load())[video.channelName]
+                    val note = notesOf(cfg)[video.channelName]
                     val verdict = DeepCheck.cached(
                         screeningStore, id, ai.rulesVersion, AiScreener.noteHash(note)
                     )

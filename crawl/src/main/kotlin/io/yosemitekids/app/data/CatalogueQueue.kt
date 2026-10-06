@@ -133,6 +133,42 @@ object CatalogueQueue {
     }
 
     /**
+     * The answer a screener already holds for [row]: its own verdict [held],
+     * when that is current for the rules and the note the hub leased the row
+     * under, sent instead of asking the AI again. Null sends the row to the AI.
+     *
+     * The hub lists a row only when it holds no current verdict, so a phone
+     * holding one is a phone whose verdicts never reached the hub (a
+     * whole-store push past the hub's request cap is refused). Judged again
+     * by title, the row could come back ALLOW for a video this phone holds a
+     * deep BLOCK or a REVIEW for, the hub would adopt it as a first verdict,
+     * and the browser would play it. It would also pay for an answer already
+     * here.
+     *
+     * Marked as the catalogue's and under the lease's note, and never deep,
+     * which is what HubCatalogue.answers takes over a stale verdict the hub
+     * holds; an ALLOW goes lean, as a fresh one would ([Screening.entryFor]).
+     */
+    fun heldAnswer(held: ScreeningStore.Entry?, row: Row, rulesVersion: Int): ScreeningStore.Entry? {
+        held ?: return null
+        val noteHash = AiScreener.noteHash(row.note)
+        val current = held.rulesVersion == rulesVersion &&
+            (held.verdict == AiScreener.Verdict.BLOCK || held.noteHash == noteHash)
+        if (!current) return null
+        val lean = held.verdict == AiScreener.Verdict.ALLOW
+        return held.copy(
+            reason = if (lean) "" else held.reason,
+            title = if (lean) "" else held.title,
+            channel = if (lean) "" else held.channel,
+            thumb = if (lean) null else held.thumb,
+            perProfile = if (lean) emptyMap() else held.perProfile,
+            deep = false,
+            noteHash = noteHash,
+            catalogue = true
+        )
+    }
+
+    /**
      * The page on the wire. Each video in the index's own short keys
      * (ChannelIndex's source file) plus `s`, its source, and `n`, the note
      * to judge it under, absent when there is none.

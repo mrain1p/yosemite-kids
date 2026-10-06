@@ -1345,14 +1345,14 @@ class MainViewModel(
      * canonicalizes user/, c/ and @handle ids to UC… form, so an id join
      * silently drops every non-UC entry once its real identity comes back.
      */
-    private fun applyTiles(list: Whitelist, all: List<Source>) {
+    private fun applyTiles(list: Whitelist, all: List<Source>, notes: Map<String, String>) {
         // The tiles of entries this kid can't see, by URL like the visible
         // ones: their rows are what place a sibling's downloads.
         hiddenTiles = KidReach.siblingTiles(list, activeProfileId, all)
-        // Channel notes ride the same name resolution as the tiles:
-        // verdict-time lookups only have a video's uploader name, so the map
-        // re-derives whenever the resolved names improve.
-        screener?.channelNotes = io.yosemitekids.app.data.DeepCheck.notesByChannelName(list.sources, all)
+        // Channel notes ride the same resolution as the tiles: verdict-time
+        // lookups only have a video's uploader name, so the map re-derives
+        // whenever the tiles settle (DeepCheck.notesByChannelName).
+        screener?.channelNotes = notes
         sources = KidReach.tilesFor(list, activeProfileId, all)
     }
 
@@ -1377,7 +1377,13 @@ class MainViewModel(
     private suspend fun settleTiles() {
         val list = tileList ?: return
         val all = list.sources.mapNotNull { tileByUrl[it.url] }.distinctBy { it.id }
-        applyTiles(list, all)
+        // Keyed by the uploader names on this phone's rows: cache reads.
+        val notes = withContext(Dispatchers.IO) {
+            io.yosemitekids.app.data.DeepCheck.notesByChannelName(
+                list.sources, all, io.yosemitekids.app.data.DeepCheck.uploadersOn(videoCache, channelIndex)
+            )
+        }
+        applyTiles(list, all, notes)
         withContext(Dispatchers.IO) { sourceCache.save(all) }
     }
 
@@ -2515,7 +2521,13 @@ class MainViewModel(
         val cs = configStore ?: return
         val scr = screener ?: return
         io.yosemitekids.app.data.DownloadChecker.kick(
-            viewModelScope, cs, scr.store, store, yt, sourceCache, activeProfileId
+            viewModelScope, cs, scr.store, store, yt,
+            notesOf = { cfg ->
+                io.yosemitekids.app.data.DeepCheck.notesByChannelName(
+                    cfg.sources, sourceCache.load(), io.yosemitekids.app.data.DeepCheck.uploadersOn(videoCache, channelIndex)
+                )
+            },
+            profileId = activeProfileId
         ) { video ->
             // The verdict also hides the video itself — pill first, then the
             // re-filter takes it off the shelf the kid is looking at.

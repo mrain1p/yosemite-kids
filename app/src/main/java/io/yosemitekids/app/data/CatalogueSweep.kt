@@ -126,8 +126,9 @@ class CatalogueSweep(context: Context) {
         /**
          * One paid call and what follows from it, pure so a test can drive
          * it: [judge] the rows; a failure is counted as a call that answered
-         * nothing and posts nothing. Otherwise count it, [push] the verdicts,
-         * and keep them for the next turn if the push failed.
+         * nothing and posts nothing. Otherwise count it if the AI was asked,
+         * [push] the verdicts, and keep them for the next turn if the push
+         * failed.
          */
         internal suspend fun turn(
             rows: List<CatalogueQueue.Row>,
@@ -142,7 +143,11 @@ class CatalogueSweep(context: Context) {
                 record(CatalogueSpend.Call(now, 0, ok = false))
                 return Outcome.FAILED
             }
-            record(CatalogueSpend.Call(now, batch.count, batch.usage?.promptTokens, batch.usage?.completionTokens))
+            // A turn this phone answered from its own store asked nobody, and
+            // the AI page's count of calls is a count of what was paid for.
+            if (batch.called) {
+                record(CatalogueSpend.Call(now, batch.count, batch.usage?.promptTokens, batch.usage?.completionTokens))
+            }
             keepUnsent(if (push(batch.json)) null else batch.json)
             return Outcome.SCREENED
         }

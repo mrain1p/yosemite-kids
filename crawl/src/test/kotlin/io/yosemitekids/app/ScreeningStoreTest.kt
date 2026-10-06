@@ -130,6 +130,25 @@ class ScreeningStoreTest {
     }
 
     @Test
+    fun `a device pulling from a hub too old to keep its catalogue back adopts none of it`() {
+        // What a hub rolled back behind catalogue screening serves: its whole
+        // file, the catalogue's lean ALLOWs newer than this device's own.
+        val oldHub = ScreeningStore.toWire(
+            (1..3).associate { "cq$it" to entry(at = 100L + it).copy(catalogue = true) } +
+                mapOf("traded" to entry(at = 50))
+        )
+        val device = ScreeningStore(storeFile())
+        device.putAll(mapOf("mine" to entry(at = 1)))
+        assertEquals(1, device.importJson(oldHub, 1, dropCatalogue = true))
+        assertNotNull(device.get("traded"))
+        assertNull("the hub's catalogue would trim this device's own verdicts away", device.get("cq1"))
+        assertNotNull(device.get("mine"))
+        // The hub's own import keeps them, as before.
+        val hub = ScreeningStore(File(tmp.root, "hub.json"), keep = ScreeningStore.HUB_KEEP)
+        assertEquals(4, hub.importJson(oldHub, 1))
+    }
+
+    @Test
     fun `a supersede predicate decides only what the old rule would keep`() {
         val store = ScreeningStore(storeFile())
         store.putAll(mapOf("x" to entry(verdict = AiScreener.Verdict.REVIEW)))

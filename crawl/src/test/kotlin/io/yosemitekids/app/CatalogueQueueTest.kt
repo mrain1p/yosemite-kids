@@ -200,6 +200,32 @@ class CatalogueQueueTest {
     }
 
     @Test
+    fun `a verdict the screener already holds answers the row instead of a fresh title-only one`() {
+        val noted = CatalogueQueue.Row(row("vvvvvvvvvv1", "Chan", "UC1"), "no slime")
+        val deepBlock = entry(AiScreener.Verdict.BLOCK, note = "an older note").copy(deep = true)
+        val answer = CatalogueQueue.heldAnswer(deepBlock, noted, 7)!!
+        assertEquals("a pre-play BLOCK never reaches the hub as a title-only ALLOW", AiScreener.Verdict.BLOCK, answer.verdict)
+        assertTrue("so HubCatalogue.answers takes it as the lease's answer", answer.catalogue && !answer.deep)
+        assertEquals(AiScreener.noteHash("no slime"), answer.noteHash)
+        assertEquals("r", answer.reason)
+
+        val review = CatalogueQueue.heldAnswer(entry(AiScreener.Verdict.REVIEW, note = "no slime"), noted, 7)!!
+        assertEquals(AiScreener.Verdict.REVIEW, review.verdict)
+        assertEquals("t", review.title)
+
+        val allow = CatalogueQueue.heldAnswer(entry(AiScreener.Verdict.ALLOW, note = "no slime").copy(deep = true), noted, 7)!!
+        assertEquals("lean, as a fresh catalogue ALLOW is", "", allow.title)
+        assertNull(allow.thumb)
+
+        assertNull("nothing held: ask", CatalogueQueue.heldAnswer(null, noted, 7))
+        assertNull("other rules: ask", CatalogueQueue.heldAnswer(entry(AiScreener.Verdict.BLOCK, rv = 6), noted, 7))
+        assertNull(
+            "judged under another note: ask, as the feed would",
+            CatalogueQueue.heldAnswer(entry(AiScreener.Verdict.REVIEW, note = "an older note").copy(deep = true), noted, 7)
+        )
+    }
+
+    @Test
     fun `spend windows count the last day and week`() {
         val now = 100 * CatalogueSpend.DAY_MS
         val spend = CatalogueSpend() +
