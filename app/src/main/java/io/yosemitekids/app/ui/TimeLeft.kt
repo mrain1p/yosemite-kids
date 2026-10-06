@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.yosemitekids.app.data.Remaining
-import io.yosemitekids.app.data.interpolateRemainingMs
+import io.yosemitekids.app.data.interpolateRemaining
 import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------------------
@@ -34,8 +34,11 @@ import kotlinx.coroutines.delay
 // it matters most: bedtime arrives on the clock on the wall whether or not
 // anything is playing, and a kid staring at a paused screen is precisely the
 // kid a bedtime is closing in on. Which candidate ticks on which clock is
-// `LimitKind`, and the arithmetic is `interpolateRemainingMs` — pure, and
-// unit-tested in `TimeLeftInterpolationTest` without a device.
+// `LimitKind`, and the arithmetic is `interpolateRemaining` — pure, and
+// unit-tested in `TimeLeftInterpolationTest` and `RemainingBindingTest`
+// without a device. It hands back the binding rule itself, not only its
+// number, because the pill names the clock it is counting ("this sitting",
+// "till bedtime") and the name switches with the minimum.
 //
 // DELIBERATELY NOT THE PLAYER'S NUMBER. The pill is always the 100%-drain
 // daily figure — what every screen's chrome says. The player draws its own
@@ -46,10 +49,11 @@ import kotlinx.coroutines.delay
 // ---------------------------------------------------------------------------
 
 /** The absent value: no rule applies, so no pill is drawn. */
-internal val NoTimeLeft: State<Long?> = mutableStateOf(null)
+internal val NoTimeLeft: State<Remaining?> = mutableStateOf(null)
 
 /**
- * The live "N min left" the chrome shows, ticking once a second.
+ * The live time left the chrome shows ("15 min this sitting"), ticking once
+ * a second: the binding rule, its clock and its window's name.
  *
  * Returns a [State] rather than a `Long?` on purpose: the caller passes the
  * State down without reading it, so only the pill itself recomposes each
@@ -64,8 +68,8 @@ internal val NoTimeLeft: State<Long?> = mutableStateOf(null)
  * A container: it is called once, high up, and its value fans out.
  */
 @Composable
-internal fun rememberTimeLeftMs(reads: List<Remaining>, blocked: Boolean): State<Long?> {
-    val live = remember { mutableStateOf<Long?>(null) }
+internal fun rememberTimeLeft(reads: List<Remaining>, blocked: Boolean): State<Remaining?> {
+    val live = remember { mutableStateOf<Remaining?>(null) }
     LaunchedEffect(reads, blocked) {
         if (blocked || reads.isEmpty()) {
             live.value = null
@@ -81,7 +85,7 @@ internal fun rememberTimeLeftMs(reads: List<Remaining>, blocked: Boolean): State
             // player is its own activity with its own chip. So budget and
             // sitting candidates hold, and only a closing window counts down,
             // which is the truth on this screen.
-            live.value = interpolateRemainingMs(reads, SystemClock.elapsedRealtime() - readAt)
+            live.value = interpolateRemaining(reads, SystemClock.elapsedRealtime() - readAt)
             delay(1_000)
         }
     }
@@ -100,8 +104,8 @@ internal fun rememberTimeLeftMs(reads: List<Remaining>, blocked: Boolean): State
  * value there and pull the whole surrounding row into the tick.
  */
 @Composable
-internal fun TimeLeftPill(left: State<Long?>, leadingGap: Dp = 0.dp) {
-    val ms = left.value ?: return
+internal fun TimeLeftPill(left: State<Remaining?>, leadingGap: Dp = 0.dp) {
+    val now = left.value ?: return
     if (leadingGap > 0.dp) Spacer(Modifier.width(leadingGap))
-    TimeChip(ms)
+    TimeChip(now)
 }

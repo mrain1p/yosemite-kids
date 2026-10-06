@@ -465,8 +465,37 @@ class HubKidHomeTest {
             .home(leo, null)
         val stop = home.getJSONObject("stop")
         assertEquals("bedtime is ten minutes away, the budget an hour", 600L, stop.getLong("seconds"))
-        assertEquals(KidWords.timeLeft(600), stop.getString("say"))
+        assertEquals(
+            KidWords.timeLeft(600, io.yosemitekids.app.data.LimitKind.WINDOW, "Bedtime").sentence,
+            stop.getString("say")
+        )
+        assertEquals("10 min till bedtime", stop.getString("say"))
+        assertEquals("window", stop.getString("kind"))
         assertEquals("the day's countdown is still the day's", 60, home.getJSONObject("time").getInt("leftMinutes"))
+    }
+
+    @Test
+    fun `the pill names the clock that binds, in the phone's pieces`() {
+        // A sitting shorter than the day: the pill counts the sitting, and says so.
+        val sitting = setUp(limits = Limits(sessionMinutes = 15, breakMinutes = 5, weekdayMinutes = 60, weekendMinutes = 60))
+            .home(leo, null)
+        val pill = sitting.getJSONObject("pill")
+        assertEquals("15 min this sitting", pill.getString("say"))
+        assertEquals("15 min", pill.getString("amount"))
+        assertEquals("this sitting", pill.getString("clock"))
+        assertEquals("15 minutes left this sitting", pill.getString("spoken"))
+        assertFalse(pill.getBoolean("low"))
+        assertEquals("sitting", sitting.getJSONObject("stop").getString("kind"))
+
+        // Only a budget: the day.
+        val day = setUp(limits = Limits(weekdayMinutes = 60, weekendMinutes = 60)).home(leo, null)
+        assertEquals("60 min today", day.getJSONObject("pill").getString("say"))
+        assertEquals("budget", day.getJSONObject("stop").getString("kind"))
+
+        // No rule, no pill; a refusal, no pill either - the banner says it in words.
+        assertEquals(JSONObject.NULL, setUp().home(leo, null).get("pill"))
+        val inBed = setUp(limits = Limits(weekdayMinutes = 60, weekendMinutes = 60, windows = listOf(bedtime)))
+        assertEquals(JSONObject.NULL, inBed.home(leo, null).get("pill"))
     }
 
     @Test

@@ -97,7 +97,7 @@ class HubTodayTest {
         val seconds = t.getLong("leftSeconds")
         assertEquals(
             "the pill is KidWords over the very seconds beside it",
-            KidWords.timeLeft(seconds), t.getString("say")
+            KidWords.timeLeft(seconds).sentence, t.getString("say")
         )
         assertEquals(seconds <= KidWords.LOW_SECONDS, t.getBoolean("low"))
     }

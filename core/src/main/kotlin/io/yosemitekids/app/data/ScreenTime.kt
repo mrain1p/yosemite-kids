@@ -43,13 +43,40 @@ enum class LimitKind {
         }
 }
 
-/** One rule's wall-clock milliseconds left, and the clock it counts on. */
-data class Remaining(val ms: Long, val kind: LimitKind)
+/**
+ * One rule's wall-clock milliseconds left, and the clock it counts on.
+ *
+ * [label] is the window's own name, as the parent typed it, and is set only
+ * on [LimitKind.WINDOW]: the pill says "20 min till bedtime", and a window
+ * candidate that forgot whose window it was could only say "today" — the
+ * wrong clock, on the one screen a child reads it from.
+ */
+data class Remaining(val ms: Long, val kind: LimitKind, val label: String? = null)
+
+/**
+ * On a tie, the clock that ends the day is the truer name: a sitting and a
+ * budget that run out in the same minute are the day running out, and "this
+ * sitting" would promise a break that never comes.
+ */
+private val TIE = listOf(LimitKind.PAUSED, LimitKind.BUDGET, LimitKind.WINDOW, LimitKind.SITTING)
+
+/**
+ * The rule that will stop watching first — the one the pill names. Null when
+ * no rule applies.
+ *
+ * In `:core` because three faces ask it: the phone's pill and the
+ * television's rail card through [interpolateRemaining], and the hub's `stop`
+ * for the browser. Each choosing its own minimum is how a television says
+ * "today" while the tablet beside it says "this sitting".
+ */
+fun bindingRemaining(reads: List<Remaining>): Remaining? =
+    reads.minWithOrNull(compareBy<Remaining>({ it.ms }, { TIE.indexOf(it.kind) }))
 
 /**
  * What the chrome should be showing [sinceMs] after [reads] were taken, of
- * which [playedMs] was spent actually playing. Null when no rule applies —
- * and null means the pill is **hidden**, never a placeholder.
+ * which [playedMs] was spent actually playing — the binding rule, aged, with
+ * its clock and its window's name. Null when no rule applies — and null means
+ * the pill is **hidden**, never a placeholder.
  *
  * Pure, and deliberately so: it is the one piece of this that runs every
  * second, and it has to be provable without a device. Re-reading
@@ -62,19 +89,25 @@ data class Remaining(val ms: Long, val kind: LimitKind)
  * candidate would be wrong in the ordinary case: with twelve budget-minutes
  * left and bedtime thirteen minutes away the budget binds, but three minutes
  * of staring at the You page later bedtime is ten away and the budget is
- * still twelve. The switch between them happens here, between reads.
+ * still twelve. The switch between them happens here, between reads — and
+ * so does the switch of NAME, which is why each candidate is aged with
+ * `copy` and keeps its label.
  */
-fun interpolateRemainingMs(reads: List<Remaining>, sinceMs: Long, playedMs: Long = 0L): Long? {
+fun interpolateRemaining(reads: List<Remaining>, sinceMs: Long, playedMs: Long = 0L): Remaining? {
     if (reads.isEmpty()) return null
     // Clamped rather than trusted: a wall clock that steps backwards must not
     // hand the kid time back, and no more of an interval can be spent playing
     // than the interval itself lasted.
     val since = sinceMs.coerceAtLeast(0L)
     val played = playedMs.coerceIn(0L, since)
-    return reads.minOf { r ->
-        (r.ms - if (r.kind.onWallClock) since else played).coerceAtLeast(0L)
-    }
+    return bindingRemaining(reads.map { r ->
+        r.copy(ms = (r.ms - if (r.kind.onWallClock) since else played).coerceAtLeast(0L))
+    })
 }
+
+/** [interpolateRemaining]'s number alone, for a caller that draws no clock name. */
+fun interpolateRemainingMs(reads: List<Remaining>, sinceMs: Long, playedMs: Long = 0L): Long? =
+    interpolateRemaining(reads, sinceMs, playedMs)?.ms
 
 /**
  * The screen-time rules, decided once for every face.
@@ -438,12 +471,16 @@ object ScreenTime {
         if (week != null) {
             val live = liveWindows(l, now, listening)
             if (live.isNotEmpty()) {
-                val ms = if (TimeWindows.activeAt(live, week.dayOfWeek, week.minuteOfDay) != null) {
-                    (windowPassUntil - now).coerceAtLeast(0L)
+                // The window's own name rides with it, so the pill can say
+                // whose clock this is ("till bedtime") rather than "today".
+                val active = TimeWindows.activeAt(live, week.dayOfWeek, week.minuteOfDay)
+                val next = if (active != null) {
+                    Remaining((windowPassUntil - now).coerceAtLeast(0L), LimitKind.WINDOW, active.label)
                 } else {
-                    TimeWindows.minutesUntilNextStart(live, week.dayOfWeek, week.minuteOfDay)?.let { it * MIN }
+                    TimeWindows.nextStart(live, week.dayOfWeek, week.minuteOfDay)
+                        ?.let { (w, m) -> Remaining(m * MIN, LimitKind.WINDOW, w.label) }
                 }
-                ms?.let { out += Remaining(it, LimitKind.WINDOW) }
+                next?.let { out += it }
             }
         }
         return out

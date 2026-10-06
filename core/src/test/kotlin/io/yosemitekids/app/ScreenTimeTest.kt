@@ -269,6 +269,18 @@ class ScreenTimeTest {
     }
 
     @Test
+    fun `the window candidate carries its name, before it starts and while a grant holds it open`() {
+        // Monday 19:10: bedtime is twenty minutes off, and the pill says whose.
+        val soon = remaining(Limits(windows = listOf(bedtime)), week = Week(2, 19 * 60 + 10))
+        assertEquals(io.yosemitekids.app.data.Remaining(20 * min, LimitKind.WINDOW, "Bedtime"), soon.single())
+        // Inside it with a grant's pass: still bedtime's clock, by name.
+        val inBed = remaining(Limits(windows = listOf(bedtime)), pass = now + 15 * min, week = Week(2, 20 * 60))
+        assertEquals("Bedtime", inBed.single { it.kind == LimitKind.WINDOW }.label)
+        // The other rules carry no name.
+        assertTrue(remaining(Limits(sessionMinutes = 30, breakMinutes = 15)).all { it.label == null })
+    }
+
+    @Test
     fun `liveWindows - listening lets an allow-listening window through, and a passed window is gone`() {
         val story = bedtime.copy(allowListening = true)
         val l = Limits(windows = listOf(story))

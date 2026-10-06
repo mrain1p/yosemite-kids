@@ -381,7 +381,7 @@ internal fun HomeHeader(
      * whole header. It is already null while a rule blocks watching — the
      * banner below says why instead, and says it in words.
      */
-    timeLeft: androidx.compose.runtime.State<Long?> = NoTimeLeft,
+    timeLeft: androidx.compose.runtime.State<io.yosemitekids.app.data.Remaining?> = NoTimeLeft,
     blockReason: String? = null,
     /** Phones greet the kid by name; TV keeps the wordmark. */
     greet: Boolean = false,

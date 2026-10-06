@@ -90,11 +90,19 @@ object TimeWindows {
         }
     }
 
-    /** Minutes until the next window starts blocking, or null when there are none. */
-    fun minutesUntilNextStart(windows: List<TimeWindow>, dayOfWeek: Int, minuteOfDay: Int): Int? {
+    /**
+     * The next window to start blocking, and the minutes until it does; null
+     * when there are none. The window comes back as well as the wait because
+     * the pill names it: "20 min till bedtime" needs to know it is bedtime.
+     */
+    fun nextStart(windows: List<TimeWindow>, dayOfWeek: Int, minuteOfDay: Int): Pair<TimeWindow, Int>? {
         val nowAbs = weekMinute(dayOfWeek, minuteOfDay)
         return occurrences(windows)
-            .map { (it.startAbs - nowAbs + WEEK_MIN) % WEEK_MIN }
-            .minOrNull()
+            .map { it.window to (it.startAbs - nowAbs + WEEK_MIN) % WEEK_MIN }
+            .minByOrNull { it.second }
     }
+
+    /** Minutes until the next window starts blocking, or null when there are none. */
+    fun minutesUntilNextStart(windows: List<TimeWindow>, dayOfWeek: Int, minuteOfDay: Int): Int? =
+        nextStart(windows, dayOfWeek, minuteOfDay)?.second
 }

@@ -853,12 +853,14 @@ class PlayerActivity : ComponentActivity() {
                     // one wall-clock minute before the budget runs out at the
                     // current drain rate (on FREE sources only an approaching
                     // bedtime counts down). A grant that lifts it re-arms it.
+                    // The words name the clock that is stopping, as the card
+                    // above them does (KidWords, guard 51(c)).
                     if (timeUpMessage.value == null) {
-                        val left = readCountdownAnchor()?.minOfOrNull { it.ms }
-                        if (left == null || left > 60_000L) warnedOneMinute = false
+                        val left = readCountdownAnchor()?.let { io.yosemitekids.app.data.bindingRemaining(it) }
+                        if (left == null || left.ms > 60_000L) warnedOneMinute = false
                         else if (!warnedOneMinute) {
                             warnedOneMinute = true
-                            notice.value = Notice("1 minute left! ⏳")
+                            notice.value = Notice(KidWords.lastMinute(left.kind, left.label))
                         }
                     }
                 }

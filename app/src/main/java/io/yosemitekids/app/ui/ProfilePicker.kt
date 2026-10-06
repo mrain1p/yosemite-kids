@@ -105,6 +105,13 @@ val FLUENT_AVATARS: Map<String, String> = mapOf(
 )
 
 /**
+ * The line under a kid on the picker: today's minutes in the pill's own
+ * words ("45 min today"). The picker reads only the day's budget
+ * (`remainingTodayMin`), so the clock it names is always "today".
+ */
+internal fun pickerTimeLabel(minutesLeft: Int): String = KidWords.timeLeft(minutesLeft * 60L).sentence
+
+/**
  * Full-screen "Who's watching?" — one row of big tiles, D-pad and touch alike.
  * Picking a protected profile detours through the blind direction-PIN entry.
  * [remainingMinutes] (profile id → minutes left today) makes budget-stealing
@@ -207,7 +214,7 @@ fun WhosWatchingScreen(
                         }
                         remainingMinutes[profile.id]?.let { left ->
                             Text(
-                                if (left <= 0) "no time left today" else "$left min left today",
+                                pickerTimeLabel(left),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -142,12 +142,13 @@ internal fun PhoneTopBar(
     /** A page's own line under the title, drawn as a mono micro-label. */
     subtitle: String? = null,
     /**
-     * The live minutes left today, ticking once a second (see `TimeLeft.kt`).
+     * The live time left and the clock it is on, ticking once a second (see
+     * `TimeLeft.kt`).
      * Passed as a [androidx.compose.runtime.State] and handed straight on
      * without being read here, so the second-by-second recomposition stops at
      * the pill instead of redrawing the whole bar. [NoTimeLeft] draws nothing.
      */
-    timeLeft: androidx.compose.runtime.State<Long?> = NoTimeLeft,
+    timeLeft: androidx.compose.runtime.State<io.yosemitekids.app.data.Remaining?> = NoTimeLeft,
     /** Something is arriving; draws the slow arc round the avatar. */
     busy: Boolean = false
 ) {

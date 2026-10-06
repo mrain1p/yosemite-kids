@@ -153,7 +153,8 @@ app/src/main/java/io/yosemitekids/app/
     ├── VideoGrid.kt          Poster grid, hold menu, queue list, watched shelf
     ├── SearchField.kt        The kid-facing search field, whitelist-scoped: there is
     │                         no "whole of YouTube" for it to leak into
-    ├── TimeLeft.kt           rememberTimeLeftMs, and the pill that draws it
+    ├── TimeLeft.kt           rememberTimeLeft (the binding rule, aged between
+    │                         reads), and the pill that draws it
     ├── Tiles.kt              Shared tile pieces: PosterImage, pressScale, chips
     ├── FocusHighlight.kt     TV focus ring + D-pad helpers (hold, throttle)
     ├── ProfilePicker.kt      "Who's watching?" + direction-PIN entry, and the kid's
@@ -191,7 +192,7 @@ app/src/main/java/io/yosemitekids/app/
     ├── StatsScreen.kt / DigestScreen.kt   Parent dashboards
     ├── Theme.kt              The Compose binding of :core's DesignTokens (the two
     │                         kid schemes, the type scale), the parent-facing
-    │                         palette, formatClock, remainingLabel
+    │                         palette, formatClock
     └── KidTokens.kt          action / timeWarning / watched / offline, derived
                               per ground from :core's canonical hues
 ```
@@ -663,6 +664,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what a channel page says about its hidden videos | `KidFilter.tally` / `KidFilter.forParent` in `:crawl` (`KidFilterTest`) count; `SettingsSurface.screeningLine` words. Phone: `sourceTally` in `SettingsChannels.kt`, the source page's Screening line. Console: `HubCatalogue.bySource` → `HubWeb.channelScreening` → `GET /api/channel-screening`, read by `screeningLineFor` in index.html (`HubChannelScreeningTest`) |
 | Change when the phone shrinks to PiP, or what the window does | `PlayerActivity.pipEligible` / `enterPip` / `onPictureInPictureModeChanged` |
 | Add a screen-time rule | `Whitelist.Limits` + `ConfigJson` (de)serializers + `ScreenTime` (both faces decide there, guard 84) + settings section |
+| Change how time left is said, or which clock it names | `KidWords.timeLeft` in `:core` (the words, as `ClockWords`: figure, unit, clock, sentence, spoken) and `bindingRemaining` / `interpolateRemaining` in `ScreenTime.kt` (which rule binds, aged between reads). Drawn by `TimeChip` (Tiles.kt), the rail's `RailTimeCard`, the player's `DailyCountdownChip`, `pickerTimeLabel` and `KidNotices`; for the browser `HubKidHome.clockWordsJson` sends `pill` and `stop` and kid.html's `showTime` draws them. Guard 51(c) fails a kid face that spells time left itself |
 | Change what a kid's minutes are measured against | `SessionGuard.spentTodayMs()` — the only place the own tally and the peers' figure are added, and guard 45 keeps it the only reader of `dailyWatchedMs` |
 | Change how a day is decided anywhere a counter buckets by one | `FamilyDay` in `:core` (guard 43 makes it the only such place); the hub gets its zone from `Whitelist.homeZone` through `FamilyDay.zoneOrNull` and reads no calendar of its own (guard 27) |
 | Carry watch minutes between devices | `UsageLedger` in `:core` (the join: grow-only cells, per-cell `max`, no clock), `WatchLedgerStore` on a device, `HubUsage` on the hub, `GET\|POST /usage` on both faces |

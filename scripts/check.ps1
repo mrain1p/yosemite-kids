@@ -1123,9 +1123,12 @@ foreach ($id in $shelfIds) {
 #     correct in review and in a screenshot.
 #
 #     So TimeLeft.kt owns the tick and is forbidden to call the guard: it ages
-#     the last authoritative read through interpolateRemainingMs and nothing
-#     else. Comments may name SessionGuard - explaining why is the point - so
-#     only code lines are searched.
+#     the last authoritative read through interpolateRemaining (or its number
+#     alone, interpolateRemainingMs) and nothing else. Since 10.6 the pill
+#     names its clock, so the tick carries the binding rule and not just its
+#     milliseconds - the same pure function, one shape wider. Comments may
+#     name SessionGuard - explaining why is the point - so only code lines
+#     are searched.
 $tlPath = "app/src/main/java/io/yosemitekids/app/ui/TimeLeft.kt"
 if (-not (Test-Path $tlPath)) {
     Fail-Guard "$tlPath is gone; guard 34 is blind. The chrome's live time-left value lives there."
@@ -1135,8 +1138,8 @@ $tlBad = @($tlCode | Where-Object { $_ -match "SessionGuard|sessionGuard" })
 if ($tlBad.Count -gt 0) {
     Fail-Guard "TimeLeft.kt reads SessionGuard. The 1 Hz value must be interpolated from the last authoritative read (interpolateRemainingMs), not re-read - remainingAll() writes to prefs through rolloverIfNewDay(). Found: $($tlBad -join '; ')"
 }
-if (($tlCode -join "`n") -notmatch "interpolateRemainingMs\(") {
-    Fail-Guard "TimeLeft.kt no longer calls interpolateRemainingMs. Whatever now produces the chrome's time-left must be a pure function with a test, or the value goes stale again."
+if (($tlCode -join "`n") -cnotmatch "interpolateRemaining(Ms)?\(") {
+    Fail-Guard "TimeLeft.kt no longer calls interpolateRemaining. Whatever now produces the chrome's time-left must be a pure function with a test, or the value goes stale again."
 }
 
 # 35. A focus modifier only sees what comes AFTER it in the chain.
@@ -1819,6 +1822,31 @@ foreach ($wordsSrc in @($guardSrc, "core/src/main/kotlin/io/yosemitekids/app/dat
     if ($ownWords.Count -gt 0) {
         Fail-Guard "$wordsSrc writes its own kid-facing sentences:`n$($ownWords -join "`n")`nPut the words in KidWords (core/.../ui/KidWords.kt) and call it. One rule, one sentence, three faces - which is what that file's KDoc already promises and what nothing was holding it to."
     }
+}
+#     (c) One clock vocabulary. How much time is left, and on which clock,
+#         is KidWords.timeLeft on every face. The walk found the pill saying
+#         "15m", the picker "45 min left today" and the browser "30 minutes
+#         left" - three spellings, two clocks, one child. Theme.kt's
+#         remainingShort and remainingLabel are gone; no kid face spells
+#         time left again. Parent screens may (they are the parent's words:
+#         the settings, a kid's page and its stats, the digest).
+$gone51 = @(Get-ChildItem -Recurse -File -Filter *.kt app/src/main, core/src/main, hub/src/main |
+    Select-String -CaseSensitive -Pattern 'fun remaining(Short|Label)\(' |
+    ForEach-Object { "$($_.Path):$($_.LineNumber)" })
+if ($gone51.Count -gt 0) {
+    Fail-Guard "a second spelling of time left is back:`n$($gone51 -join "`n")`nKidWords.timeLeft(seconds, kind) is the one: it names the clock (today, this sitting, till bedtime) on every face."
+}
+$clockFiles = @(Get-ChildItem app/src/main/java/io/yosemitekids/app/ui/*.kt |
+    Where-Object { $_.Name -cnotmatch '^(Settings[A-Za-z]*|KidsSettings|KidPage|KidStats|StatsScreen|SyncActivityScreen|DigestScreen)\.kt$' } |
+    ForEach-Object { $_.FullName })
+if ($clockFiles.Count -eq 0) { Fail-Guard "guard 51(c) found no kid-facing ui files; it is blind." }
+$clockFiles += @("app/src/main/java/io/yosemitekids/app/data/KidNotices.kt", "hub/src/main/resources/web/kid.html")
+$clockWords = @($clockFiles | ForEach-Object {
+        Select-String -Path $_ -CaseSensitive -Encoding UTF8 -Pattern '"[^"]*(min left|minutes? left|seconds? left|left today|this sitting|<1m)[^"]*"|\}m"|\}h \$\{' } |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*|<!--)' } |
+    ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" })
+if ($clockWords.Count -gt 0) {
+    Fail-Guard "a kid face spells time left itself:`n$($clockWords -join "`n")`nSay it with KidWords.timeLeft(seconds, kind) - the amount and the clock it is on - so the pill, the picker, the player and the browser cannot drift apart again."
 }
 
 # 52. A channel's own words reach a child with every way out already gone.

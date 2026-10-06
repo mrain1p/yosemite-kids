@@ -165,7 +165,7 @@ data class UiState(
      *
      * Not a single number, because the chrome shows this value continuously
      * and re-reading [io.yosemitekids.app.data.SessionGuard] every second
-     * would write to disk every second. `rememberTimeLeftMs` ages these
+     * would write to disk every second. `rememberTimeLeft` ages these
      * between reads instead, which needs to know which of them ticks on the
      * wall clock — see [io.yosemitekids.app.data.LimitKind].
      */

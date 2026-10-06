@@ -1,5 +1,34 @@
 package io.yosemitekids.app.ui
 
+import io.yosemitekids.app.data.LimitKind
+import java.util.Locale
+
+/**
+ * Time left, in the pieces each face draws it from.
+ *
+ * One answer in five shapes because the faces have five places to put it:
+ * the phone's pill stacks [amount] over [clock] (a one-line "15 min this
+ * sitting" does not fit beside "Hi, Emma" on a 380 dp phone), the collapsed
+ * television rail stacks [figure] over [unit], the browser and the player say
+ * [sentence], and a screen reader reads [spoken]. Every one of them comes
+ * from [KidWords.timeLeft], so none of them can drift from the others.
+ */
+data class ClockWords(
+    /** The number: "45", or "30" in the last minute's seconds. */
+    val figure: String,
+    /** "min", or "sec" in the last minute. */
+    val unit: String,
+    /** Which clock: "today", "this sitting", "till bedtime"; blank for a pause. */
+    val clock: String,
+    /** "45 min today" — what the browser's pill and the player's card say. */
+    val sentence: String,
+    /** "45 minutes left today" — what a screen reader says. */
+    val spoken: String
+) {
+    /** The figure and its unit: the top line of the phone's pill. */
+    val amount: String get() = "$figure $unit"
+}
+
 /**
  * What a **child** reads when something will not play — and, between two
  * videos, what plays next.
@@ -73,19 +102,67 @@ object KidWords {
     }
 
     /**
-     * The countdown, with the last minute counted honestly.
+     * The countdown, naming its clock, with the last minute counted honestly.
      *
-     * Whole minutes are a lie in the last one: a child told "1 minute left"
-     * watches it say that for sixty seconds and then stop mid-sentence. Under
-     * a minute this counts seconds, which is what makes the ending something
-     * they can see coming rather than something that happens to them.
+     * **One function, three faces.** The phone's pill, the television's rail,
+     * the player's card, the picker and the browser all spell time left from
+     * this, because the walk found three spellings on consecutive screens -
+     * "15m" on the pill, "45 min left today" on the picker, "30 minutes left"
+     * in the browser - and two clocks behind them with neither named.
+     *
+     * **It names the clock** ([kind]): "today" for the day's budget, "this
+     * sitting" for the sitting before a break, "till bedtime" for a window
+     * closing in, by the window's own name ([windowLabel], "quiet time" when
+     * it has none). A child told "15 min" by a sitting and "45 min" by the
+     * picker a minute earlier has been told two different things about one
+     * afternoon unless the words say which.
+     *
+     * **Minutes, never hours.** "1h 0m" beside "60 min" on the next screen
+     * was finding 32, and a five-year-old reads "125 min" more easily than
+     * "2 h 5 min".
+     *
+     * **The last minute counts seconds.** Whole minutes are a lie in the last
+     * one: a child told "1 minute left" watches it say that for sixty seconds
+     * and then stop mid-sentence. Under a minute this counts seconds, which is
+     * what makes the ending something they can see coming rather than
+     * something that happens to them.
      */
-    fun timeLeft(seconds: Long): String = when {
-        seconds <= 0 -> "No time left"
-        seconds < 60 -> "$seconds seconds left"
-        seconds < 120 -> "1 minute left"
-        else -> "${seconds / 60} minutes left"
+    fun timeLeft(seconds: Long, kind: LimitKind = LimitKind.BUDGET, windowLabel: String? = null): ClockWords {
+        val clock = when (kind) {
+            LimitKind.BUDGET -> "today"
+            LimitKind.SITTING -> "this sitting"
+            // Lowered in the root locale, as windowBlocked lowers it.
+            LimitKind.WINDOW -> "till " + this.windowLabel(windowLabel.orEmpty()).lowercase(Locale.ROOT)
+            LimitKind.PAUSED -> ""
+        }
+        fun words(figure: String, unit: String, spoken: String) =
+            ClockWords(figure, unit, clock, "$figure $unit $clock".trim(), "$spoken $clock".trim())
+        return when {
+            seconds <= 0 -> ClockWords("0", "min", clock, "No time left", "No time left")
+            seconds < 60 -> words("$seconds", "sec", "$seconds second${if (seconds == 1L) "" else "s"} left")
+            seconds < 120 -> words("1", "min", "1 minute left")
+            else -> words("${seconds / 60}", "min", "${seconds / 60} minutes left")
+        }
     }
+
+    /**
+     * The one-minute warning in the player, naming the clock that is about
+     * to stop — "1 minute left this sitting ⏳" — so it agrees with the card
+     * above it and the pill the child just left.
+     */
+    fun lastMinute(kind: LimitKind = LimitKind.BUDGET, windowLabel: String? = null): String =
+        timeLeft(60, kind, windowLabel).spoken + " ⏳"
+
+    /**
+     * A grown-up lifted a pause: the notice says so, and how much of today is
+     * left when anything knows ([left] null when no budget is set).
+     */
+    fun backOn(left: ClockWords?): String =
+        "Watching is back on" + (left?.let { " — ${it.sentence}" } ?: "") + " 🎉"
+
+    /** A grown-up changed the rules: the notice, with today's time left in the same words. */
+    fun rulesChanged(left: ClockWords?): String =
+        "Your watching time changed" + (left?.let { " — ${it.sentence}" } ?: "") + " ⏰"
 
     /**
      * A break the device is holding, and when it ends.

@@ -300,37 +300,6 @@ fun formatClock(totalSeconds: Long): String {
 }
 
 /**
- * "12 min left" / "1 h 5 min left" / "less than a minute left" — the one
- * spelling of screen time left, on the home header and in the player.
- */
-fun remainingLabel(ms: Long): String {
-    val min = (ms / 60_000L).toInt()
-    return when {
-        ms < 60_000L -> "less than a minute left"
-        min >= 60 -> "${min / 60} h ${min % 60} min left"
-        else -> "$min min left"
-    }
-}
-
-/**
- * The same number, short enough to ride a top bar: "20m", "1h 5m", "<1m".
- *
- * [remainingLabel] is a sentence, and a sentence in the header pill cost the
- * page title about half its width on a 380 dp phone — the title was ellipsing
- * to "Hi, Ame…" so the chip could say "left". The long form is still what the
- * player says and still what a screen reader reads out; this is only the
- * glanceable spelling.
- */
-fun remainingShort(ms: Long): String {
-    val min = (ms / 60_000L).toInt()
-    return when {
-        ms < 60_000L -> "<1m"
-        min >= 60 -> "${min / 60}h ${min % 60}m"
-        else -> "${min}m"
-    }
-}
-
-/**
  * "142 MB". The parent's storage list and the kid's Downloads row say the
  * same number in the same words — it moved here the moment the second caller
  * appeared, rather than being written twice with two different idea of what a

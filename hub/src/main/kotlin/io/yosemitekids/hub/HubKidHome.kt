@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.KidHome
 import io.yosemitekids.app.data.LimitKind
+import io.yosemitekids.app.data.bindingRemaining
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA
 import io.yosemitekids.app.data.CHANNEL_ORDER_ALPHA_DESC
 import io.yosemitekids.app.data.CHANNEL_ORDER_RANDOM
@@ -254,6 +255,7 @@ class HubKidHome(
         out.put("time", clock.time)
         out.put("block", clock.block)
         out.put("stop", clock.stop)
+        out.put("pill", clock.pill)
         out.put("windows", windowsJson(kidId, h24))
         // How often the page says "still watching". The page times its beat
         // with this, so the cadence the watch meter's arithmetic assumes and
@@ -959,18 +961,18 @@ class HubKidHome(
             // The sentence, from :core, so the tablet and the television count
             // down in the same words — and from the SAME seconds as the
             // numbers above it.
-            .put("say", KidWords.timeLeft(leftSeconds))
+            .put("say", KidWords.timeLeft(leftSeconds).sentence)
             .put("low", leftSeconds <= KidWords.LOW_SECONDS)
             .put("allowed", verdict.allowed)
             .put("reason", verdict.reason)
     }
 
     /**
-     * The three clock blocks one payload carries — the day, the block a play
-     * press would meet, and the next stop — from ONE verdict, so the three
+     * The clock blocks one payload carries — the day, the block a play press
+     * would meet, the next stop, and the pill — from ONE verdict, so they
      * cannot describe two different moments.
      */
-    internal data class ClockJson(val time: Any, val block: Any, val stop: Any)
+    internal data class ClockJson(val time: Any, val block: Any, val stop: Any, val pill: Any)
 
     /**
      * Everything the page draws about time, for /kid/home and every beat on
@@ -986,6 +988,14 @@ class HubKidHome(
      * not make the day ten minutes long. A page that warns before a stop
      * warns from `stop`; one that draws the day draws `time`. [h24] spells
      * the reopening time the way this browser's household reads a clock.
+     *
+     * [ClockJson.pill] is what the header's pill draws: the stop's words,
+     * whole (figure, unit, clock, sentence, spoken), because the pill names
+     * the clock that binds — "15 min this sitting" — exactly as the phone's
+     * does from the same `bindingRemaining`. The page used to choose between
+     * `stop` and `time` for itself, which is the page deciding (guard 61).
+     * Null while a rule refuses, as the phone hides its pill under the
+     * banner: a refusal is said in words, not counted.
      */
     internal fun clockJson(kidId: String, viewer: String?, h24: Boolean): ClockJson {
         val verdict = policy.timeFor(kidId, viewer)
@@ -998,17 +1008,38 @@ class HubKidHome(
             else JSONObject().put("reason", verdict.reason).put("say", say(verdict, h24))
         // The meter's sitting is current to the last beat; only the day's
         // minutes have an unwritten remainder, so only the budget loses it.
-        val stop: Any = verdict.remaining
-            .minOfOrNull { r -> if (r.kind == LimitKind.BUDGET) (r.ms - unsettled).coerceAtLeast(0L) else r.ms }
-            ?.let { ms ->
-                val seconds = ms / 1000L
-                JSONObject()
-                    .put("seconds", seconds)
-                    .put("say", KidWords.timeLeft(seconds))
-                    .put("low", seconds <= KidWords.LOW_SECONDS)
-            }
-            ?: JSONObject.NULL
-        return ClockJson(dayJson(verdict, unsettled), block, stop)
+        val adjusted = verdict.remaining.map {
+            if (it.kind == LimitKind.BUDGET) it.copy(ms = (it.ms - unsettled).coerceAtLeast(0L)) else it
+        }
+        // The rule that binds, by the tie-break every face uses, so the
+        // browser names the same clock the television does.
+        val binding = bindingRemaining(adjusted)
+        val stop: Any = binding?.let(::clockWordsJson) ?: JSONObject.NULL
+        val pill: Any = if (!verdict.allowed) JSONObject.NULL else binding?.let(::clockWordsJson) ?: JSONObject.NULL
+        return ClockJson(dayJson(verdict, unsettled), block, stop, pill)
+    }
+
+    /**
+     * One rule's time left in KidWords' pieces, for `stop` and `pill`: the
+     * seconds, the words the phone's pill stacks (`amount` over `clock`, and
+     * `figure` and `unit` apart for a face that stacks those), the sentence
+     * (`say`) and what a screen reader reads (`spoken`), whether it is inside
+     * the warning (`low`, at KidWords.LOW_SECONDS), and which kind of clock
+     * it is. Every string is :core's, so the page joins nothing.
+     */
+    private fun clockWordsJson(r: io.yosemitekids.app.data.Remaining): JSONObject {
+        val seconds = r.ms / 1000L
+        val words = KidWords.timeLeft(seconds, r.kind, r.label)
+        return JSONObject()
+            .put("seconds", seconds)
+            .put("amount", words.amount)
+            .put("figure", words.figure)
+            .put("unit", words.unit)
+            .put("clock", words.clock)
+            .put("say", words.sentence)
+            .put("spoken", words.spoken)
+            .put("low", seconds <= KidWords.LOW_SECONDS)
+            .put("kind", r.kind.name.lowercase(java.util.Locale.ROOT))
     }
 
     /**

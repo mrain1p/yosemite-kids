@@ -1,5 +1,6 @@
 package io.yosemitekids.app.data
 
+import io.yosemitekids.app.ui.KidWords
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -49,7 +50,9 @@ object KidNotices {
      * [remainingMin] is today's budget left under the new rules (null when no
      * minute budget is set — see [SessionGuard.remainingTodayMin]); the number
      * is the thing the kid actually wants, so it's spoken whenever there is
-     * one to speak.
+     * one to speak — in [KidWords.timeLeft]'s words, the pill's own ("45 min
+     * today"), and the sentence around it is KidWords' too, so the notice and
+     * the pill under it cannot spell the same minutes two ways.
      *
      * Skip passes ("skip the next break", "skip tonight's bedtime") are
      * deliberately silent: they buy a reprieve the kid meets on their own, and
@@ -75,9 +78,7 @@ object KidNotices {
         // the next morning is not news.
         val wasPaused = (before.pausedUntilMillis ?: 0L) > now
         val isPaused = (after.pausedUntilMillis ?: 0L) > now
-        val left = remainingMin
-            ?.let { " — $it ${if (it == 1) "minute" else "minutes"} left today" }
-            .orEmpty()
+        val left = remainingMin?.let { KidWords.timeLeft(it * 60L) }
         return when {
             // A new pause: the sentence the player will say, not a third one.
             !wasPaused && isPaused -> SessionGuard.pausedMessage(after)
@@ -85,8 +86,8 @@ object KidNotices {
             // child will be told has changed, so tell them now.
             wasPaused && isPaused && before.pausedIndefinitely != after.pausedIndefinitely ->
                 SessionGuard.pausedMessage(after)
-            wasPaused && !isPaused -> "Screen time is back on$left 🎉"
-            before.rules() != after.rules() -> "Screen time updated$left ⏰"
+            wasPaused && !isPaused -> KidWords.backOn(left)
+            before.rules() != after.rules() -> KidWords.rulesChanged(left)
             else -> null
         }
     }

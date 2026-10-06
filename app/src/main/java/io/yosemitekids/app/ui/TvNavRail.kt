@@ -143,7 +143,7 @@ internal fun TvNavRail(
      * THE SAME STATE THE PHONE'S TOP BAR GETS — one ticker for the app, or two
      * pieces of chrome drift a second apart and a kid sees two numbers.
      */
-    timeLeft: State<Long?>,
+    timeLeft: State<io.yosemitekids.app.data.Remaining?>,
     expanded: Boolean,
     onFocusChange: (Boolean) -> Unit,
     onStop: (RailStop) -> Unit
@@ -284,7 +284,15 @@ private fun RailItem(
 }
 
 /**
- * "20m left" at the foot of the rail, or nothing at all.
+ * "15 min" over "this sitting" at the foot of the rail, or nothing at all.
+ *
+ * The words are [KidWords.timeLeft]'s, the phone pill's and the browser's,
+ * over the same binding rule. Expanded, the card draws the phone's two lines
+ * - the amount over the clock - because the whole sentence in the rail's
+ * mono face is wider than the rail; collapsed to its 56-unit square it draws
+ * the figure over its unit ("15" over "min"), the most of the sentence that
+ * reads at ten feet in that space. The clock comes back the moment the rail
+ * opens, and a screen reader gets the whole sentence either way.
  *
  * THE ONE PLACE THE RAIL READS THE LIVE VALUE, so the second-by-second
  * recomposition stops here instead of redrawing four focusable items and the
@@ -300,18 +308,24 @@ private fun RailItem(
  * is 3.8:1 and this is not large text.
  */
 @Composable
-private fun RailTimeCard(left: State<Long?>, expanded: Boolean) {
-    val ms = left.value ?: return
+private fun RailTimeCard(left: State<io.yosemitekids.app.data.Remaining?>, expanded: Boolean) {
+    val now = left.value ?: return
+    val words = KidWords.timeLeft(now.ms / 1000L, now.kind, now.label)
     val tokens = kidTokens
-    val urgent = ms <= 5 * 60_000L
+    // KidWords.LOW_SECONDS, as TimeChip and the hub read it: when amber starts
+    // is one promise on every face, not a literal per face.
+    val urgent = now.ms <= KidWords.LOW_SECONDS * 1000L
     val label = if (urgent) tokens.timeWarning else MaterialTheme.colorScheme.onSurface
     val radius = tvUnits(14f)
     val shape = RoundedCornerShape(radius)
-    val text = if (expanded) "${remainingShort(ms)} left" else remainingShort(ms)
     val type = MaterialTheme.typography.labelSmall.copy(
-        fontSize = tvTypeUnits(if (expanded) 14f else 12f),
+        fontSize = tvTypeUnits(14f),
         fontWeight = FontWeight.Bold,
         fontFamily = FontFamily.Monospace
+    )
+    val quiet = MaterialTheme.typography.labelSmall.copy(
+        fontSize = tvTypeUnits(if (expanded) 12f else 10f),
+        fontWeight = FontWeight.Normal
     )
     val skin = Modifier
         .clip(shape)
@@ -320,23 +334,33 @@ private fun RailTimeCard(left: State<Long?>, expanded: Boolean) {
             else MaterialTheme.colorScheme.surfaceContainerHigh
         )
         .then(if (urgent) Modifier.border(1.dp, tokens.timeWarning, shape) else Modifier)
-        // The card says "20m left"; a screen reader still gets the sentence.
-        .semantics { contentDescription = remainingLabel(ms) }
+        // The card says it in pieces; a screen reader gets the sentence once.
+        .semantics { contentDescription = words.spoken }
     if (expanded) Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().height(tvUnits(40f)).then(skin)
+        modifier = Modifier.fillMaxWidth().height(tvUnits(48f)).then(skin)
             .padding(horizontal = tvUnits(12f))
     ) {
         Box(Modifier.size(tvUnits(10f)).background(tokens.timeWarning, CircleShape))
         Spacer(Modifier.width(tvUnits(8f)))
-        Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, style = type, color = label)
+        Column {
+            Text(words.amount, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, style = type, color = label)
+            if (words.clock.isNotEmpty()) Text(
+                words.clock, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                style = quiet, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     } else Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier.size(tvUnits(56f)).then(skin)
     ) {
-        Box(Modifier.size(tvUnits(10f)).background(tokens.timeWarning, CircleShape))
-        Spacer(Modifier.height(tvUnits(6f)))
-        Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, style = type, color = label)
+        Box(Modifier.size(tvUnits(8f)).background(tokens.timeWarning, CircleShape))
+        Spacer(Modifier.height(tvUnits(4f)))
+        Text(words.figure, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, style = type, color = label)
+        Text(
+            words.unit, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+            style = quiet, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

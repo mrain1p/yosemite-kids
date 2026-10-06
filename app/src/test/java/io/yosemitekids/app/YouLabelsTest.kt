@@ -3,6 +3,7 @@ package io.yosemitekids.app
 import io.yosemitekids.app.ui.blockedWindowsLabel
 import io.yosemitekids.app.ui.formatBytes
 import io.yosemitekids.app.ui.offlineLine
+import io.yosemitekids.app.ui.pickerTimeLabel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -24,6 +25,16 @@ class YouLabelsTest {
             blockedWindowsLabel(watchedMin = 40, budgetMin = 60)
         )
         assertEquals("VIDEOS ARE OFF", blockedWindowsLabel(watchedMin = 40, budgetMin = null))
+    }
+
+    @Test
+    fun thePickerSaysThePillsWords() {
+        // It said "45 min left today" while the pill on the next screen said
+        // "45m": one number, two spellings, one child.
+        assertEquals("45 min today", pickerTimeLabel(45))
+        assertEquals("1 min today", pickerTimeLabel(1))
+        assertEquals("No time left", pickerTimeLabel(0))
+        assertEquals("No time left", pickerTimeLabel(-3))
     }
 
     @Test

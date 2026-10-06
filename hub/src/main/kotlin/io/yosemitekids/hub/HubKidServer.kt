@@ -779,6 +779,9 @@ class HubKidServer(
                 }
                 .put("block", clock.block)
                 .put("stop", clock.stop)
+                // What the header's pill draws, so a page open across the
+                // start of a sitting re-names its clock on the next beat.
+                .put("pill", clock.pill)
                 .toString()
         )
     }

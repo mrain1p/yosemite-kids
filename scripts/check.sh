@@ -1021,9 +1021,12 @@ done
 #     correct in review and in a screenshot.
 #
 #     So TimeLeft.kt owns the tick and is forbidden to call the guard: it ages
-#     the last authoritative read through interpolateRemainingMs and nothing
-#     else. Comments may name SessionGuard - explaining why is the point - so
-#     only code lines are searched.
+#     the last authoritative read through interpolateRemaining (or its number
+#     alone, interpolateRemainingMs) and nothing else. Since 10.6 the pill
+#     names its clock, so the tick carries the binding rule and not just its
+#     milliseconds - the same pure function, one shape wider. Comments may
+#     name SessionGuard - explaining why is the point - so only code lines
+#     are searched.
 tl_src=app/src/main/java/io/yosemitekids/app/ui/TimeLeft.kt
 [ -f "$tl_src" ] ||
   guard_fail "$tl_src is gone; guard 34 is blind. The chrome's live time-left value lives there."
@@ -1031,8 +1034,8 @@ tl_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$tl_src" || true)
 tl_bad=$(echo "$tl_code" | grep -nE "SessionGuard|sessionGuard" || true)
 [ -z "$tl_bad" ] ||
   guard_fail "TimeLeft.kt reads SessionGuard. The 1 Hz value must be interpolated from the last authoritative read (interpolateRemainingMs), not re-read - remainingAll() writes to prefs through rolloverIfNewDay(). Found: $tl_bad"
-echo "$tl_code" | grep -q "interpolateRemainingMs(" ||
-  guard_fail "TimeLeft.kt no longer calls interpolateRemainingMs. Whatever now produces the chrome's time-left must be a pure function with a test, or the value goes stale again."
+echo "$tl_code" | grep -qE "interpolateRemaining(Ms)?\(" ||
+  guard_fail "TimeLeft.kt no longer calls interpolateRemaining. Whatever now produces the chrome's time-left must be a pure function with a test, or the value goes stale again."
 
 # 35. A focus modifier only sees what comes AFTER it in the chain.
 #     Two of them, and both fail in total silence.
@@ -1589,6 +1592,27 @@ for words_src in "$guardsrc" core/src/main/kotlin/io/yosemitekids/app/data/Scree
 $own_words
 Put the words in KidWords (core/.../ui/KidWords.kt) and call it. One rule, one sentence, three faces - which is what that file's KDoc already promises and what nothing was holding it to."
 done
+#     (c) One clock vocabulary. How much time is left, and on which clock,
+#         is KidWords.timeLeft on every face. The walk found the pill saying
+#         "15m", the picker "45 min left today" and the browser "30 minutes
+#         left" - three spellings, two clocks, one child. Theme.kt's
+#         remainingShort and remainingLabel are gone; no kid face spells
+#         time left again. Parent screens may (they are the parent's words:
+#         the settings, a kid's page and its stats, the digest).
+gone51=$(grep -rnE "fun remaining(Short|Label)\(" --include=*.kt app/src/main core/src/main hub/src/main || true)
+[ -z "$gone51" ] ||
+  guard_fail "a second spelling of time left is back:
+$gone51
+KidWords.timeLeft(seconds, kind) is the one: it names the clock (today, this sitting, till bedtime) on every face."
+clock_files=$(ls app/src/main/java/io/yosemitekids/app/ui/*.kt | grep -vE '/(Settings[A-Za-z]*|KidsSettings|KidPage|KidStats|StatsScreen|SyncActivityScreen|DigestScreen)\.kt$' || true)
+[ -n "$clock_files" ] ||
+  guard_fail "guard 51(c) found no kid-facing ui files; it is blind."
+clock_files="$clock_files app/src/main/java/io/yosemitekids/app/data/KidNotices.kt hub/src/main/resources/web/kid.html"
+clock_words=$(grep -nE '"[^"]*(min left|minutes? left|seconds? left|left today|this sitting|<1m)[^"]*"|\}m"|\}h \$\{' $clock_files | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*|<!--)' || true)
+[ -z "$clock_words" ] ||
+  guard_fail "a kid face spells time left itself:
+$clock_words
+Say it with KidWords.timeLeft(seconds, kind) - the amount and the clock it is on - so the pill, the picker, the player and the browser cannot drift apart again."
 
 # 52. A channel's own words reach a child with every way out already gone.
 #     A YouTube channel description is a paragraph followed by a list of

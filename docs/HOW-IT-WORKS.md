@@ -699,7 +699,7 @@ download no source holds stays, as a sideloaded file does.
 | Suggestions pool | the video caches | whole index (the only place a back catalogue is reachable) |
 | History cap | 60 on the tab, 120 on See all | 60 unfolded in place |
 | Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
-| Countdown words | `remainingShort` ("15m", "1h 0m") | `KidWords.timeLeft` ("30 minutes left"); one vocabulary and a named clock are §10.6 |
+| Countdown words | `KidWords.timeLeft` over the rule that binds (`bindingRemaining`): the pill and the expanded rail card stack "15 min" over "this sitting", the collapsed rail "15" over "min", the player's card says "2 min this sitting"; minutes, never hours, seconds in the last minute | the same words from the hub's `pill` (the stop's `ClockWords`, whole), drawn as the phone's two-line chip from the same `KidGeometry` numbers; hidden while a rule refuses, as on the phone |
 | Favorites / Watch later | synced between devices (`WatchSync`) | hub-local; never meet the devices' |
 | Downloads, PiP, listen-only windows | yes | no, by design |
 | Search | on submit | as you type |
@@ -749,10 +749,13 @@ state it decides over.
   so a new session meets the break and the spent pass another one left —
   a child who knows their password can mint one at will); the stopping is
   `HubStream.pump`'s per-chunk gate, which re-asks before every 2 MB. The
-  beat reply carries the refusal as `block` and the next stop as `stop`: the
-  page pauses on `block` and shows its sentence, warns once from `stop`, and
-  draws `/kid/home`'s `block` as a banner over the shelves and its `windows`
-  on the You tab (`KidSurface` "time-block"), deciding none of it. A page
+  beat reply carries the refusal as `block`, the next stop as `stop` and the
+  header's pill as `pill` (the stop's words, whole, by the tie-break every
+  face uses, `bindingRemaining`): the page pauses on `block` and shows its
+  sentence, warns once from `stop`, redraws the pill — so a sitting that began
+  since the last beat renames the clock — and draws `/kid/home`'s `block` as
+  a banner over the shelves and its `windows` on the You tab (`KidSurface`
+  "time-block"), deciding none of it. A page
   cached from before that ignores `block` plays what is buffered until the
   next chunk is refused.
 
@@ -974,9 +977,10 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   renames. → §10.4, which is done and names these as what it left
 - The hub's catalogue is screened only by a parent's Android phone that opted
   in; a household with none has nothing to screen it with. → §10.5
-- A child meets two "left" clocks with no unit, a teal stop after an amber
-  warning, a page that stays lit during a break, a ▶ that opens a list, a
-  corner window that autoplays through a channel on the day's budget. → §10.6
+- A child meets a teal stop after an amber warning, a page that stays lit
+  during a break, a ▶ that opens a list, a corner window that autoplays
+  through a channel on the day's budget; the clock is one vocabulary now,
+  named on every face. → §10.6
 - "Fifteen minutes" is spelled four times; eleven atomic writes; two config
   stores; four hand-rolled throttles (the per-kid one is `GuessLock` now);
   two code state machines. → §10.8

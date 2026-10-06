@@ -34,8 +34,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.yosemitekids.app.data.LimitKind
 import io.yosemitekids.app.data.Remaining
-import io.yosemitekids.app.data.interpolateRemainingMs
+import io.yosemitekids.app.data.interpolateRemaining
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -52,9 +53,14 @@ import kotlinx.coroutines.isActive
 // `SessionGuard.remainingAll()` writes to preferences on a day rollover, so
 // it is read on the cadence the player already has (the 5-second tick, a
 // fresh video, a change of drain rate) and aged in between. What is aged and
-// how is `CountdownAnchor.remainingAt`, which is pure and pinned in
+// how is `CountdownAnchor.bindingAt`, which is pure and pinned in
 // `PlayerCountdownTest`. The one input the chrome does not have is how much
 // of the interval was actually spent playing, which [PlayClock] keeps.
+//
+// The card names the clock it counts ("2 min this sitting"), in
+// KidWords.timeLeft's words over the binding rule — the same words the pill
+// on the home said a moment earlier, so the child is not handed a second
+// number with no way to tell which rule it belongs to.
 // ---------------------------------------------------------------------------
 
 /** The countdown shows inside this much of the end. */
@@ -98,9 +104,16 @@ internal data class CountdownAnchor(
     /** [PlayClock.playedMs] at the read. */
     val playedAtReadMs: Long
 ) {
-    /** What is left at [nowMs] with the play clock at [playedNowMs]; null when no rule applies. */
-    fun remainingAt(nowMs: Long, playedNowMs: Long): Long? =
-        interpolateRemainingMs(reads, nowMs - readAtMs, playedNowMs - playedAtReadMs)
+    /**
+     * The rule that will stop playback first at [nowMs] with the play clock
+     * at [playedNowMs] — its time left, its clock and its window's name; null
+     * when no rule applies.
+     */
+    fun bindingAt(nowMs: Long, playedNowMs: Long): Remaining? =
+        interpolateRemaining(reads, nowMs - readAtMs, playedNowMs - playedAtReadMs)
+
+    /** [bindingAt]'s number alone. */
+    fun remainingAt(nowMs: Long, playedNowMs: Long): Long? = bindingAt(nowMs, playedNowMs)?.ms
 }
 
 /** How full the warning ring is: 1 at the edge of the window, 0 at nothing left. */
@@ -118,8 +131,16 @@ internal fun countdownShows(
     windowMs: Long = COUNTDOWN_WINDOW_MS
 ): Boolean = !listening && remainingMs != null && remainingMs <= windowMs
 
-/** One tick of the chip: the allowance left, and how much of this video is. */
-internal data class CountdownFrame(val remainingMs: Long, val videoLeftMs: Long?)
+/**
+ * One tick of the chip: the allowance left, how much of this video is, and
+ * the clock the allowance is on (with the window's name for a window).
+ */
+internal data class CountdownFrame(
+    val remainingMs: Long,
+    val videoLeftMs: Long?,
+    val kind: LimitKind = LimitKind.BUDGET,
+    val label: String? = null
+)
 
 /**
  * The 1 Hz tick behind the chip. An effect and nothing drawn, so the portrait
@@ -146,8 +167,10 @@ internal fun PlayerCountdownTicker(
             return@LaunchedEffect
         }
         while (isActive) {
-            val left = a.remainingAt(now(), playedMs())
-            into.value = if (countdownShows(left, quiet)) CountdownFrame(left!!, videoLeftMs()) else null
+            val left = a.bindingAt(now(), playedMs())
+            into.value = if (left != null && countdownShows(left.ms, quiet)) {
+                CountdownFrame(left.ms, videoLeftMs(), left.kind, left.label)
+            } else null
             delay(1_000)
         }
     }
@@ -187,8 +210,8 @@ internal fun CountdownRing(
 }
 
 /**
- * "5 min left / This video ends in 4:52", behind an amber ring around a dark
- * disc that says the same number short. Amber and only amber: this is
+ * "5 min today / This video ends in 4:52", behind an amber ring around a dark
+ * disc that says the figure alone. Amber and only amber: this is
  * [KidTokens.timeWarning]'s whole job, and the end card's own countdown is
  * drawn in the action colour precisely so the two are never confused.
  *
@@ -214,15 +237,16 @@ internal fun DailyCountdownChip(
     val text = if (onArtwork) tokens.onArtwork else MaterialTheme.colorScheme.onSurface
     val quiet = if (onArtwork) tokens.onArtwork.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
     val track = if (onArtwork) tokens.onArtwork.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outlineVariant
+    val words = KidWords.timeLeft(frame.remainingMs / 1000L, frame.kind, frame.label)
     val ends = frame.videoLeftMs?.let { "This video ends in " + formatClock(it / 1000) }
-    val sentence = remainingLabel(frame.remainingMs) + (ends?.let { ". $it" } ?: "")
+    val sentence = words.spoken + (ends?.let { ". $it" } ?: "")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .background(fill, RoundedCornerShape(radius))
             .border(1.dp, tokens.timeWarning, RoundedCornerShape(radius))
             .padding(horizontal = if (tv) tvUnits(14f) else 12.dp, vertical = if (tv) tvUnits(10f) else 10.dp)
-            // The disc says "5m"; a screen reader gets the sentence once.
+            // The disc says "5"; a screen reader gets the sentence once.
             .semantics { contentDescription = sentence }
     ) {
         CountdownRing(
@@ -239,7 +263,7 @@ internal fun DailyCountdownChip(
                     .background(MaterialTheme.colorScheme.scrim, CircleShape)
             ) {
                 Text(
-                    remainingShort(frame.remainingMs),
+                    words.figure,
                     color = tokens.timeWarning,
                     maxLines = 1,
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -253,7 +277,7 @@ internal fun DailyCountdownChip(
         Spacer(Modifier.width(if (tv) tvUnits(12f) else 10.dp))
         Column {
             Text(
-                remainingLabel(frame.remainingMs),
+                words.sentence,
                 color = text,
                 maxLines = 1,
                 style = MaterialTheme.typography.labelLarge.copy(

@@ -356,12 +356,20 @@ internal fun SpecialTile(
 }
 
 /**
- * "20m" behind an amber dot: the time-left pill that rides the top bar.
+ * "15 min" over "this sitting", behind an amber dot: the time-left pill that
+ * rides the top bar.
  *
- * A dot rather than a timer glyph, and mono rather than the text face, because
- * this is a number that changes under the eye — a proportional face makes the
- * pill twitch every time the digits change width, and at 11 sp the clock face
- * was three grey pixels doing no work.
+ * Two lines because the clock is half of what it says. It used to read "15m",
+ * which was the sitting, while the picker said "45 min left today", which was
+ * the day — two clocks on two screens with neither named. The words are
+ * [KidWords.timeLeft]'s over the binding rule, the same the browser's pill
+ * and the television's rail say; the geometry is [KidGeometry]'s PILL_*
+ * numbers, the same the browser draws.
+ *
+ * A dot rather than a timer glyph, and mono rather than the text face for the
+ * amount, because this is a number that changes under the eye — a
+ * proportional face makes the pill twitch every time the digits change width,
+ * and at 11 sp the clock face was three grey pixels doing no work.
  *
  * Both colours come from the scheme, which is the fix for a real bug and not
  * tidying: the fill used to be `primaryContainer` with a hard-coded white
@@ -375,43 +383,54 @@ internal fun SpecialTile(
  * is not: it lands at 3.8:1 on paper, and 11 sp is not large text.
  */
 @Composable
-internal fun TimeChip(remainingMs: Long) {
+internal fun TimeChip(left: io.yosemitekids.app.data.Remaining) {
     val tokens = kidTokens
+    val words = KidWords.timeLeft(left.ms / 1000L, left.kind, left.label)
     // KidWords.LOW_SECONDS, not a literal: the amber is a promise about WHEN a
     // warning starts, and the hub already reads that constant for the kid
     // page's pill. Two faces disagreeing about it is two different products -
     // a child told to hurry on the television and not on the tablet, in the
     // same minute, in the same room.
-    val urgent = remainingMs <= KidWords.LOW_SECONDS * 1000L
+    val urgent = left.ms <= KidWords.LOW_SECONDS * 1000L
     val label = if (urgent) tokens.timeWarning else MaterialTheme.colorScheme.onSurface
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    val shape = RoundedCornerShape(KidGeometry.PILL_RADIUS.dp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .height(KidGeometry.PILL_HEIGHT.dp)
+            .clip(shape)
             .background(
                 if (urgent) MaterialTheme.colorScheme.background
                 else MaterialTheme.colorScheme.surfaceContainerHigh
             )
-            .then(
-                if (urgent) Modifier.border(1.dp, tokens.timeWarning, RoundedCornerShape(9.dp))
-                else Modifier
-            )
-            .padding(horizontal = 9.dp)
-            // The pill says "20m"; a screen reader still gets the sentence.
-            .semantics { contentDescription = remainingLabel(remainingMs) }
+            .then(if (urgent) Modifier.border(1.dp, tokens.timeWarning, shape) else Modifier)
+            .padding(horizontal = KidGeometry.PILL_PAD_X.dp)
+            // The pill says "15 min / this sitting"; a screen reader gets the
+            // whole sentence once, in words rather than abbreviations.
+            .semantics { contentDescription = words.spoken }
     ) {
-        Box(Modifier.size(7.dp).background(tokens.timeWarning, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            remainingShort(remainingMs),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(KidGeometry.PILL_DOT.dp).background(tokens.timeWarning, CircleShape))
+            Spacer(Modifier.width(KidGeometry.PILL_DOT_GAP.dp))
+            Text(
+                words.amount,
+                maxLines = 1,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                ),
+                color = label
+            )
+        }
+        // A pause names no clock, and a blank line would be a hole in the pill.
+        if (words.clock.isNotEmpty()) Text(
+            words.clock,
             maxLines = 1,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = TextUnit(11f, TextUnitType.Sp),
-                fontWeight = FontWeight.Bold,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-            ),
-            color = label
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(max = KidGeometry.PILL_CLOCK_MAX.dp)
         )
     }
 }

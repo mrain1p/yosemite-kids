@@ -46,6 +46,19 @@ class PlayerCountdownTest {
     }
 
     @Test
+    fun theCountdownKnowsItsClock() {
+        // A three-minute sitting inside a four-minute day: the card counts the
+        // sitting, and says so, rather than a number with no clock.
+        val sitting = Remaining(3 * minute, LimitKind.SITTING)
+        val anchor = CountdownAnchor(listOf(budget(4), sitting), readAtMs = 0, playedAtReadMs = 0)
+        assertEquals(sitting, anchor.bindingAt(nowMs = 0, playedNowMs = 0))
+        assertEquals(3 * minute, anchor.remainingAt(nowMs = 0, playedNowMs = 0))
+        // A named window keeps its name as it ages.
+        val bed = CountdownAnchor(listOf(Remaining(4 * minute, LimitKind.WINDOW, "Bedtime")), 0, 0)
+        assertEquals(Remaining(3 * minute, LimitKind.WINDOW, "Bedtime"), bed.bindingAt(nowMs = minute, playedNowMs = 0))
+    }
+
+    @Test
     fun noRuleMeansNoNumber() {
         val anchor = CountdownAnchor(emptyList(), readAtMs = 0, playedAtReadMs = 0)
         assertNull(anchor.remainingAt(nowMs = 5 * minute, playedNowMs = 5 * minute))

@@ -86,6 +86,17 @@ class TimeWindowsTest {
     }
 
     @Test
+    fun `next start names the window that starts`() {
+        // Monday 18:00, school is over: bedtime is the next to start, in an
+        // hour and a half, and the pill needs its name to say "till bedtime".
+        val next = TimeWindows.nextStart(listOf(school, bedtime), MON, at(18))
+        assertEquals("Bedtime", next?.first?.label)
+        assertEquals(90, next?.second)
+        assertEquals(90, TimeWindows.minutesUntilNextStart(listOf(school, bedtime), MON, at(18)))
+        assertNull(TimeWindows.nextStart(emptyList(), MON, at(18)))
+    }
+
+    @Test
     fun `a pass runs to the end of the occurrence it skips`() {
         // Mid-window: what's left of it. Before it: the wait plus its length.
         assertEquals(5 * 60, TimeWindows.minutesUntilEndOfNext(school, MON, at(10)))

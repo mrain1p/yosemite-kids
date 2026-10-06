@@ -187,7 +187,7 @@ fun YosemiteScreen(
     // television's rail card when that lands. Two tickers would drift by a
     // second and a kid would see two different numbers on one screen. See
     // TimeLeft.kt for why this is interpolated rather than polled.
-    val timeLeft = rememberTimeLeftMs(state.remaining, blocked = state.blockReason != null)
+    val timeLeft = rememberTimeLeft(state.remaining, blocked = state.blockReason != null)
 
     // The kid's corner behind the header avatar, and the look editor it (and
     // the You tab) opens. Both are dialogs, so they sit over any screen.

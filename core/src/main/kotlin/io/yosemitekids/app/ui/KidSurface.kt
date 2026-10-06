@@ -193,7 +193,7 @@ object KidSurface {
             id = "time-today",
             title = "Today",
             kind = SurfaceKind.CHROME,
-            rules = listOf("Budget.today", "KidWords.timeLeft", "ScreenTime.remaining"),
+            rules = listOf("Budget.today", "KidWords.timeLeft", "ScreenTime.remaining", "bindingRemaining"),
             face = KidFace.WEB,
             webReady = true,
             onTv = false,
@@ -213,11 +213,20 @@ object KidSurface {
                 "child's own tablet shows under a per-device budget. The bar is always the day; " +
                 "the one warning before a stop comes from the hub's `stop` instead, the first " +
                 "rule that will end watching (ScreenTime.remaining), because a sitting or a " +
-                "bedtime can end it before the day does.",
+                "bedtime can end it before the day does. The pill beside the bar is the " +
+                "phone's two-line chip - the amount over the clock it is on, \"15 min\" over " +
+                "\"this sitting\" - drawn from the hub's `pill`, which is the binding rule " +
+                "(bindingRemaining) in KidWords.timeLeft's pieces, so the browser names the " +
+                "same clock the phone does without choosing between `stop` and `time` itself.",
             tvWhy = "The television has the time chip in the player's chrome and the rail has " +
                 "no room for a bar; a ten-foot reading of a proportion is a shape nobody " +
                 "walks across the room to check. TimeChip in Tiles.kt, amber at the same " +
-                "KidWords.LOW_SECONDS the browser uses."
+                "KidWords.LOW_SECONDS the browser uses. The rail's time card says the same " +
+                "KidWords.timeLeft words over the same binding rule: open, the phone pill's " +
+                "amount over its clock; collapsed to its 56-unit square, the figure over its " +
+                "unit (\"15\" over \"min\"), the most of the sentence that reads at ten feet in " +
+                "that space, with the clock back the moment the rail opens and the whole " +
+                "sentence for a screen reader either way."
         ),
         KidSurfaceDef(
             id = "time-block",

@@ -107,7 +107,7 @@ internal fun YouScreen(
     profile: Profile?,
     isTv: Boolean,
     /** The chrome's live time-left, handed on unread — see `TimeLeft.kt`. */
-    timeLeft: State<Long?>,
+    timeLeft: State<io.yosemitekids.app.data.Remaining?>,
     onPlay: (VideoItem) -> Unit,
     onOpenMenu: ((VideoItem) -> Unit)?,
     /** The avatar in the header: the kid's corner (switch, look, settings). */

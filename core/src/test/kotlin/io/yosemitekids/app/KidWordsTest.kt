@@ -1,5 +1,6 @@
 package io.yosemitekids.app
 
+import io.yosemitekids.app.data.LimitKind
 import io.yosemitekids.app.ui.KidWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,6 +58,57 @@ class KidWordsTest {
         assertEquals("12:05am", KidWords.clock(5, h24 = false))
         assertEquals("0:05", KidWords.clock(5, h24 = true))
         assertEquals("12:00pm", KidWords.clock(12 * 60, h24 = false))
+    }
+
+    // --- time left: one vocabulary, named clocks -------------------------
+
+    @Test
+    fun `timeLeft names the day`() {
+        val w = KidWords.timeLeft(45 * 60)
+        assertEquals("45 min today", w.sentence)
+        assertEquals("45", w.figure)
+        assertEquals("min", w.unit)
+        assertEquals("today", w.clock)
+        assertEquals("45 min", w.amount)
+        assertEquals("45 minutes left today", w.spoken)
+    }
+
+    @Test
+    fun `timeLeft names the sitting`() {
+        assertEquals("15 min this sitting", KidWords.timeLeft(15 * 60, LimitKind.SITTING).sentence)
+    }
+
+    @Test
+    fun `a window names itself, and a nameless one is quiet time`() {
+        assertEquals("20 min till bedtime", KidWords.timeLeft(20 * 60, LimitKind.WINDOW, "Bedtime").sentence)
+        assertEquals("20 min till quiet time", KidWords.timeLeft(20 * 60, LimitKind.WINDOW, "  ").sentence)
+        assertEquals("20 min till quiet time", KidWords.timeLeft(20 * 60, LimitKind.WINDOW).sentence)
+    }
+
+    @Test
+    fun `the last minute counts seconds`() {
+        assertEquals("45 sec today", KidWords.timeLeft(45).sentence)
+        assertEquals("1 min this sitting", KidWords.timeLeft(90, LimitKind.SITTING).sentence)
+        assertEquals("1 second left today", KidWords.timeLeft(1).spoken)
+        assertEquals("30 seconds left today", KidWords.timeLeft(30).spoken)
+        assertEquals("No time left", KidWords.timeLeft(0).sentence)
+        assertEquals("No time left", KidWords.timeLeft(0, LimitKind.PAUSED).sentence)
+    }
+
+    @Test
+    fun `minutes never become hours`() {
+        // Finding 32: "1h 0m" on the pill beside "60 min" on the next screen.
+        assertEquals("125 min today", KidWords.timeLeft(125 * 60).sentence)
+        assertEquals("60 min today", KidWords.timeLeft(60 * 60).sentence)
+    }
+
+    @Test
+    fun `notices carry the named clock`() {
+        assertEquals("Watching is back on — 45 min today 🎉", KidWords.backOn(KidWords.timeLeft(45 * 60)))
+        assertEquals("Watching is back on 🎉", KidWords.backOn(null))
+        assertEquals("Your watching time changed — 30 min today ⏰", KidWords.rulesChanged(KidWords.timeLeft(30 * 60)))
+        assertEquals("1 minute left this sitting ⏳", KidWords.lastMinute(LimitKind.SITTING))
+        assertEquals("1 minute left till bedtime ⏳", KidWords.lastMinute(LimitKind.WINDOW, "Bedtime"))
     }
 
     @Test

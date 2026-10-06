@@ -533,6 +533,22 @@ object KidGeometry {
     const val PAGE_GUTTER = 16
 
     /**
+     * The time pill, which the phone's top bar and the browser's header both
+     * draw: the amount over the clock it is on ("15 min" over "this sitting"),
+     * because the clock is the half of the sentence a child needs and a
+     * one-line sentence does not fit beside a greeting on a phone.
+     * [PILL_CLOCK_MAX] is the widest the clock line gets before it ellipses,
+     * so a long window name ("till homework time") cannot push the greeting
+     * off the bar.
+     */
+    const val PILL_HEIGHT = 40
+    const val PILL_RADIUS = 12
+    const val PILL_PAD_X = 10
+    const val PILL_DOT = 7
+    const val PILL_DOT_GAP = 6
+    const val PILL_CLOCK_MAX = 96
+
+    /**
      * Every one of them, named the way the stylesheet names them, so the
      * generator has no table of its own to keep in step — the same contract
      * [kidTokenRoles] has for colour.
@@ -562,7 +578,13 @@ object KidGeometry {
         "grid-min-width" to GRID_MIN_WIDTH,
         "grid-gap-x" to GRID_GAP_X,
         "grid-gap-y" to GRID_GAP_Y,
-        "page-gutter" to PAGE_GUTTER
+        "page-gutter" to PAGE_GUTTER,
+        "pill-height" to PILL_HEIGHT,
+        "pill-radius" to PILL_RADIUS,
+        "pill-pad-x" to PILL_PAD_X,
+        "pill-dot" to PILL_DOT,
+        "pill-dot-gap" to PILL_DOT_GAP,
+        "pill-clock-max" to PILL_CLOCK_MAX
     )
 }
 

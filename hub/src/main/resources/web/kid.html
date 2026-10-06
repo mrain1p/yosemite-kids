@@ -160,20 +160,45 @@
     margin-right: auto;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  /* The time pill: the phone's TimeChip, from the same KidGeometry numbers
+     and the same KidWords pieces - the amount behind the amber dot, over the
+     clock it is on (15 min, over this sitting). */
   .pill {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    font-size: var(--yk-font-label-large-size);
-    line-height: var(--yk-font-label-large-line);
-    background: var(--yk-surface-container-highest);
-    color: var(--yk-on-surface-variant);
+    display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+    flex: 0 0 auto;
+    height: var(--yk-pill-height);
+    padding: 0 var(--yk-pill-pad-x);
+    border: 1px solid transparent;
+    border-radius: var(--yk-pill-radius);
+    background: var(--yk-surface-container-high);
+    font-size: var(--yk-font-label-small-size);
+    line-height: var(--yk-font-label-small-line);
     white-space: nowrap;
+  }
+  .pill .amt {
+    display: inline-flex; align-items: center; gap: var(--yk-pill-dot-gap);
+    color: var(--yk-on-surface);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 700;
+  }
+  .pill .dot {
+    width: var(--yk-pill-dot); height: var(--yk-pill-dot);
+    border-radius: 50%;
+    background: var(--yk-time-warning);
+  }
+  .pill .clk {
+    max-width: var(--yk-pill-clock-max);
+    overflow: hidden; text-overflow: ellipsis;
+    color: var(--yk-on-surface-variant);
   }
   /* Under five minutes the countdown stops being information and becomes a
      warning. The amber is the app's TIME_WARNING, never the action colour --
-     running out of time is not something to press. */
-  .pill.low { background: var(--yk-time-warning); color: var(--yk-on-action); }
+     running out of time is not something to press - and it is drawn as the
+     phone draws it: amber words on the page's own ground inside an amber
+     edge, because amber is the one colour guaranteed legible on THAT ground
+     (KidThemeContrastTest), not on the raised step. */
+  .pill.low { background: var(--yk-background); border-color: var(--yk-time-warning); }
+  .pill.low .amt { color: var(--yk-time-warning); }
 
   .icon-btn {
     width: 44px; height: 44px;
@@ -589,7 +614,7 @@
     <button class="icon-btn" id="back" hidden aria-label="Back">←</button>
     <div class="avatar" id="avatar"></div>
     <div class="who" id="who"></div>
-    <span class="pill" id="time" hidden></span>
+    <span class="pill" id="time" role="timer" hidden><span class="amt" aria-hidden="true"><span class="dot"></span><span id="timeAmount"></span></span><span class="clk" id="timeClock" aria-hidden="true"></span></span>
     <button class="icon-btn" id="look" aria-label="Change the colors"></button>
   </header>
 
@@ -1662,7 +1687,9 @@
       return r.ok ? r.json() : null;
     }).then(function (body) {
       if (!body) return;
-      if (typeof body.budgetMinutes === "number") showTime(body);
+      // The day's bar from the day, the pill from the hub's pill: a sitting
+      // that began since the last beat re-names the clock here.
+      showTime(typeof body.budgetMinutes === "number" ? body : null, body.pill);
       // The hub said stop - a bedtime began, this browser's break came due,
       // the day ran out, a grown-up paused: obey, decide nothing (guard 61).
       // Pausing fires onpause, which stops the beating. A page that missed
@@ -1763,21 +1790,30 @@
     }
   }
 
-  function showTime(time) {
+  /**
+   * The day's bar from [time], and the pill from the hub's [pill]: the rule
+   * that ends watching first, in KidWords' pieces - the amount over the clock,
+   * as the phone stacks them - and the whole sentence for a screen reader.
+   * Which rule binds is the hub's answer (bindingRemaining in :core); this
+   * page used to choose between `stop` and `time` itself, which is deciding.
+   */
+  function showTime(time, pill) {
     showDayBar(time);
-    var pill = document.getElementById("time");
-    // No sentence, no pill. The fallback here used to build one -
+    var chip = document.getElementById("time");
+    // No words, no pill. The fallback here used to build one -
     // `time.leftMinutes + " minutes left"` - which is the thing the house
     // style names as the bug outright: a child-facing sentence assembled in a
-    // face. It was also already wrong against KidWords, which says "1 minute
-    // left" and "No time left" where this said "1 minutes left" and "0
-    // minutes left". A hub that cannot name a day or has no budget to report
-    // sends no `say`, and a pill with nothing true to put in it is a pill
-    // that should not be there.
-    if (!time || !time.say) { pill.hidden = true; return; }
-    pill.hidden = false;
-    pill.textContent = time.say;
-    pill.classList.toggle("low", !!time.low);
+    // face. A hub with no rule to count, or a rule refusing (the banner says
+    // that in words), sends no pill, and a pill with nothing true to put in
+    // it is a pill that should not be there.
+    if (!pill || !pill.say) { chip.hidden = true; return; }
+    chip.hidden = false;
+    document.getElementById("timeAmount").textContent = pill.amount;
+    var clock = document.getElementById("timeClock");
+    clock.textContent = pill.clock || "";
+    clock.hidden = !pill.clock;
+    chip.setAttribute("aria-label", pill.spoken || pill.say);
+    chip.classList.toggle("low", !!pill.low);
   }
 
   // --- talking to the hub ----------------------------------------------
@@ -1837,7 +1873,7 @@
       applyLook(state.look || savedLook());
       document.getElementById("avatar").textContent = (home.kid && home.kid.avatar) || "";
       document.getElementById("who").textContent = (home.kid && home.kid.name) || "";
-      showTime(home.time);
+      showTime(home.time, home.pill);
       document.getElementById("claim").hidden = true;
       document.getElementById("app").hidden = false;
       document.getElementById("tabs").hidden = false;

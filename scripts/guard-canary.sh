@@ -396,6 +396,13 @@ canary 51 "$GUARD" \
   "writes its own kid-facing sentences" \
   'sed -i "s/return KidWords.breakStarting()/return \"Time for a break, canary watching\"/" "$GUARD"'
 
+# 51(c): a kid face spelling time left for itself, beside the pill that
+# says it through KidWords.timeLeft.
+canary 51 "$TILES" \
+  "a kid face spelling time left itself" \
+  "spells time left itself" \
+  'sed -i "/^internal fun TimeChip(/i private val canaryPillWords = \"3 min left\"" "$TILES"'
+
 
 canary 62 "$VM" \
   "the phone describing a kid shelf without the manifest" \
