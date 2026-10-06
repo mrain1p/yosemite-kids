@@ -183,9 +183,6 @@ object ConfigSync {
                 }
             }
         }
-        // Devices this phone still owes "leave the hub", from a disconnect
-        // they were off for. Read once: settling one below writes the set.
-        val owed = pairing.hubLeaveOwed()
         devices.forEach { stored ->
             var device = stored
             var answer = LanClient.fullStatus(device)
@@ -239,6 +236,12 @@ object ConfigSync {
                 // it found the same device and not a sibling's tablet.
                 device = device.copy(id = status.deviceToken)
                 pairing.replacePaired(stored, device)
+                // The key just became that identity, which a refusal episode
+                // opened before a re-introduction may still be filed under
+                // (/join-hub writes the entry back id-less). Left open, a
+                // TV's /status says hub:false until the next sweep, and a
+                // "Connect my TVs" in between mints a second enrolment.
+                LanClient.refusals.end(device.key)
             }
             // A hub that has started holding the family's API key — or stopped.
             // Recorded here, on the one path that talks to every peer, so the
@@ -268,7 +271,11 @@ object ConfigSync {
             // A device that was off when this phone stopped using a hub
             // "everywhere" hears it now, on the call that found it awake. A
             // device that no longer has a hub owes nothing; one that refuses
-            // stays owed for the next sweep.
+            // stays owed for the next sweep. The debt is read per device, not
+            // once for the sweep: "Connect my TVs" settles it before handing
+            // the device a new hub, and a sweep still holding the old set
+            // would then tell it to drop the hub it was just given.
+            val owed = pairing.hubLeaveOwed()
             if (!device.isHub && (device.key in owed || stored.key in owed) &&
                 (!status.hasHub || LanClient.clearHub(device))
             ) pairing.settleHubLeave(listOf(device.key, stored.key))

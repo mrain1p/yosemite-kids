@@ -141,7 +141,8 @@ internal fun HubSection(
     /**
      * Give every kid device this phone administers a hub of its own.
      *
-     * Skips any that already has one. Without that check a second run mints a
+     * Skips any that already has one, unless the one it has is a hub this
+     * phone stopped using while it was off. Without that check a second run mints a
      * fresh token for a device that is already set up and leaves the old one
      * enrolled on the hub forever, so its device list fills with duplicates
      * nobody can tell apart.
@@ -163,8 +164,18 @@ internal fun HubSection(
                 is LanClient.StatusAnswer.Refused -> { untrusted++; continue }
                 LanClient.StatusAnswer.Unreachable -> { missed++; continue }
             }
+            // One still owed a leave from a hub this phone stopped using is
+            // told it first: that old hub is not "already done". Off the main
+            // thread, since the debt is in prefs.
+            val hasHub = withContext(Dispatchers.IO) {
+                HubEnrolment.hubAfterDebt(
+                    device, status.hasHub, pairingStore.hubLeaveOwed(),
+                    clear = { LanClient.clearHub(it) }, settle = pairingStore::settleHubLeave
+                )
+            }
+            if (hasHub == null) { missed++; continue }
             when {
-                status.hasHub -> Unit
+                hasHub -> Unit
                 else -> {
                     val minted = HubEnrolment.tokenFor(hubHost, hubPort, adminToken, device.name)
                     val refusal = (minted.exceptionOrNull() as? HubEnrolment.HubError)?.failure

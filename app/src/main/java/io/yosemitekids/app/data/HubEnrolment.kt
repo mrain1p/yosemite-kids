@@ -216,8 +216,8 @@ object HubEnrolment {
      * device that answers and still syncs with the hub is told `/leave-hub`
      * (LanClient.clearHub), and then takes itself off the hub with its own
      * token. One that is off is owed it (`hub_leave_owed`, settled by
-     * ConfigSync's sweep); the debt is written after the hub entry is removed,
-     * because only adding a hub clears it. Every call runs phone to device or
+     * ConfigSync's sweep, or by "Connect my TVs" before it hands the device a
+     * hub: [hubAfterDebt]). Every call runs phone to device or
      * device to hub with that device's own credential, so the hub still
      * initiates nothing (guard 7).
      *
@@ -254,6 +254,35 @@ object HubEnrolment {
         forget(hub.key)
         owe(missed.map { it.key })
         return HubLeave(answer, told, missed.map { it.name }, untrusted, everywhere)
+    }
+
+    /**
+     * Whether [device] still has a hub of its own once any leave it is owed
+     * has been delivered: "Connect my TVs" asks this before skipping a device
+     * that answers `hub: true`.
+     *
+     * A device that was off when this phone stopped using a hub still points
+     * at that hub, and its `/status` says so for as long as the hub does not
+     * refuse it, which a hub that is gone never does. Read as "already done",
+     * it never joined the family's new hub and nothing said so. Told to leave
+     * first and settled, it is handed the new hub like any other; settled
+     * before the new hub reaches it, so the sweep cannot then tell it to drop
+     * that one. A device owed nothing answers as it did.
+     *
+     * @return the device's hub, or null when it is owed a leave, still points
+     *   at the old hub and could not be told (counted as missed).
+     */
+    internal suspend fun hubAfterDebt(
+        device: PairedDevice,
+        hasHub: Boolean,
+        owed: Set<String>,
+        clear: suspend (PairedDevice) -> Boolean,
+        settle: (Collection<String>) -> Unit
+    ): Boolean? {
+        if (device.key !in owed) return hasHub
+        if (hasHub && !clear(device)) return null
+        settle(listOf(device.key))
+        return false
     }
 
     /**

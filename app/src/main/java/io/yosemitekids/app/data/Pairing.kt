@@ -348,12 +348,13 @@ class PairingStore(context: Context) {
     /** Phone role: devices this phone administers. */
     fun paired(): List<PairedDevice> = parsePaired(prefs.getString("paired", "[]"))
 
-    fun addPaired(device: PairedDevice) {
-        // A hub joined again must not have its devices told to leave it by a
-        // debt from the last time this phone left one.
-        if (device.isHub) prefs.edit().remove(HUB_LEAVE_OWED).apply()
-        savePaired(paired().upsertPaired(device))
-    }
+    // Adding a hub leaves any debt below alone. Clearing it here forgot the
+    // TV that was off when the family moved to a new hub: it kept the old
+    // one, its /status said hub:true, and "Connect my TVs" skipped it for
+    // ever. Connect settles the debt itself before handing a device a hub
+    // (HubEnrolment.hubAfterDebt), which is what stops the sweep telling it
+    // to drop the new one.
+    fun addPaired(device: PairedDevice) = savePaired(paired().upsertPaired(device))
 
     fun removePaired(key: String) = savePaired(paired().removePaired(key))
 
@@ -1991,8 +1992,9 @@ object LanClient {
     /**
      * Undo the above: the device drops its hub entries, and then takes itself
      * off the hub with its own token (LanServer's `/leave-hub`). Called by
-     * HubEnrolment.leave for "Stop using it everywhere", and by the sweep for a
-     * device that was off at the time and is owed it (`hub_leave_owed`).
+     * HubEnrolment.leave for "Stop using it everywhere", and by the sweep or
+     * "Connect my TVs" for a device that was off at the time and is owed it
+     * (`hub_leave_owed`).
      * An empty body: the route reads none (see [leave]).
      */
     suspend fun clearHub(device: PairedDevice): Boolean = withContext(Dispatchers.IO) {

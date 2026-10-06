@@ -196,7 +196,12 @@ caller's own credential, so the hub still initiates nothing but the nudge
    answering, sends that hub `POST /unenrol` with the token the hub gave it,
    so its row does not sit on the console for ever. A device that was off is
    owed it (`hub_leave_owed` in `pairing` prefs, settled when the sweep next
-   reaches it; adding a hub clears the debt). Then this phone sends
+   reaches it). Adding a hub, the same one or a new one, leaves the debt
+   alone: "Connect my TVs" tells an owed device to leave first and settles it
+   before handing it the hub (`HubEnrolment.hubAfterDebt`), because the old
+   hub it still points at answers `hub: true` and would read as already done,
+   and the sweep reads the debt per device so it never strips the hub just
+   handed over. Then this phone sends
    `POST /unenrol`, authenticated by the very token it revokes
    (`HubTokens.revokeSelf` removes the caller's own enrolment and nobody
    else's; a replay is a 401), and the hub names it in its Device log. The
