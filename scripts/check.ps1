@@ -2890,7 +2890,11 @@ $hubCrawlCode = (Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.k
 if (-not $hubCrawlCode.Contains("RefreshRun.run(")) {
     Fail-Guard "HubCrawl no longer refreshes the index: nothing calls RefreshRun.run(. A channel the crawl finished never gains another upload in the browser's catalogue without it."
 }
-if ($realBody -cnotmatch 'refreshOnce\s*=') {
+#     real() hands RefreshRun the extractor itself, a lambda or a function
+#     reference: `refreshOnce = null` compiles, matched a bare assignment,
+#     and is the production hub built without the refresh. Code lines only.
+$realCode = ($realBody -split "\r?\n" | Where-Object { $_ -notmatch '^\s*(//|\*)' }) -join "`n"
+if ($realCode -cnotmatch 'refreshOnce\s*=\s*(\{|crawler::)') {
     Fail-Guard "HubCrawl.real() does not wire refreshOnce, so the production hub never asks for page 1 of a finished source."
 }
 
@@ -3603,6 +3607,10 @@ if (-not (Get-Content "hub/src/main/resources/web/index.html" -Raw).Contains('ap
 #     once each, through the parser; (d) no main source wraps one identity in
 #     another to quiet the compiler. noteSeen's seam is a prefix with no
 #     closing paren, so a later parameter may be appended to that line.
+#     (d) reads a bare `token` as well as `x.token`: the hub's enrolment
+#     token is most often a local named token (authorised(), noteSeen), and
+#     only the dotted form was caught. And a HubSelfToken's `me.value` is not
+#     an enrolment.
 # -cmatch, not -match: PowerShell matches case-insensitively by default and
 # grep does not, and the two halves must find the same lines. .Contains is a
 # literal like grep -F; never -SimpleMatch with an escape in it (guard 80's
@@ -3652,7 +3660,7 @@ foreach ($h in @(@("X-Token", "EnrolmentToken.parse("), @("X-Device-Id", "Pairin
         $idsMiss += "$($h[0]) must be read once, through $($h[1]) - found $($reads.Count) read(s): $($reads -join '; ')"
     }
 }
-$idsWrapRe = '(PairingToken|HubSelfToken)(\.parse)?\([^()]*\.token(\.value)?\)|EnrolmentToken(\.parse)?\([^()]*(deviceId|deviceToken|selfToken)'
+$idsWrapRe = '(PairingToken|HubSelfToken)(\.parse)?\([^()]*\btoken(\.value)?\)|EnrolmentToken(\.parse)?\([^()]*(deviceId|deviceToken|selfToken|\bme\.value)'
 $idsWrapped = @(Get-ChildItem -Recurse -File -Include *.kt -Path app/src/main, core/src/main, hub/src/main/kotlin | ForEach-Object {
     $rel = $_.FullName.Replace($idsRoot, "").Replace("\", "/")
     $n = 0
@@ -3983,6 +3991,9 @@ if ($invitesPi93 -and -not $platforms93.Contains("linux/arm64")) {
 #         homeZone and refuses one FamilyDay.zoneOrNull cannot resolve.
 #     (d) The console is told, and says it: HubWeb sends needsHomeZone per kid
 #         and homeZoneNeeded for the family, and index.html reads both.
+#         HubWeb is matched on the quoted wire key: needsHomeZoneFor( and
+#         homeZoneNeeded( are code that is not the key, and a bare name
+#         passed with the key itself gone.
 #     Code lines only: a comment that names a field is not the field.
 $hzCode = { param($p) ((Get-Content $p) | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n" }
 $hzManifest = & $hzCode "core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt"
@@ -4008,7 +4019,7 @@ if (-not $hzWeb.Contains('FamilyDay.zoneOrNull(')) {
     Fail-Guard "HubWeb stores homeZone and refuses no zone it cannot read (FamilyDay.zoneOrNull). Every reader resolves it that way; a name that resolves to nothing is a family with no clock on this box."
 }
 foreach ($k in @("needsHomeZone", "homeZoneNeeded")) {
-    if (-not $hzWeb.Contains($k)) {
+    if (-not $hzWeb.Contains('"' + $k + '"')) {
         Fail-Guard "HubWeb no longer sends $k, so the console cannot say a kid needs a home zone - todayJson used to skip them and draw no bar at all."
     }
     if (-not $hzPage.Contains($k)) {

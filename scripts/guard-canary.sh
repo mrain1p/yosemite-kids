@@ -625,6 +625,13 @@ canary 72 "$HUBCRAWL" \
   "does not wire refreshOnce" \
   'sed -i "/refreshOnce = { crawler\.refreshOnce(it) },/d" "$HUBCRAWL"'
 
+# The same hub, with the line kept and the extractor swapped for null: it
+# compiles, and a clause that matched any assignment stayed green.
+canary 72 "$HUBCRAWL" \
+  "the production hub wiring a refresh of nothing" \
+  "does not wire refreshOnce" \
+  'sed -i "s/refreshOnce = { crawler\.refreshOnce(it) },/refreshOnce = null,/" "$HUBCRAWL"'
+
 canary 73 "$KIDPAGE" \
   "the kid page forgetting to redraw the You tab after a heart" \
   "no longer redraws the You tab" \
@@ -781,6 +788,14 @@ canary 88 "$HUBWEB" \
   "one identity is wrapped in another" \
   'sed -i "s/val id = device.deviceId ?: return Assigned.NEVER_CALLED/val id = PairingToken(device.token.value)/" "$HUBWEB"'
 
+# The same bug in its most natural spelling: the hub filling a missing device
+# id with the enrolment token it minted, a local named plain `token`, which
+# only a dotted `x.token` used to be caught as.
+canary 88 "$HUBSRV" \
+  "the hub fills a missing device id with its own enrolment token" \
+  "one identity is wrapped in another" \
+  'sed -i "s/announcedId(ex),$/announcedId(ex) ?: PairingToken(token.value),/" "$HUBSRV"'
+
 # The hub taking X-Device-Id off the wire without the parser, so a malformed
 # id could take the first-writer slot an assignment is filed under.
 canary 88 "$HUBSRV" \
@@ -800,6 +815,15 @@ canary 89 "$PAIRING" \
   "a second reader of the pairing window" \
   "must be read exactly once" \
   'sed -i "s/^        openUntil = 0L$/        openUntil = 0L; if (PairingWindow.isOpen()) Unit/" "$PAIRING"'
+
+# The /pair-status branch, where the slice ends, spelled the other way round.
+# The bash half ran to the end of the file instead, took in pairVerdict's own
+# declaration and passed (a) whatever the route did; the PowerShell half was
+# already blind, and both have to say so.
+canary 89 "$PAIRING" \
+  "the branch the /pair-request slice ends at no longer found" \
+  "cannot find the /pair-request branch" \
+  'sed -i "s|path == \"/pair-status\"|\"/pair-status\" == path|" "$PAIRING"'
 
 # The hub revoking a token the caller named in the body instead of the one
 # it presented: one device ending another's access.
@@ -869,6 +893,14 @@ canary 94 "$HUBWEB" \
   "a hub that stores a zone it cannot read" \
   "refuses no zone it cannot read" \
   'sed -i "s/FamilyDay[.]zoneOrNull(/FamilyDay.zoneOrNullCanary(/" "$HUBWEB"'
+
+# /api/state no longer carrying the family's flag. HubWeb still has code named
+# for it (homeZoneNeeded(config), needsHomeZoneFor), which a bare-name match
+# took for the wire key, so the banner could go silent with the guard green.
+canary 94 "$HUBWEB" \
+  "a hub that stops telling the console the family needs a home zone" \
+  "HubWeb no longer sends homeZoneNeeded" \
+  'sed -i "s/put(\"homeZoneNeeded\"/put(\"zoneUnsaid\"/" "$HUBWEB"'
 
 # The nudge path no longer saying it is a nudge: one that lands while the
 # device is still sweeping for its own push is dropped until the next tick.

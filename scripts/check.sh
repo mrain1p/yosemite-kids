@@ -2578,8 +2578,11 @@ case "$hubcrawl_code" in
   *"RefreshRun.run("*) ;;
   *) guard_fail "HubCrawl no longer refreshes the index: nothing calls RefreshRun.run(. A channel the crawl finished never gains another upload in the browser's catalogue without it." ;;
 esac
-real_body=$(awk '/fun real\(/ { f = 1 } f { print } f && /^        }$/ { exit }' hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt)
-grep -qE "refreshOnce\s*=" <<<"$real_body" ||
+#     real() hands RefreshRun the extractor itself, a lambda or a function
+#     reference: `refreshOnce = null` compiles, matched a bare assignment,
+#     and is the production hub built without the refresh. Code lines only.
+real_body=$(awk '/fun real\(/ { f = 1 } f { print } f && /^        }$/ { exit }' hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt | grep -vE '^[[:space:]]*(//|\*)' || true)
+grep -qE "refreshOnce\s*=\s*(\{|crawler::)" <<<"$real_body" ||
   guard_fail "HubCrawl.real() does not wire refreshOnce, so the production hub never asks for page 1 of a finished source."
 
 # 73. A heart pressed on the You tab redraws the You tab, on every face.
@@ -3238,6 +3241,10 @@ grep -qF 'api("/api/rule", body)' hub/src/main/resources/web/index.html ||
 #     X-Token and X-Device-Id once each, through the parser; (d) no main source
 #     wraps one identity in another to quiet the compiler. The bytes on the
 #     wire are IdentityWireTest's job, not this guard's.
+#     (d) reads a bare `token` as well as `x.token`: the hub's enrolment
+#     token is most often a local named token (authorised(), noteSeen), and
+#     only the dotted form was caught. And a HubSelfToken's `me.value` is not
+#     an enrolment.
 #     noteSeen's seam is a prefix with no closing paren on purpose: a later
 #     parameter may be appended to that line and the seam is still typed.
 # Here-strings, never printf | grep -q: under pipefail an early-exiting grep
@@ -3282,7 +3289,7 @@ for hdr in "X-Token|EnrolmentToken.parse(" "X-Device-Id|PairingToken.parse("; do
 $reads"
   fi
 done
-wrapped=$(grep -rnE --include=*.kt '(PairingToken|HubSelfToken)(\.parse)?\([^()]*\.token(\.value)?\)|EnrolmentToken(\.parse)?\([^()]*(deviceId|deviceToken|selfToken)' app/src/main core/src/main hub/src/main/kotlin | grep -vE '^[^:]*:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+wrapped=$(grep -rnE --include=*.kt '(PairingToken|HubSelfToken)(\.parse)?\([^()]*\btoken(\.value)?\)|EnrolmentToken(\.parse)?\([^()]*(deviceId|deviceToken|selfToken|\bme\.value)' app/src/main core/src/main hub/src/main/kotlin | grep -vE '^[^:]*:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
 [ -z "$wrapped" ] || ids_miss="$ids_miss
   one identity is wrapped in another:
 $wrapped"
@@ -3306,7 +3313,10 @@ the code is about to file something under a key nothing reads."
 #     is read on the same line as the verdict on purpose: that is how this
 #     line-based check knows the one is the other's argument.
 pairing=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
-pr_branch=$(awk -v a="path == ${q}/pair-request${q}" -v b="path == ${q}/pair-status${q}" 'index($0, a) { f = 1 } f && index($0, b) { exit } f { print }' "$pairing")
+# The slice is printed only once the end marker is seen: without it awk ran
+# to the end of the file, took in pairVerdict's own declaration and answered
+# for (a) whatever the route did, while the PowerShell half failed as blind.
+pr_branch=$(awk -v a="path == ${q}/pair-request${q}" -v b="path == ${q}/pair-status${q}" 'index($0, a) { f = 1 } f && index($0, b) { e = 1; exit } f { s = s $0 "\n" } END { if (e) printf "%s", s }' "$pairing")
 [ -n "$pr_branch" ] || guard_fail "guard 89 cannot find the /pair-request branch in $pairing; it is blind."
 grep -qF "pairVerdict(" <<<"$pr_branch" ||
   guard_fail "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
@@ -3566,6 +3576,9 @@ fi
 #         homeZone and refuses one FamilyDay.zoneOrNull cannot resolve.
 #     (d) The console is told, and says it: HubWeb sends needsHomeZone per kid
 #         and homeZoneNeeded for the family, and index.html reads both.
+#         HubWeb is matched on the quoted wire key: needsHomeZoneFor( and
+#         homeZoneNeeded( are code that is not the key, and a bare name
+#         passed with the key itself gone.
 #     Code lines only: a comment that names a field is not the field.
 hz_manifest_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt || true)
 hz_web_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt || true)
@@ -3580,7 +3593,7 @@ case "$hz_manifest_code" in *'"homeZone" to '*) guard_fail "SettingsSurface exem
 case "$hz_web_code" in *'"homeZone"'*) ;; *) guard_fail "HubWeb no longer patches homeZone, so the console cannot name the family's clock and a console-only family has no way out of a refused browser." ;; esac
 case "$hz_web_code" in *'FamilyDay.zoneOrNull('*) ;; *) guard_fail "HubWeb stores homeZone and refuses no zone it cannot read (FamilyDay.zoneOrNull). Every reader resolves it that way; a name that resolves to nothing is a family with no clock on this box." ;; esac
 for k in needsHomeZone homeZoneNeeded; do
-  case "$hz_web_code" in *"$k"*) ;; *) guard_fail "HubWeb no longer sends $k, so the console cannot say a kid needs a home zone - todayJson used to skip them and draw no bar at all." ;; esac
+  case "$hz_web_code" in *"\"$k\""*) ;; *) guard_fail "HubWeb no longer sends $k, so the console cannot say a kid needs a home zone - todayJson used to skip them and draw no bar at all." ;; esac
   case "$hz_page_code" in *"$k"*) ;; *) guard_fail "the console never reads $k. The hub refuses every browser play for a kid with a bedtime or a daily limit until a zone is named; the page has to say so where the parent is looking." ;; esac
 done
 
