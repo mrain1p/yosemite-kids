@@ -136,7 +136,7 @@ class HubCrawlTest {
         ) { clock }
         assertNull("a child's video comes first", c.runOnce())
         assertEquals(0, calls)
-        assertTrue(c.last, c.last.contains("standing aside for a watching child, 1 tick"))
+        assertTrue(c.last, c.last.contains("standing aside for a watching child, 1 turn in a row"))
         assertEquals("counted, for the console's Search index card", 1, c.stoodAside)
         assertEquals("not a failure: no backoff", 0L, c.backoffMs)
         watching = false

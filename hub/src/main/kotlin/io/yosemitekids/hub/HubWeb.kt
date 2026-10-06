@@ -10,6 +10,7 @@ import io.yosemitekids.app.data.CatalogueQueue
 import io.yosemitekids.app.data.CatalogueWords
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ControlKind
+import io.yosemitekids.app.data.CrawlWords
 import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.FamilyDay
@@ -265,6 +266,11 @@ object HubWeb {
                 // The count and its bound both from the crawl, so the card
                 // never carries a copy of the number it explains.
                 .put("standingAside", crawl?.stoodAside ?: 0)
+                // The card's sentence, in the words the phone's hub row uses
+                // too (CrawlWords), so the page builds none of its own.
+                .put("standingAsideLine", (crawl?.stoodAside ?: 0).let { n ->
+                    if (n > 0) CrawlWords.standingAside(n).replaceFirstChar { it.uppercase() } else JSONObject.NULL
+                })
                 .put("standAsideLimit", HubCrawl.STAND_ASIDE_TICKS)
         }
 

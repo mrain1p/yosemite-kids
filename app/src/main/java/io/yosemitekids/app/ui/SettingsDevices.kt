@@ -758,13 +758,12 @@ internal fun deviceStatusLine(
         if (isHub) "older than this phone" else "update available"
     } else null
     // A hub's crawl standing aside for a child watching in a browser, in the
-    // words of the console's Search index card. Only from an answer just now:
-    // an Offline hub's last count says nothing about this minute. Not amber,
-    // because it is the crawl doing what it should, and it ends by itself.
+    // words the hub renders for the console's Search index card (CrawlWords).
+    // Only from an answer just now: an Offline hub's last count says nothing
+    // about this minute. Not amber, because it is the crawl doing what it
+    // should, and it ends by itself.
     val crawl = if (isHub && sync is DeviceSync.Reachable) {
-        sync.crawlWaits.takeIf { it > 0 }?.let { n ->
-            "crawl standing aside for a watching child, " + (if (n == 1) "1 turn" else "$n turns") + " in a row"
-        }
+        sync.crawlWaits.takeIf { it > 0 }?.let { n -> "crawl " + io.yosemitekids.app.data.CrawlWords.standingAside(n) }
     } else null
     return when (sync) {
         is DeviceSync.Reachable ->

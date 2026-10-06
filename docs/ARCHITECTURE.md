@@ -299,6 +299,8 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                         paid for out of the playlist pass's budget
 ├── WarmPace.kt           the page-1 warm's pace (4 s apart, 12 a walk, nothing under
 │                         2 h old) and its loop; both of the app's warm paths walk it
+├── CrawlWords.kt         what the faces say about the hub's crawl (standing aside
+│                         for a watching child), rendered by HubWeb, called by the phone
 ├── PlaybackCache.kt / PlaybackBreaker.kt   resolved streams held 20 min, and the
 │                                           stop after two failures in a row
 ├── AtomicWrite.kt        writeAtomically - temp file, fsync, atomic rename: the

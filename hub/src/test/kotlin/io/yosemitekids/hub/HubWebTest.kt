@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import java.io.File
 
 import io.yosemitekids.app.data.ChannelIndex
+import io.yosemitekids.app.data.CrawlWords
 import io.yosemitekids.app.data.BuildSkew
 import io.yosemitekids.app.data.EnrolmentToken
 
@@ -1061,6 +1062,7 @@ class HubWebTest {
         // The page renders these words; the state must not be blank on the day it matters.
         assertTrue(ix.getString("crawl").isNotBlank())
         assertEquals(0, ix.getInt("standingAside"))
+        assertTrue("no sentence while the crawl is not standing aside", ix.isNull("standingAsideLine"))
     }
 
     @Test
@@ -1078,6 +1080,10 @@ class HubWebTest {
         val ix = JSONObject(HubWeb.state(store, tokens, "/data", clock, index, master = master, crawl = crawl)).getJSONObject("index")
         assertEquals(2, ix.getInt("standingAside"))
         assertEquals("the card's bound comes from the crawl, not a copy", HubCrawl.STAND_ASIDE_TICKS, ix.getInt("standAsideLimit"))
-        assertTrue(ix.getString("crawl"), ix.getString("crawl").contains("standing aside for a watching child, 2 ticks"))
+        assertTrue(ix.getString("crawl"), ix.getString("crawl").contains("standing aside for a watching child, 2 turns in a row"))
+        assertEquals(
+            "the card's sentence is the one the phone's hub row says, not the page's own",
+            CrawlWords.standingAside(2).replaceFirstChar { it.uppercase() }, ix.getString("standingAsideLine")
+        )
     }
 }

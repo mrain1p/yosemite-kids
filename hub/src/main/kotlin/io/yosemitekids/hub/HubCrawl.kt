@@ -1,6 +1,7 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
+import io.yosemitekids.app.data.CrawlWords
 import io.yosemitekids.app.data.Http
 import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.IndexCrawlRun
@@ -194,7 +195,7 @@ class HubCrawl(
         if (watching()) {
             if (stoodAside < STAND_ASIDE_TICKS) {
                 stoodAside++
-                last = "standing aside for a watching child, $stoodAside tick" + (if (stoodAside == 1) "" else "s")
+                last = CrawlWords.standingAside(stoodAside)
                 return null
             }
             small = true

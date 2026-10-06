@@ -3483,9 +3483,10 @@
     // The crawl's own line shows only the latest tick. A child watching all
     // evening holds it off, and a parent who added a channel meanwhile is
     // left wondering why it is still empty in the browser.
-    if (ix.standingAside > 0) {
+    // The sentence is the hub's (CrawlWords), the one the phone's hub row says.
+    if (ix.standingAside > 0 && ix.standingAsideLine) {
       sul.appendChild(ixRow(
-        "Standing aside for a watching child, " + ix.standingAside + (ix.standingAside === 1 ? " turn" : " turns") + " in a row",
+        ix.standingAsideLine,
         "The crawl skips its turn while a child is watching in a browser, so it never competes with the video. " +
         "After " + ix.standAsideLimit + " turns in a row it takes one small turn and waits again."));
     }
