@@ -1268,6 +1268,15 @@ hub, and every dialog sentence is a pure function with a test); an `:app`
 test of the refusal Diag text, because `Diag`'s ring has no prefs under JVM
 tests and lifting the text out would take it from guard 82's reach.
 
+**Round C review** (085de7e, 675b761). The hub-leave debt survives adding a
+hub, and "Connect my TVs" tells an owed device to leave first and settles it
+before handing it a hub (`HubEnrolment.hubAfterDebt`): adding any hub used to
+wipe it, and a TV that was off when the family moved hubs kept the old one
+and was skipped as already done. The sweep's id backfill ends a refusal
+episode under the entry's new key. Guard 88(d) reads a bare `token`, and
+guard 89's bash half fails as blind when its slice has no end, as the
+PowerShell half did.
+
 - **Typed identities.** **Done** (c42f052..0263a34): `PairingToken`,
   `EnrolmentToken` and `HubSelfToken` in `:core` `Identities.kt`, taken by
   type at `Whitelist.deviceProfiles`/`devicePaused`/`limitsFor`,
@@ -1498,6 +1507,17 @@ them tests, and asks YouTube for nothing; the every-hop allow-list was about
 400, most of them tests, and asks YouTube for nothing outside the canary; the
 hub's own screener would be about 720 more.
 
+**Round C review** (771a6ee, 59168fa, 675b761). A bot wall the refresh meets
+after a page arrived backs the hub off and skips the playlist pass
+(`RefreshRun.Outcome.wall`), where only a wall on the first source did. A
+phone answers a leased row it already holds a current verdict for from its
+own store (`CatalogueQueue.heldAnswer`), so a title-only ALLOW never lands
+over its own pre-play BLOCK, and drops any catalogue verdict it pulls
+(`importJson(dropCatalogue)`), so a hub rolled back behind catalogue
+screening cannot trim its feed verdicts away. The phone keys channel notes
+by `KidFilter.familyNotes` over its own rows instead of a tile's label.
+Guard 72 wants the extractor itself in `HubCrawl.real()`.
+
 ### 10.6 The child's clock and state, legible on every face
 
 **Why** (the walk, `build/shots/ux-*.png`): the player pill counts the
@@ -1581,6 +1601,10 @@ Deliberately left: no refusal to push to an older hub. The drop is
 device that sweeps the hub; the cure is §10.18. The workflow's first run is
 the push that lands it, and `mem_limit` waits for a measured crawl.
 
+**Round C review** (1921f28). HOW-IT-WORKS §5's trigger table still said the
+image builds on any push under a path filter and publishes ungated; it now
+says what the workflow does.
+
 ### 10.8 Second copies are the maintainability bill
 
 Every finding of this kind has the same shape — a correct edit to one copy
@@ -1624,6 +1648,13 @@ per-scalar stamper is sync-core work and would reverse
 `ConfigStampTest.anUntouchedSettingsToggleKeepsWhatDiskHolds`. A westward
 zone change holds a device's day once, because `FamilyDay.rollover` only
 moves forward.
+
+**Round C review** (f09b006, 4084a45, 675b761). The stood-aside sentence is
+one, in `:crawl` (`CrawlWords`), rendered by HubWeb and called by the phone;
+a phone set by UTC offset names no zone unasked (`FamilyDay.isPlace`, the
+picker's rule too); guard 94 matches HubWeb's quoted wire keys. Left: the
+hub's patch check and the console's zone list still take any zone the box
+can read, because a parent picks those; only the unasked fill is ruled.
 
 ### 10.10 The parent's faces
 
