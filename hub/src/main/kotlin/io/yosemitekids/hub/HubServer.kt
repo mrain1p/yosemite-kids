@@ -715,10 +715,10 @@ class HubServer(
         if (ex.requestMethod != "POST") return respond(ex, 405, "no")
         // Same refusal /login, /password and /recovery already make, and for
         // the same reason: a page on another site must not be able to spend
-        // an admin secret a browser happens to be holding. Safe for the real
-        // callers — the admin GUI approves through `/api/devices`, and the
-        // phone's OkHttp requests carry no Origin header at all, which
-        // sameOrigin() reads as "not a browser" and allows.
+        // an admin secret a browser happens to be holding. Safe for the one
+        // real caller, the joining phone (HubEnrolment.mint), whose OkHttp
+        // requests carry no Origin header at all, which sameOrigin() reads as
+        // "not a browser" and allows. The console approves nothing (guard 90(e)).
         if (!sameOrigin(ex)) return respond(ex, 403, "cross-site")
         val kind = adminGate(ex) ?: return
         // Once a password exists the recovery token signs in and changes the

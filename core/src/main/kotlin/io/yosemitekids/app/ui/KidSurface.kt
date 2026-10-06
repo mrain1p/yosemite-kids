@@ -443,7 +443,8 @@ object KidSurface {
             webReady = true,
             why = "The phone lists a channel's playlists live when its page opens; the hub carries no " +
                 "live extraction on the kid's path, so the crawl indexes them (PlaylistCrawlRun: the " +
-                "first twenty, the first page of each, refreshed daily) and the strip, See all and a " +
+                "first twenty, the first page of each; a listing re-taken weekly or when page 1 moves, " +
+                "a playlist re-read when its count moves) and the strip, See all and a " +
                 "playlist's page draw from the index. A kid sees exactly the rows the channel page " +
                 "would, and the parent-picked rows above the grid (playlistShelves) are the same " +
                 "three rules - picks first, Shorts dropped, finished dropped - answered by the hub."

@@ -433,7 +433,7 @@ path, and is incomplete there:
 | deep check | device | first play press per video per rules version | transcript verdict; fail-open unless `reviewIncompleteChecks` |
 | update check | device | once per process, plus the button | `version.json` |
 | extractor canary | CI | 05:17 and 17:17 UTC | opens or closes the breakage issue; also takes a channel's pages and a poster through the hub's armed allow-list, so a YouTube redirect off it is seen here first |
-| hub image | CI | push to `main` touching hub/core/crawl/gradle | `:latest` and `:<sha>` to GHCR — **not gated on `build.yml`** |
+| hub image | CI | when Build succeeds on a push to `main` from this repo (`workflow_run`), or by hand (`workflow_dispatch`) | builds the tested commit (`workflow_run.head_sha`) for amd64+arm64 unless an image of the same inputs (`:in-<hash>`) is already on GHCR, in which case it only re-tags; always tags `:<sha>`; moves `:latest` only to a commit that is still main's tip and whose gate passed (guards 92, 93; §11) |
 
 The enforcer mirror has one writer, `SessionGuard.mirrorEveryKid` (guard 81),
 and two kinds of caller: every merge that changes this device's document —

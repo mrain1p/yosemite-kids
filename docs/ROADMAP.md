@@ -1605,8 +1605,8 @@ would have to allow them).
 ### 10.9 Every silent state gets a sentence — done
 
 **Done** (e2f2402..c86cfd6 and the commit carrying this note). *Revoked*:
-10.3's row on both Devices pages, and one Device-log line per refusal
-episode from the sweep. *Hub behind*: 10.7. *Crawl stood aside*: the
+10.3's row on the phone's Devices page; on the console, one Device-log line per refusal
+episode, drained from the phone's sweep. *Hub behind*: 10.7. *Crawl stood aside*: the
 console's Search index card, and now the phone's hub row through `/status`
 `crawlWaits`. *Waiting versus held versus blocked*: each channel page on both
 faces (`KidFilter.tally`, `GET /api/channel-screening`). *Needs a home zone*:
