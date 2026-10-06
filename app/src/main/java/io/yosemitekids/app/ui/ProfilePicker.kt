@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -203,8 +204,16 @@ fun WhosWatchingScreen(
                         ProfileAvatar(profile, size = 108)
                         Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            // The set's lock, as the profile hub's badge and
+                            // the resting banner draw it: chrome, so not an emoji.
                             if (profile.pin != null) {
-                                Text("🔒 ", style = MaterialTheme.typography.bodySmall)
+                                Icon(
+                                    YosemiteIcons.Lock,
+                                    contentDescription = "Has a code",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
                             }
                             Text(
                                 profile.name,

@@ -279,7 +279,14 @@ core/src/main/kotlin/io/yosemitekids/app/ui/       what both faces draw, as data
 │                       its contents, where a child reaches it. NOT documentation —
 │                       guard 62 reads it and fails the build in both directions
 ├── KidWords.kt         What a CHILD reads when something will not play, beside
-│                       HubPolicy.Decision's detail, which is what a PARENT reads
+│                       HubPolicy.Decision's detail, which is what a PARENT reads;
+│                       time left (timeLeft, ClockWords) in one vocabulary
+├── KidState.kt         The page's one state - watching, or resting and why, its
+│                       icon and when it lifts - built by KidState.of from the
+│                       refusal code on the device and on the hub (guard 96)
+├── IconSet.kt          The icon set by name, Material Symbols path data: the app
+│                       builds YosemiteIcons from it, kid-tokens.css carries it
+│                       as --yk-icon-* masks for the browser
 └── KidTokensCss.kt     The same table as CSS custom properties. Run by
                         :hub:generateKidTokensCss; never checked in (guard 48)
 
@@ -641,7 +648,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change the player controls | `PlayerActivity.kt` → `PlayerControlsOverlay` (phone + TV), `onKeyDown` (TV) |
 | Change what happens when a video ends | `PlayerActivity.showEndCard` / `EndCardOverlay` |
 | Change the portrait player (what sits under the video) | `PlayerActivity.PortraitPlayerScaffold`; the slot's chrome is `PlayerControlsOverlay(compact = true)` |
-| Change an icon, a chip or the channel art | `ui/Icons.kt` (the drawn Material Symbols), `ui/Components.kt` (`YosemiteChip`, `ChannelArt`, `NewPill`, `HeaderIconButton`); the "Channel · 3 days ago" line is `metaLine`/`relativeAge` in `:core` (`ui/VideoMeta.kt`), because the hub composes it for the browser too — emoji are content (avatars, cards), never chrome |
+| Change an icon, a chip or the channel art | `ui/Icons.kt` (the drawn Material Symbols; the ones the browser draws too come from `IconSet` in `:core` by name — `YosemiteIcons.named` — and reach the page as `--yk-icon-NAME` in kid-tokens.css, drawn by kid.html's `icon(name)`), `ui/Components.kt` (`YosemiteChip`, `ChannelArt`, `NewPill`, `HeaderIconButton`); the "Channel · 3 days ago" line is `metaLine`/`relativeAge` in `:core` (`ui/VideoMeta.kt`), because the hub composes it for the browser too — emoji are content (avatars, cards), never chrome |
 | Change a kid-facing colour or the type scale | `core/.../ui/DesignTokens.kt` — `KidHues` (the four signals), `KID_DARK` / `KID_LIGHT` (the two looks), `KidType` (the ladder). `Theme.kt` and `KidTokens.kt` only bind them to Compose, and `:hub:generateKidTokensCss` writes the same table out as `/kid-tokens.css` for the browser. Guard 48 fails if either face states a value of its own; `KidTokensParityTest` fails if the two derivations disagree. The parent-facing palette (`AdminDarkColors`, `Settings*`) is still Theme.kt's own |
 | Change playback quality (Auto or a ceiling) | `NetworkQuality.kt` `QualityTargets` (`userMaxHeight`, `effectiveMaxHeight`), `Whitelist.qualityTv/qualityPhone`, the Playback settings page, `PlayerActivity.setQuality`; in a browser, `HubKidServer.dash` → `HubDash.mpd(ceiling = qualityPhone)`, a filter over the renditions `HubStream` already resolved |
 | Change how many videos a grid shows before "Show more" | `Whitelist.pageSize` → `UiState.pageSize` → `VideoGrid(pageSize = …)` |
@@ -664,6 +671,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what a channel page says about its hidden videos | `KidFilter.tally` / `KidFilter.forParent` in `:crawl` (`KidFilterTest`) count; `SettingsSurface.screeningLine` words. Phone: `sourceTally` in `SettingsChannels.kt`, the source page's Screening line. Console: `HubCatalogue.bySource` → `HubWeb.channelScreening` → `GET /api/channel-screening`, read by `screeningLineFor` in index.html (`HubChannelScreeningTest`) |
 | Change when the phone shrinks to PiP, or what the window does | `PlayerActivity.pipEligible` / `enterPip` / `onPictureInPictureModeChanged` |
 | Add a screen-time rule | `Whitelist.Limits` + `ConfigJson` (de)serializers + `ScreenTime` (both faces decide there, guard 84) + settings section |
+| Change what a resting page does (a break, bedtime, the day done, a pause) | `KidState` in `:core` (`of`, `say`, `icon`; `KidStateTest`), built by `SessionGuard.kidState` on a device and `HubKidHome.clockJson` on the hub (guard 96). The phone and TV draw `RestBanner` (Tiles.kt), sit video cards back through `cardDim` under `LocalResting` (provided in `YosemiteScreen`), hide the hero's and the channel row's ▶, and wake when it lifts (`MainViewModel.armRestWake`); the player's `BlockedCard` takes the state's icon. The browser reads `/kid/home`'s `block` (`say`, `icon`, `untilSeconds`): `rest()` in kid.html toggles `main.rest` and wakes the page |
 | Change how time left is said, or which clock it names | `KidWords.timeLeft` in `:core` (the words, as `ClockWords`: figure, unit, clock, sentence, spoken) and `bindingRemaining` / `interpolateRemaining` in `ScreenTime.kt` (which rule binds, aged between reads). Drawn by `TimeChip` (Tiles.kt), the rail's `RailTimeCard`, the player's `DailyCountdownChip`, `pickerTimeLabel` and `KidNotices`; for the browser `HubKidHome.clockWordsJson` sends `pill` and `stop` and kid.html's `showTime` draws them. Guard 51(c) fails a kid face that spells time left itself |
 | Change what a kid's minutes are measured against | `SessionGuard.spentTodayMs()` — the only place the own tally and the peers' figure are added, and guard 45 keeps it the only reader of `dailyWatchedMs` |
 | Change how a day is decided anywhere a counter buckets by one | `FamilyDay` in `:core` (guard 43 makes it the only such place); the hub gets its zone from `Whitelist.homeZone` through `FamilyDay.zoneOrNull` and reads no calendar of its own (guard 27) |

@@ -538,6 +538,33 @@
     color: var(--yk-on-surface-variant);
   }
   .note strong { color: var(--yk-on-surface); }
+  /* The resting banner: the phone's RestBanner, from the same KidGeometry
+     numbers. Neutral - the raised surface and an outline - because amber is
+     a limit still running and teal carries no meaning; the icon and the
+     sentence do the work. */
+  .note.rest {
+    display: flex; align-items: center; gap: var(--yk-rest-gap);
+    border-radius: var(--yk-rest-radius);
+    border: 1px solid var(--yk-outline-variant);
+    background: var(--yk-surface-container-high);
+  }
+  .note.rest .icon { width: var(--yk-rest-icon); height: var(--yk-rest-icon); color: var(--yk-on-surface); }
+  /* While a rule refuses, the page rests: every video sits back as a finished
+     one does (cardDim on the app). Channel tiles and the pinned card stay lit,
+     because browsing still works - the doors stay open. */
+  main.rest .card:not(.chan):not(.pin) { opacity: var(--yk-watched-dim); }
+
+  /* An icon from the set: IconSet in :core, generated into kid-tokens.css as
+     --yk-icon-NAME, drawn as a mask tinted with the text colour, as Compose's
+     Icon tints. One shape on every face. */
+  .icon {
+    display: inline-block; flex: 0 0 auto;
+    width: 1.25em; height: 1.25em;
+    background: currentColor;
+    -webkit-mask: var(--i) center / contain no-repeat;
+    mask: var(--i) center / contain no-repeat;
+    forced-color-adjust: none;
+  }
 
   /* --- the claim screen ---------------------------------------------- */
 
@@ -692,6 +719,19 @@
     if (className) n.className = className;
     if (text !== undefined && text !== null) n.textContent = String(text);
     return n;
+  }
+
+  /**
+   * An icon from the set, by its IconSet name. The shape is :core's,
+   * generated into kid-tokens.css as --yk-icon-NAME; the name comes from the
+   * hub (a block's `icon` is KidState.icon), so this page draws a shape and
+   * chooses none. IconSetTest fails the build on a name the set lacks.
+   */
+  function icon(name) {
+    var s = el("span", "icon");
+    s.setAttribute("aria-hidden", "true");
+    s.style.setProperty("--i", "var(--yk-icon-" + name + ")");
+    return s;
   }
 
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
@@ -912,7 +952,8 @@
   }
 
   function pinCard(pin) {
-    var card = el("button", "card");
+    // "pin": a door to a channel, so a resting page leaves it lit.
+    var card = el("button", "card pin");
     card.type = "button";
     var poster = el("div", "poster");
     // The channel's banner when the crawl has one - a hero is wide - else its picture.
@@ -991,13 +1032,16 @@
     // sentence (KidWords.refusal, the call the television makes with the same
     // three arguments). The page decides nothing (guard 61): no block, no
     // banner. The shelves stay, because bedtime stops playing, not browsing.
-    // KidSurface "time-block".
+    // KidSurface "time-block". The banner carries the state's icon from the
+    // set, and the page rests (rest()).
     if (home.block && home.block.say) {
-      var banner = el("div", "note");
+      var banner = el("div", "note rest");
       banner.id = "time-block";
+      if (home.block.icon) banner.appendChild(icon(home.block.icon));
       banner.appendChild(el("strong", null, home.block.say));
       main.appendChild(banner);
     }
+    rest(home.block);
 
     var sections = home.sections || [];
     var drew = false;
@@ -1082,7 +1126,9 @@
     // The kid's blocked times, as the phone's You card lists them. Every
     // window the rules hold, skipped tonight or not: this is the ordinary
     // day, and the home's banner is what is true now.
+    // Headed by the card's name, KidSurface's (the phone's "Videos off").
     if (state.home && state.home.windows && state.home.windows.length) {
+      if (state.home.windowsTitle) main.appendChild(shelfHead(state.home.windowsTitle, 0));
       main.appendChild(blockedTimes(state.home.windows));
     }
 
@@ -1120,6 +1166,31 @@
    * here is tappable, and nothing is chosen - the hub sends every window and
    * the page lists every window (guard 61). KidSurface "time-block".
    */
+  /**
+   * The page resting, or not, from the hub's `block` (KidState in :core,
+   * built on the hub by the call the television makes): every video on the
+   * page sits back while it is set. A block that knows when it lifts
+   * (`untilSeconds`) wakes the page a moment after, so the banner does not
+   * outlast the break: the home redraws, and any other view keeps its place
+   * and only stops resting. The page decides nothing (guard 61) - the hub
+   * said what and when.
+   */
+  function rest(block) {
+    document.getElementById("main").classList.toggle("rest", !!block);
+    clearTimeout(state.restTimer);
+    if (block && block.untilSeconds > 0) {
+      state.restTimer = setTimeout(function () {
+        if (state.view === "home") { loadHome(); return; }
+        get("/kid/home").then(function (home) {
+          if (!home) return;
+          state.home = home;
+          showTime(home.time, home.pill);
+          rest(home.block);
+        });
+      }, (block.untilSeconds + 2) * 1000);
+    }
+  }
+
   function blockedTimes(windows) {
     var row = el("div", "chips");
     row.id = "time-block-times";

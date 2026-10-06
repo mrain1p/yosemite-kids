@@ -237,6 +237,13 @@ class PlayerActivity : ComponentActivity() {
     private var isTv = false
     /** Non-null once a screen-time rule fires mid-playback. */
     private val timeUpMessage = mutableStateOf<String?>(null)
+    /**
+     * The [IconSet] name beside [timeUpMessage]: the state the rule left the
+     * page in (`SessionGuard.kidState`), set on the same tick, so the card
+     * draws the break's alarm clock or the day's star without looking for an
+     * emoji inside the sentence.
+     */
+    private val timeUpIcon = mutableStateOf("break")
     /** True while ExoPlayer waits for data (initial buffer, seek, stall). */
     private val buffering = mutableStateOf(false)
     /** Controls overlay stays visible until this timestamp (poked by keys and taps). */
@@ -599,7 +606,7 @@ class PlayerActivity : ComponentActivity() {
                 io.yosemitekids.app.data.ConfigStore(this).load().listenPercent
                     ?.also { listenPercent = it } != null
             if (!listenThrough) {
-                showBlockedScreen(reason)
+                showBlockedScreen(reason, sessionGuard.kidState(timePercent).icon ?: "lock")
                 return
             }
             // Flags now, service once the player exists (see below): the whole
@@ -843,6 +850,7 @@ class PlayerActivity : ComponentActivity() {
                     channelUsage.addSeconds(currentChannel, 5)
                     sessionGuard.tick(5_000L * drain / 100, listenActive, multiplierPercent = drain)?.let { reason ->
                         exo.pause()
+                        timeUpIcon.value = sessionGuard.kidState(drain).icon ?: "break"
                         timeUpMessage.value = reason
                         countdownAnchor.value = null
                         delay(6_000)
@@ -1053,10 +1061,10 @@ class PlayerActivity : ComponentActivity() {
             contentAlignment = Alignment.Center
         ) {
             when {
-                timeUp != null -> BlockedCard(timeUp!!, isTv = isTv) { finish() }
+                timeUp != null -> BlockedCard(timeUp!!, timeUpIcon.value, isTv = isTv) { finish() }
                 // Deliberately reason-free: the AI's explanation goes to
                 // the parent's phone, not a TV the child is watching.
-                blocked != null -> BlockedCard(blocked!!, isTv = isTv) { finish() }
+                blocked != null -> BlockedCard(blocked!!, "lock", isTv = isTv) { finish() }
                 // The raw extractor/ExoPlayer message is for logcat (see
                 // onPlaybackFailed); the kid gets a way forward instead.
                 error != null -> ErrorCard(
@@ -2389,7 +2397,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /** Friendly full-screen block (bedtime / session limits) instead of the player. */
-    private fun showBlockedScreen(reason: String) {
+    private fun showBlockedScreen(reason: String, icon: String) {
         preBlocked = true
         setContent {
             MaterialTheme(colorScheme = YosemiteDarkColors, typography = YosemiteTypography) {
@@ -2397,7 +2405,7 @@ class PlayerActivity : ComponentActivity() {
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim),
                     contentAlignment = Alignment.Center
                 ) {
-                    BlockedCard(reason, isTv = isTv) { finish() }
+                    BlockedCard(reason, icon, isTv = isTv) { finish() }
                 }
                 LaunchedEffect(Unit) {
                     delay(7_000)
@@ -3121,14 +3129,17 @@ internal fun KidButton(
 }
 
 /**
- * Bedtime / break / all-done / blocked: a big friendly emoji, the message,
+ * Bedtime / break / all-done / blocked: a big icon from the set, the message,
  * and one button. Auto-closes as before; the button is for the kid who
  * doesn't want to wait, and the OK hint is the TV's version of the button.
+ *
+ * [icon] is an [IconSet] name the caller knows from the page's state
+ * (`KidState.icon`), and the message is drawn whole: the card used to pick a
+ * giant emoji out of the sentence and cut it from the words, which is a
+ * picture one wording change away from the wrong one.
  */
 @Composable
-internal fun BlockedCard(message: String, isTv: Boolean, onOk: () -> Unit) {
-    val emoji = listOf("🌙", "⏰", "🌟", "🎉", "💛").firstOrNull { it in message } ?: "⏰"
-    val text = message.replace(emoji, "").trim()
+internal fun BlockedCard(message: String, icon: String, isTv: Boolean, onOk: () -> Unit) {
     val pop = remember { androidx.compose.animation.core.Animatable(0.6f) }
     LaunchedEffect(Unit) {
         pop.animateTo(
@@ -3143,14 +3154,15 @@ internal fun BlockedCard(message: String, isTv: Boolean, onOk: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(32.dp)
     ) {
-        Text(
-            emoji,
-            fontSize = androidx.compose.ui.unit.TextUnit(88f, androidx.compose.ui.unit.TextUnitType.Sp),
-            modifier = Modifier.scale(pop.value)
+        androidx.compose.material3.Icon(
+            YosemiteIcons.named(icon),
+            contentDescription = null,
+            tint = kidTokens.onArtwork,
+            modifier = Modifier.size(72.dp).scale(pop.value)
         )
         Spacer(Modifier.height(20.dp))
         Text(
-            text,
+            message,
             color = kidTokens.onArtwork,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)

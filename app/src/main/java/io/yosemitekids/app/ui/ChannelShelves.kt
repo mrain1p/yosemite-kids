@@ -520,7 +520,9 @@ private fun ChannelListRow(
                     }
                 }
             }
-            if (latest != null) {
+            // Hidden while the page rests: a ▶ on a break is a promise the
+            // player would refuse. The row itself stays a door to the channel.
+            if (latest != null && !LocalResting.current) {
                 Spacer(Modifier.width(metrics.rowTargetGap))
                 NewestPlayButton(latest, metrics.rowPlay) { onPlay(latest) }
             }

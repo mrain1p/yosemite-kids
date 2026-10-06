@@ -14,6 +14,7 @@ import io.yosemitekids.app.data.Video
 import io.yosemitekids.app.ui.HOME_SHELVES
 import io.yosemitekids.app.ui.HomeShelf
 import io.yosemitekids.app.ui.KID_DARK
+import io.yosemitekids.app.ui.KidState
 import io.yosemitekids.app.ui.KidSurface
 import io.yosemitekids.app.ui.KidWords
 import io.yosemitekids.app.ui.PinnableSource
@@ -257,6 +258,9 @@ class HubKidHome(
         out.put("stop", clock.stop)
         out.put("pill", clock.pill)
         out.put("windows", windowsJson(kidId, h24))
+        // The You tab's schedule card heading, KidSurface's own, so the page
+        // names the card as the phone does without a word of its own.
+        out.put("windowsTitle", KidSurface.surface("time-block").title)
         // How often the page says "still watching". The page times its beat
         // with this, so the cadence the watch meter's arithmetic assumes and
         // the one a browser keeps are one number (guard 61(d)).
@@ -1003,9 +1007,18 @@ class HubKidHome(
         // last minute is a lie: a child reads "1 minute left" for sixty
         // seconds and then stops mid-sentence.
         val unsettled = viewer?.let { meter?.unsettledMs(it, kidId) } ?: 0L
+        // The page's state, from the verdict's refusal code by the one
+        // constructor the device calls too (guard 96), so the browser rests
+        // when and as the television does: its sentence, its icon, and when
+        // it lifts, in seconds from now for the page's own wake-up timer.
+        val state = stateOf(verdict, h24)
         val block: Any =
-            if (verdict.allowed) JSONObject.NULL
-            else JSONObject().put("reason", verdict.reason).put("say", say(verdict, h24))
+            if (!state.resting) JSONObject.NULL
+            else JSONObject()
+                .put("reason", verdict.reason)
+                .put("say", state.say)
+                .put("icon", state.icon)
+                .put("untilSeconds", state.untilMillis?.let { ((it - now()) / 1000L).coerceAtLeast(0L) } ?: JSONObject.NULL)
         // The meter's sitting is current to the last beat; only the day's
         // minutes have an unwritten remainder, so only the budget loses it.
         val adjusted = verdict.remaining.map {
@@ -1049,7 +1062,17 @@ class HubKidHome(
      * the television and in the browser.
      */
     internal fun say(v: HubPolicy.Decision, h24: Boolean): String =
-        KidWords.refusal(v.sayKey, v.windowLabel, v.reopensAtMinute?.let { KidWords.clock(it, h24) })
+        stateOf(v, h24).say ?: KidWords.refusal(v.sayKey)
+
+    /**
+     * The page's [KidState] for a verdict: watching when it allows, else
+     * [KidState.of] over the code the child's words are keyed by, the
+     * window's name, and the reopening spelled in this household's clock and
+     * as an instant — the four arguments `SessionGuard.kidState` passes.
+     */
+    private fun stateOf(v: HubPolicy.Decision, h24: Boolean): KidState =
+        if (v.allowed) KidState.Watching
+        else KidState.of(v.sayKey, v.windowLabel, v.reopensAtMinute?.let { KidWords.clock(it, h24) }, v.reopensAt)
 
     /**
      * This kid's blocked windows as the phone's You card lists them: every

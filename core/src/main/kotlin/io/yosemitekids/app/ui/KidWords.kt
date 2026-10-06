@@ -234,15 +234,27 @@ object KidWords {
     }
 
     /**
-     * A window's stretch, as its pill says it.
+     * A window's stretch, as its pill says it: "8:30am–3:30pm", and an
+     * overnight one the same way, "7:30pm–7:00am".
      *
-     * A window that crosses midnight names only its start: "Bedtime
-     * 8:00pm–7:00am" is a sentence, and what a child needs off that pill is
-     * the moment the television stops.
+     * Both ends, overnight too, since the You tab's card became the schedule
+     * ("Videos off", then the pills). The start alone was enough while the
+     * card's heading made a sentence of it ("VIDEOS ARE OFF 7:30pm"); under a
+     * plain heading a start with no end is half the fact, and a child asking
+     * "when can I watch again" is asking for the end. A window whose start
+     * and end are the same minute blocks nothing (TimeWindows) and names its
+     * start alone.
      */
     fun windowSpan(startMin: Int, endMin: Int, h24: Boolean): String =
-        if (endMin <= startMin) clock(startMin, h24)
+        if (endMin == startMin) clock(startMin, h24)
         else "${clock(startMin, h24)}–${clock(endMin, h24)}"
+
+    /**
+     * Today's minutes against the budget, as the You tab's schedule card
+     * says it beside its heading. The minutes are the pill's unit, never
+     * hours, for the reason [timeLeft] gives.
+     */
+    fun usedToday(watchedMin: Int, budgetMin: Int): String = "$watchedMin of $budgetMin min used today"
 
     /**
      * Too many wrong tries at a child's own code or password, and how long

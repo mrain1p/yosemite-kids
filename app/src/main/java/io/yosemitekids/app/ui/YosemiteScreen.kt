@@ -187,7 +187,7 @@ fun YosemiteScreen(
     // television's rail card when that lands. Two tickers would drift by a
     // second and a kid would see two different numbers on one screen. See
     // TimeLeft.kt for why this is interpolated rather than polled.
-    val timeLeft = rememberTimeLeft(state.remaining, blocked = state.blockReason != null)
+    val timeLeft = rememberTimeLeft(state.remaining, blocked = state.kidState.resting)
 
     // The kid's corner behind the header avatar, and the look editor it (and
     // the You tab) opens. Both are dialogs, so they sit over any screen.
@@ -420,6 +420,11 @@ fun YosemiteScreen(
                 bottom = if (phone) 2.dp else 20.dp
             )
         ) { s ->
+        // The page rests while a rule refuses: every video card sits back and
+        // every ▶ hides (cardDim, LocalResting). Here, around the page body and
+        // not the rail or the tab bar, because those are doors and doors stay
+        // open on a break.
+        CompositionLocalProvider(LocalResting provides s.kidState.resting) {
         Column(modifier = Modifier.fillMaxSize()) {
             when {
                 // The home has a shape of its own - a hero, then rails - and a
@@ -478,7 +483,7 @@ fun YosemiteScreen(
                             header = {
                                 HomeHeader(
                                     onOpenSettings, activeProfile, onSwitchProfile, vm::search,
-                                    timeLeft, s.blockReason, greet = true,
+                                    timeLeft, s.kidState, greet = true,
                                     busy = s.refreshing || s.syncing,
                                     // The phone's search is a page behind the top
                                     // bar's icon; the TV unfolds a field in place.
@@ -931,6 +936,7 @@ fun YosemiteScreen(
                 }
             }
         }
+        } // LocalResting
         }
         } // the page beside the rail
         } // rail + page

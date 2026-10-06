@@ -69,15 +69,6 @@ private const val ROW_PREVIEW = 12
 // so the two form factors cannot spell them differently.
 // ---------------------------------------------------------------------------
 
-/**
- * The card's own mono line: what the card is, and — when a budget exists —
- * how much of today has gone. Null budget means the parent set no daily
- * limit, and the card says nothing about minutes rather than inventing a
- * denominator.
- */
-internal fun blockedWindowsLabel(watchedMin: Int, budgetMin: Int?): String =
-    if (budgetMin == null) "VIDEOS ARE OFF"
-    else "VIDEOS ARE OFF · $watchedMin OF $budgetMin MINUTES USED"
 
 /** "You're offline. 3 downloads still play." — and the truth when there are none. */
 internal fun offlineLine(downloads: Int): String = when (downloads) {
@@ -153,8 +144,8 @@ internal fun YouScreen(
                         timeLeft = timeLeft,
                         busy = state.refreshing || state.syncing
                     )
-                    state.blockReason?.let {
-                        Box(Modifier.padding(horizontal = shelfGutter())) { BlockedBanner(it) }
+                    if (state.kidState.resting) {
+                        Box(Modifier.padding(horizontal = shelfGutter())) { RestBanner(state.kidState) }
                     }
                 }
                 return@item
@@ -192,7 +183,7 @@ internal fun YouScreen(
                     )
                     topChips?.invoke()
                 }
-                state.blockReason?.let { BlockedBanner(it) }
+                RestBanner(state.kidState)
             }
         }
         if (state.timeWindows.isNotEmpty()) {
@@ -366,13 +357,30 @@ private fun BlockedWindowsCard(
             )
             .padding(vertical = pad)
     ) {
-        Text(
-            blockedWindowsLabel(watchedMin, budgetMin),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            style = monoLabelStyle(formFactor),
-            modifier = Modifier.padding(horizontal = pad)
-        )
+        // The schedule, not a claim: "Videos off" is the card's name for the
+        // windows below it, and it said "VIDEOS ARE OFF" in capitals over a
+        // video playing in the corner at half past eleven. Today's minutes
+        // sit beside it only when there is a budget to count them against -
+        // no budget, no invented denominator.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = pad)
+        ) {
+            Text(
+                KidSurface.surface("time-block").title,
+                maxLines = 1,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+            )
+            Spacer(Modifier.weight(1f))
+            budgetMin?.let {
+                Text(
+                    KidWords.usedToday(watchedMin, it),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
         Spacer(Modifier.height(if (formFactor.isTv) tvUnits(14f) else 10.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(if (formFactor.isTv) tvUnits(10f) else 8.dp),

@@ -12,6 +12,11 @@ import androidx.compose.ui.unit.dp
  * `material-icons-extended` (megabytes of dex for a dozen glyphs), and
  * kept here so every screen — phone, TV, player — draws the same shapes.
  * Emoji are for the kid's avatar and the odd celebration, not for chrome.
+ *
+ * The icons the browser draws too come from [IconSet] in `:core` by name —
+ * the resting page's lock, break, moon and star, and the play triangle — so
+ * a shape changed there changes on all three faces; [named] is how a name a
+ * shared rule hands over (`KidState.icon`) becomes a vector here.
  */
 object YosemiteIcons {
     val History: ImageVector by lazy {
@@ -68,9 +73,13 @@ object YosemiteIcons {
     val Dice: ImageVector by lazy {
         icon("Dice", "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM7.5 18c-.83 0-1.5-.67-1.5-1.5S6.67 15 7.5 15s1.5.67 1.5 1.5S8.33 18 7.5 18zm0-9C6.67 9 6 8.33 6 7.5S6.67 6 7.5 6 9 6.67 9 7.5 8.33 9 7.5 9zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm0-9c-.83 0-1.5-.67-1.5-1.5S15.67 6 16.5 6s1.5.67 1.5 1.5S17.33 9 16.5 9z")
     }
-    val Moon: ImageVector by lazy {
-        icon("Moon", "M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z")
-    }
+    val Moon: ImageVector by lazy { icon("Moon", IconSet.path("moon")) }
+    /** A grown-up holds the key: a pause, a code on the picker, a refusal the page cannot name. */
+    val Lock: ImageVector by lazy { icon("Lock", IconSet.path("lock")) }
+    /** An alarm clock: a wait with an end, a break or a window that is not bedtime. */
+    val Break: ImageVector by lazy { icon("Break", IconSet.path("break")) }
+    /** The day is done. */
+    val Star: ImageVector by lazy { icon("Star", IconSet.path("star")) }
     val Timer: ImageVector by lazy {
         icon("Timer", "M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42C16.07 4.74 14.12 4 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z")
     }
@@ -91,15 +100,30 @@ object YosemiteIcons {
     val Playlist: ImageVector by lazy {
         icon("Playlist", "M4 10h12v2H4zm0-4h12v2H4zm0 8h8v2H4zm10 0v6l5-3z")
     }
-    val PlayArrow: ImageVector by lazy {
-        icon("PlayArrow", "M8 5v14l11-7z")
-    }
+    val PlayArrow: ImageVector by lazy { icon("PlayArrow", IconSet.path("play")) }
     val Quality: ImageVector by lazy {
         icon("Quality", "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM10.5 15h-1.75l-1.5-2v2H6V9h1.25v2l1.5-2h1.75l-2 3 2 3zm2.5-1.5c0 .83-.67 1.5-1.5 1.5h-.75v-1.25H12v-3.5h-1.25V9h.75c.83 0 1.5.67 1.5 1.5v3zm5 .25c0 .69-.56 1.25-1.25 1.25h-1.5c-.69 0-1.25-.56-1.25-1.25v-3.5c0-.69.56-1.25 1.25-1.25h1.5c.69 0 1.25.56 1.25 1.25v3.5zm-2.5-.25h1v-3h-1v3z")
     }
     val ClosedCaption: ImageVector by lazy {
         icon("ClosedCaption", "M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z")
     }
+
+    /**
+     * The vector for an [IconSet] name. The set's own names map to the vals
+     * above; a name this build has no val for is still drawn from the set,
+     * and one the set lacks falls back to the lock rather than nothing — a
+     * blank square where a refusal's icon belongs reads as a broken screen.
+     */
+    fun named(name: String): ImageVector = when (name) {
+        "lock" -> Lock
+        "break" -> Break
+        "moon" -> Moon
+        "star" -> Star
+        "play" -> PlayArrow
+        else -> IconSet.paths[name]?.let { path -> byName.getOrPut(name) { icon(name, path) } } ?: Lock
+    }
+
+    private val byName = java.util.concurrent.ConcurrentHashMap<String, ImageVector>()
 
     private fun icon(name: String, data: String): ImageVector =
         ImageVector.Builder(

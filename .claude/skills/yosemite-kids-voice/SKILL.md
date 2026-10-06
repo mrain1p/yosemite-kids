@@ -79,7 +79,10 @@ cannot say is when a colour is *allowed*:
   reads it as having done something wrong.
 - **The brand teal** is the product's own chrome. It never carries meaning.
 - A refusal on a child's screen is drawn in the ordinary text colour, with the
-  card doing the work. The words are the signal.
+  card doing the work. The words are the signal. The resting banner is that
+  card: the raised surface and an outline, the state's icon from `IconSet`
+  beside the sentence, never amber and never teal (`RestBanner`, and the
+  browser's `.note.rest` from the same `KidGeometry` numbers).
 
 ## The one-sided-discipline check
 
@@ -175,4 +178,10 @@ it is not.
 - A refusal's two halves: `HubPolicy.Decision` (`reason`, `detail`) plus
   `KidWords.refusal(reason, windowLabel, reopensAt)` — the one call both
   enforcers make, so a bedtime is one sentence on the television and in the
-  browser.
+  browser. The page's state around it is `KidState.of` with the same
+  arguments (its sentence, its icon, when it lifts); a face never works out
+  "resting", or picks a picture, from the words (guard 96).
+- Time left: `KidWords.timeLeft(seconds, kind, windowLabel)`, which names
+  its clock ("15 min this sitting", "20 min till bedtime") and comes back in
+  pieces (`ClockWords`) for each face to stack. Minutes, never hours. No kid
+  face spells time left itself (guard 51(c)).

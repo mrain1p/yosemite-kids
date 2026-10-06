@@ -232,7 +232,7 @@ object KidSurface {
             id = "time-block",
             title = "Videos off",
             kind = SurfaceKind.CHROME,
-            rules = listOf("ScreenTime.decide", "KidWords.refusal", "KidWords.windowSpan"),
+            rules = listOf("ScreenTime.decide", "KidWords.refusal", "KidWords.windowSpan", "KidState.of", "IconSet.cssUrl"),
             route = "/home",
             webReady = true,
             why = "What stops watching, said before the tap rather than under a video that just " +
@@ -243,9 +243,22 @@ object KidSurface {
                 "in the household's clock spelling (KidWords.windowSpan), every window the rules " +
                 "hold, because it describes the ordinary day and the banner describes now. A window " +
                 "marked Allow listening blocks the television and the browser outright: neither can " +
-                "play with the picture off, so neither has a sound-only mode for it to allow.",
+                "play with the picture off, so neither has a sound-only mode for it to allow. While a " +
+                "rule refuses, the whole home rests, from one KidState built by KidState.of on the " +
+                "device and on the hub from the same refusal code: the banner is a neutral card " +
+                "(the raised surface and an outline, never amber, which means a limit still running, " +
+                "and never teal, which carries no meaning) with the state's icon from IconSet beside " +
+                "the sentence whole; video cards dim to WATCHED_DIM_PERCENT; every ▶ that would play " +
+                "hides. Channel tiles and the pinned hero stay lit, because browsing still works on a " +
+                "break - the videos rest and the doors stay open. A page with a break that lifts " +
+                "wakes itself when it does (the phone's view model, the browser's timer on " +
+                "untilSeconds), so the banner does not outlast the rule. The card on You is the " +
+                "schedule, headed \"Videos off\" (this title) with today's minutes beside it " +
+                "(KidWords.usedToday), and its pills name both ends of every window.",
             tvWhy = "The banner rides the home on the television too, and the blocked-times card " +
-                "is on You, as on the phone; both are the app's BlockedBanner and BlockedWindowsCard."
+                "is on You, as on the phone; both are the app's RestBanner and BlockedWindowsCard, " +
+                "and the ten-foot home dims and hides its ▶ the same way. The rail's time card is " +
+                "absent while resting, as the phone's pill is: a refusal is said in words, not counted."
         ),
         KidSurfaceDef(
             id = "home",

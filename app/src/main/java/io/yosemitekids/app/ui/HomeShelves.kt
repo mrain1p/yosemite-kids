@@ -836,6 +836,10 @@ private fun PinnedHeroRow(
  * watch, and the card opens the channel, which is where a kid who pressed it
  * expects to arrive. A second, separately focusable control inside a card is
  * also the wrong shape for a d-pad.
+ *
+ * While the page rests the circle hides — it says "something to watch", and
+ * on a break there is not — and the card stays lit: it is a door to the
+ * channel, and browsing still works (KidSurface "time-block").
  */
 @Composable
 private fun PinnedHeroCard(
@@ -914,7 +918,7 @@ private fun PinnedHeroCard(
                 )
             }
         }
-        Box(
+        if (!LocalResting.current) Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.BottomEnd)

@@ -13,6 +13,9 @@ import io.yosemitekids.app.data.Video
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.ui.HOME_SHELVES
+import io.yosemitekids.app.ui.IconSet
+import io.yosemitekids.app.ui.KidState
+import io.yosemitekids.app.ui.KidSurface
 import io.yosemitekids.app.ui.KidWords
 import org.json.JSONArray
 import org.json.JSONObject
@@ -77,6 +80,8 @@ class HubKidHomeTest {
         pins: List<Pin> = emptyList(),
         colour: Long = PROFILE_COLORS.first(),
         more: List<ChannelIndex.IndexedVideo> = emptyList(),
+        /** The home's own clock; the real one unless a test reads a time relative to [at]. */
+        homeNow: (() -> Long)? = null,
         config: (Whitelist) -> Whitelist = { it }
     ): HubKidHome {
         dir = tmp.newFolder()
@@ -118,7 +123,8 @@ class HubKidHomeTest {
             index
         ) { at }
         lists = HubSavedLists(dir)
-        return HubKidHome(policy, store, history, lists)
+        return if (homeNow == null) HubKidHome(policy, store, history, lists)
+        else HubKidHome(policy, store, history, lists, now = homeNow)
     }
 
     private fun video(id: String, channel: String, seconds: Long, title: String) =
@@ -444,9 +450,11 @@ class HubKidHomeTest {
         val home = setUp(limits = Limits(windows = listOf(bedtime)))
         val twelve = home.home(leo, null, h24 = false).getJSONArray("windows").getJSONObject(0)
         assertEquals("Bedtime", twelve.getString("label"))
-        assertEquals("a window crossing midnight names its start", "9:00pm", twelve.getString("span"))
+        assertEquals("a window crossing midnight names both ends", "9:00pm–7:00am", twelve.getString("span"))
         val twentyFour = home.home(leo, null, h24 = true).getJSONArray("windows").getJSONObject(0)
-        assertEquals("21:00", twentyFour.getString("span"))
+        assertEquals("21:00–7:00", twentyFour.getString("span"))
+        // The schedule card's heading is KidSurface's, so the page names it as the phone does.
+        assertEquals(KidSurface.surface("time-block").title, home.home(leo, null).getString("windowsTitle"))
     }
 
     @Test
@@ -456,6 +464,23 @@ class HubKidHomeTest {
         assertEquals("window", block.getString("reason"))
         assertEquals(KidWords.refusal("window", "Bedtime", "7:00am"), block.getString("say"))
         assertEquals(JSONObject.NULL, setUp().home(leo, null).get("block"))
+    }
+
+    @Test
+    fun `a block is the page's KidState, with its icon and when it lifts`() {
+        // 21:00 in Auckland, inside a bedtime that lifts at seven: ten hours.
+        val block = setUp(limits = Limits(windows = listOf(bedtime)), homeNow = { at }).home(leo, null).getJSONObject("block")
+        val state = KidState.of("window", "Bedtime", "7:00am")
+        assertEquals(state.say, block.getString("say"))
+        assertEquals("moon", block.getString("icon"))
+        assertEquals("the page wakes itself when bedtime lifts", 10 * 3600L, block.getLong("untilSeconds"))
+        assertTrue(block.getString("icon") in IconSet.names)
+        // A pause has no end the page could wake at, and wears the lock.
+        val paused = setUp(limits = Limits(pausedUntilMillis = io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED))
+            .home(leo, null).getJSONObject("block")
+        assertEquals("lock", paused.getString("icon"))
+        assertEquals(KidWords.refusal("paused-open"), paused.getString("say"))
+        assertEquals(JSONObject.NULL, paused.get("untilSeconds"))
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.yosemitekids.app.data
 
 import android.content.Context
+import io.yosemitekids.app.ui.KidState
 import io.yosemitekids.app.ui.KidWords
 
 /**
@@ -62,14 +63,15 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
          * watching", about the same rule, to the same child, in the same
          * afternoon.
          */
-        private val PAUSED_MESSAGE = KidWords.refusal("paused")
+        internal fun pausedMessage(l: Limits): String = KidWords.refusal(pauseCode(l))
 
-        /** A pause with no end says nothing about when — see [PAUSE_UNTIL_RESUMED]. */
-        private val PAUSED_OPEN_MESSAGE = KidWords.refusal("paused-open")
-
-        /** Which of the two a kid reads, from the one question :core answers. */
-        internal fun pausedMessage(l: Limits): String =
-            if (l.pausedIndefinitely) PAUSED_OPEN_MESSAGE else PAUSED_MESSAGE
+        /**
+         * Which pause a kid is told about, as the refusal code both faces key
+         * their words and their [KidState] by: one until tonight, or one with
+         * no end ([PAUSE_UNTIL_RESUMED]), which says nothing about when. The
+         * hub picks its `sayKey` by the same question.
+         */
+        internal fun pauseCode(l: Limits): String = if (l.pausedIndefinitely) "paused-open" else "paused"
 
         /**
          * Today's extra time from both places it can come from: the legacy
@@ -513,16 +515,25 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         ScreenTime.decide(l, state, spentMs, bonusMs(), windowPassUntil(), now, week(now), listening, multiplierPercent)
 
     /**
-     * What a child reads about [d], or null when watching may go on. A pause
-     * keeps its two sentences ([pausedMessage]); everything else is the code,
-     * the window's name and the reopening, handed to KidWords — the call the
-     * hub makes for a browser with the same three arguments.
+     * The page's state for [d]: the refusal code (a pause by its kind,
+     * [pauseCode]), the window's name, and the reopening spelled and as an
+     * instant, handed to [KidState.of] — the call the hub makes for a browser
+     * with the same four arguments (guard 96), so a bedtime rests the
+     * television and the tablet the same way.
      */
-    private fun says(d: ScreenTime.Decision, l: Limits): String? = when (d.kind) {
-        ScreenTime.Kind.OK -> null
-        ScreenTime.Kind.PAUSED -> pausedMessage(l)
-        else -> KidWords.refusal(d.kind.code, d.window?.label, d.reopensAt?.let(::timeOf))
-    }
+    private fun stateOf(d: ScreenTime.Decision, l: Limits): KidState = KidState.of(
+        if (d.kind == ScreenTime.Kind.PAUSED) pauseCode(l) else d.kind.code,
+        d.window?.label,
+        d.reopensAt?.let(::timeOf),
+        d.reopensAt
+    )
+
+    /**
+     * What a child reads about [d], or null when watching may go on: the
+     * state's own sentence, KidWords.refusal over the same code, so the
+     * banner and a refused play can never say two things.
+     */
+    private fun says(d: ScreenTime.Decision, l: Limits): String? = stateOf(d, l).say
 
     // ---- enforcement ----
 
@@ -671,10 +682,19 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
      * one is a *play attempt* that spends a break pass, lifts a lapsed lock and
      * logs, none of which a screen that merely looks may do.
      */
-    fun blockReason(multiplierPercent: Int = 100): String? {
+    fun blockReason(multiplierPercent: Int = 100): String? = kidState(multiplierPercent).say
+
+    /**
+     * The whole page's state right now — watching, or resting and why, with
+     * its icon and when it lifts — for the home to dim and the banner to
+     * draw. The same read-only decision as [blockReason], whose sentence is
+     * this state's by construction. Prefs reads and a possible rollover
+     * write: off-main.
+     */
+    fun kidState(multiplierPercent: Int = 100): KidState {
         rolloverIfNewDay()
         val l = limits()
-        return says(decide(l, sitting(), spentTodayMs(l), System.currentTimeMillis(), false, multiplierPercent), l)
+        return stateOf(decide(l, sitting(), spentTodayMs(l), System.currentTimeMillis(), false, multiplierPercent), l)
     }
 
     // ---- clock helpers ----

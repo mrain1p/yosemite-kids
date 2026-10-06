@@ -396,14 +396,16 @@ internal fun ShelfVideoTile(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val finished = item.isFinished()
+    val dim = cardDim(finished, focused)
     Card(
         shape = RoundedCornerShape(12.dp),
         modifier = modifier
             .width(width)
             // The whole card recedes, not just its poster: a finished video
             // with a full-brightness title read as the loudest thing in the
-            // rail. Focus brings it back, because kids rewatch.
-            .graphicsLayer { alpha = if (finished && !focused) 0.48f else 1f }
+            // rail. Focus brings it back, because kids rewatch. A resting page
+            // sits every video back the same way (cardDim).
+            .graphicsLayer { alpha = dim }
             .pressScale(interaction)
             .tvFocusHighlight { focused = it }
             .then(if (onOpenMenu != null) Modifier.dpadLongPress { onOpenMenu(item) } else Modifier)

@@ -1,6 +1,5 @@
 package io.yosemitekids.app
 
-import io.yosemitekids.app.ui.blockedWindowsLabel
 import io.yosemitekids.app.ui.formatBytes
 import io.yosemitekids.app.ui.offlineLine
 import io.yosemitekids.app.ui.pickerTimeLabel
@@ -8,24 +7,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * What the kid's own page says in words — the mono labels on the
- * blocked-windows card, the offline banner and a download's size.
+ * What the kid's own page says in words — the picker's time line, the
+ * offline banner and a download's size.
  *
  * These are read by a five-year-old, which is why "0 downloads still play" is
- * a bug and not a rounding of the sentence. The card's clock and its window
- * spans are `KidWords.clock` and `KidWords.windowSpan` now, shared with the
- * bedtime sentence, and pinned in :core's KidWordsTest.
+ * a bug and not a rounding of the sentence. The schedule card's heading, its
+ * minutes and its window spans are KidSurface's title, `KidWords.usedToday`
+ * and `KidWords.windowSpan` now, shared with the browser, and pinned in
+ * :core's KidWordsTest.
  */
 class YouLabelsTest {
-
-    @Test
-    fun theCardCountsMinutesOnlyWhenThereIsABudgetToCountThemAgainst() {
-        assertEquals(
-            "VIDEOS ARE OFF · 40 OF 60 MINUTES USED",
-            blockedWindowsLabel(watchedMin = 40, budgetMin = 60)
-        )
-        assertEquals("VIDEOS ARE OFF", blockedWindowsLabel(watchedMin = 40, budgetMin = null))
-    }
 
     @Test
     fun thePickerSaysThePillsWords() {

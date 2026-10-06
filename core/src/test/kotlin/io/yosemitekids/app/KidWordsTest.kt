@@ -112,11 +112,17 @@ class KidWordsTest {
     }
 
     @Test
-    fun `a window's span names only the start when it crosses midnight`() {
-        // Bedtime 20:00–07:00: the pill says when the television stops, which
-        // is the half of it a child is asking about.
-        assertEquals("8:00pm", KidWords.windowSpan(20 * 60, 7 * 60, h24 = false))
+    fun `an overnight window says both ends`() {
+        // The You card is the schedule now, under a plain "Videos off": a
+        // bedtime that named only its start was half the fact.
+        assertEquals("7:30pm–7:00am", KidWords.windowSpan(19 * 60 + 30, 7 * 60, h24 = false))
         assertEquals("8:30am–3:30pm", KidWords.windowSpan(8 * 60 + 30, 15 * 60 + 30, h24 = false))
         assertEquals("8:30–15:30", KidWords.windowSpan(8 * 60 + 30, 15 * 60 + 30, h24 = true))
+        assertEquals("a window that blocks nothing names its start", "10:00am", KidWords.windowSpan(600, 600, h24 = false))
+    }
+
+    @Test
+    fun `usedToday counts minutes against the budget`() {
+        assertEquals("2 of 60 min used today", KidWords.usedToday(2, 60))
     }
 }

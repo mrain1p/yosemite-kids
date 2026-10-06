@@ -145,7 +145,14 @@ class HubPolicy(
          * `ScreenTime.remaining` — on an allowed verdict only. The kid routes
          * take the first of them as the page's next stop, apart from the day.
          */
-        val remaining: List<Remaining> = emptyList()
+        val remaining: List<Remaining> = emptyList(),
+        /**
+         * When a window or a break lifts, as an instant — the same moment as
+         * [reopensAtMinute], for a page that wakes itself when it comes
+         * (`KidState.untilMillis`, sent as `block.untilSeconds`). Known with
+         * or without a zone, because it is the engine's own instant.
+         */
+        val reopensAt: Long? = null
     )
 
     companion object {
@@ -306,11 +313,11 @@ class HubPolicy(
             )
             ScreenTime.Kind.WINDOW -> no(
                 WINDOW, "${d.window?.label} is on now",
-                day = day, windowLabel = d.window?.label, reopensAtMinute = reopensAtMinute
+                day = day, windowLabel = d.window?.label, reopensAtMinute = reopensAtMinute, reopensAt = d.reopensAt
             )
             ScreenTime.Kind.BREAK -> no(
                 BREAK, "this kid's sitting in the browser reached its limit and its break is running",
-                day = day, reopensAtMinute = reopensAtMinute
+                day = day, reopensAtMinute = reopensAtMinute, reopensAt = d.reopensAt
             )
             ScreenTime.Kind.OUT_OF_TIME -> no(
                 OUT_OF_TIME, "$spent of $budgetMin minutes used today",
@@ -480,8 +487,9 @@ class HubPolicy(
         today: Budget.Today? = null,
         sayKey: String = reason,
         windowLabel: String? = null,
-        reopensAtMinute: Int? = null
-    ) = Decision(false, reason, detail, day, spent, budgetMin, today, sayKey, windowLabel, reopensAtMinute)
+        reopensAtMinute: Int? = null,
+        reopensAt: Long? = null
+    ) = Decision(false, reason, detail, day, spent, budgetMin, today, sayKey, windowLabel, reopensAtMinute, reopensAt = reopensAt)
 
     private fun yes(
         detail: String,

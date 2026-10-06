@@ -436,27 +436,62 @@ internal fun TimeChip(left: io.yosemitekids.app.data.Remaining) {
 }
 
 /**
- * Full-width home banner while a rule blocks watching (bedtime, break, budget
- * spent, parent pause). Says so up front — without it the kid finds out by
- * tapping tile after tile and getting the block screen each time.
+ * Whether the page is resting — a rule refuses, so its videos sit back and
+ * its ▶ circles hide. Provided once, around the page body, from
+ * [UiState.kidState]; read by every card that plays something. Not provided
+ * around the rail or the tab bar: those are doors, and doors stay open.
+ */
+internal val LocalResting = compositionLocalOf { false }
+
+/**
+ * How far a video card sits back: finished, or the whole page resting, and
+ * not focused (focus brings it back — kids rewatch, and a remote has to see
+ * where it is). One number, [KidGeometry.WATCHED_DIM_PERCENT], the browser's
+ * `--yk-watched-dim` too.
  */
 @Composable
-internal fun BlockedBanner(reason: String) {
-    val emoji = listOf("🌙", "⏰", "🌟", "🎉", "💛").firstOrNull { it in reason } ?: "⏰"
-    val text = reason.replace(emoji, "").trim()
+internal fun cardDim(finished: Boolean, focused: Boolean): Float =
+    if ((finished || LocalResting.current) && !focused) KidGeometry.WATCHED_DIM_PERCENT / 100f else 1f
+
+/**
+ * Full-width home banner while a rule refuses (bedtime, break, the day done,
+ * a pause). Says so up front — without it the kid finds out by tapping tile
+ * after tile and getting the block screen each time.
+ *
+ * Takes the page's [KidState], never a sentence: the icon is the state's
+ * ([KidState.icon], a name in [IconSet]) and the sentence is drawn whole.
+ * It used to find its glyph by looking for an emoji inside the words, which
+ * is a picture one wording change away from the wrong one. And it is
+ * NEUTRAL — the raised surface, an outline, the ordinary text colour — where
+ * it was the brand teal: teal carries no meaning, and amber is a limit the
+ * child can still act inside, which a refusal is not. The card and the dimmed
+ * page do the work; the browser's banner is the same card from the same
+ * [KidGeometry] numbers.
+ */
+@Composable
+internal fun RestBanner(state: KidState) {
+    val say = state.say ?: return
+    val shape = RoundedCornerShape(KidGeometry.REST_RADIUS.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp))
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text(emoji, fontSize = TextUnit(32f, TextUnitType.Sp))
-        Spacer(Modifier.width(14.dp))
+        Icon(
+            YosemiteIcons.named(state.icon ?: "lock"),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(KidGeometry.REST_ICON.dp)
+        )
+        Spacer(Modifier.width(KidGeometry.REST_GAP.dp))
         Text(
-            text,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            say,
+            color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
         )
     }
@@ -489,6 +524,7 @@ internal fun VideoCard(
     // the remote is, and a held OK for the same menu a touch hold opens.
     // Inert on a phone, where nothing takes focus and no key events arrive.
     var focused by remember { mutableStateOf(false) }
+    val dim = cardDim(finished, focused)
     val clickMod = if (onOpenMenu != null) {
         Modifier.combinedClickable(
             interactionSource = interaction,
@@ -509,9 +545,10 @@ internal fun VideoCard(
             .pressScale(interaction)
             // 48%: far enough back that a finished video reads as done at a
             // glance, near enough that it is still browsable — kids rewatch.
+            // A resting page sits every video back the same way (cardDim).
             // Every number in this block is [KidGeometry] in :core, because the
             // browser draws this same card and had nothing to read them from.
-            .graphicsLayer { alpha = if (finished && !focused) KidGeometry.WATCHED_DIM_PERCENT / 100f else 1f }
+            .graphicsLayer { alpha = dim }
             .tvFocusHighlight(cornerRadius = KidGeometry.CARD_RADIUS.dp) { focused = it }
             .clip(RoundedCornerShape(KidGeometry.CARD_RADIUS.dp))
             .then(if (onOpenMenu != null) Modifier.dpadLongPress { onOpenMenu(item) } else Modifier)

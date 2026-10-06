@@ -85,6 +85,12 @@ fun kidTokensCss(): String {
     }
     // Unitless on purpose: it multiplies an opacity, and "0.48px" is nothing.
     sb.append("  --yk-watched-dim: ${KidGeometry.WATCHED_DIM_PERCENT / 100.0};\n")
+    sb.append("\n")
+    sb.append("  /* The icon set (IconSet in :core) as masks; the page tints them with\n")
+    sb.append("     currentColor, as Compose's Icon tints. One shape on every face. */\n")
+    for (name in IconSet.names) {
+        sb.append("  --yk-icon-$name: ${IconSet.cssUrl(name)};\n")
+    }
     sb.append("}\n")
 
     sb.append("\n/* The light look. A kid's pick, not the operating system's, so it is\n")

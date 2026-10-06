@@ -3643,6 +3643,33 @@ nudge95=$(grep -v '^[[:space:]]*//' "$ls95" | grep -F "nudged = true" || true)
 [ -n "$nudge95" ] ||
   guard_fail "the nudge path no longer says it is a nudge (nudged = true in LanServers' onSyncRequested). Without it a nudge that lands mid-sweep is dropped, exactly as before."
 
+# 96. A resting page is one state, from :core, drawn by every face.
+#     A break left the home fully lit, ▶ and all, under a banner in the app's
+#     "go" colour, and the banner (and the player's card) found its glyph by
+#     matching emoji in the sentence. KidState in :core is the one answer -
+#     watching, or resting and why - built by KidState.of from the same
+#     refusal code on the device and on the hub, and each face draws it: the
+#     neutral banner with an icon from the set, the dimmed videos, the hidden
+#     ▶. The icon set ships to the browser as --yk-icon-* masks, so the shape
+#     beside a break is one shape on three faces.
+ks96=core/src/main/kotlin/io/yosemitekids/app/ui/KidState.kt
+[ -f "$ks96" ] || guard_fail "$ks96 is gone; guard 96 is blind."
+grep -qF "fun of(" "$ks96" || guard_fail "KidState.of is gone from $ks96; guard 96 is blind."
+for f in app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt; do
+  grep -vE "^[[:space:]]*(//|\*|/\*)" "$f" | grep -qF "KidState.of(" ||
+    guard_fail "$f no longer computes the page's state through KidState.of. A face that works out 'resting' for itself rests on a different rule from the other face."
+done
+sniff96=$(grep -rnE 'listOf\("(🌙|⏰|🌟|🎉|💛)"' --include=*.kt app/src/main || true)
+[ -z "$sniff96" ] || guard_fail "a face picks a glyph out of a child's sentence:
+$sniff96
+Draw KidState.icon (a name in IconSet) beside the sentence, whole."
+grep -qE "fun RestBanner\(state: KidState" app/src/main/java/io/yosemitekids/app/ui/Tiles.kt ||
+  guard_fail "RestBanner no longer takes a KidState; the banner would be back to reading a sentence."
+grep -qF 'classList.toggle("rest"' hub/src/main/resources/web/kid.html ||
+  guard_fail "the kid page no longer rests its home from the hub's block; a tablet on a break would stay fully lit."
+grep -qF "IconSet.cssUrl(" core/src/main/kotlin/io/yosemitekids/app/ui/KidTokensCss.kt ||
+  guard_fail "kid-tokens.css no longer carries the icon set (IconSet.cssUrl in KidTokensCss.kt); the browser's banner would draw an empty square where the other faces draw the icon."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

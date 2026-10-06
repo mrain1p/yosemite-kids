@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
@@ -99,10 +100,13 @@ internal fun KeepWatchingRow(
             val item = items[index]
             var focused by remember { mutableStateOf(false) }
             val interaction = remember { MutableInteractionSource() }
+            // Nothing here is finished by definition; a resting page sits it back.
+            val dim = cardDim(finished = false, focused = focused)
             Card(
                 shape = if (rounded) androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
                 else androidx.compose.ui.graphics.RectangleShape,
                 modifier = Modifier
+                    .graphicsLayer { alpha = dim }
                     .then(if (index == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
                     .pressScale(interaction)
                     .tvFocusHighlight { focused = it }
@@ -382,7 +386,8 @@ internal fun HomeHeader(
      * banner below says why instead, and says it in words.
      */
     timeLeft: androidx.compose.runtime.State<io.yosemitekids.app.data.Remaining?> = NoTimeLeft,
-    blockReason: String? = null,
+    /** The page's state; while it rests, the banner under the header says why. */
+    kidState: KidState = KidState.Watching,
     /** Phones greet the kid by name; TV keeps the wordmark. */
     greet: Boolean = false,
     /**
@@ -430,7 +435,7 @@ internal fun HomeHeader(
                 timeLeft = timeLeft,
                 busy = busy
             )
-            blockReason?.let { Box(Modifier.padding(horizontal = 16.dp)) { BlockedBanner(it) } }
+            if (kidState.resting) Box(Modifier.padding(horizontal = 16.dp)) { RestBanner(kidState) }
         }
         return
     }
@@ -552,7 +557,7 @@ internal fun HomeHeader(
             }
         }
     }
-    blockReason?.let { BlockedBanner(it) }
+    RestBanner(kidState)
     if (searchOpen) SearchField(onSearch)
     }
 }

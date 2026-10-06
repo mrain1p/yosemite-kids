@@ -473,13 +473,13 @@ private fun VideoTile(
             ) { onPlay(item) }
     }
     // Watched videos stay browsable (kids rewatch) but recede: dimmed to 48%
-    // unless focused, and saying so beside the meta line.
+    // unless focused, and saying so beside the meta line. A resting page
+    // sits every video back the same way (cardDim).
     val finished = item.isFinished()
+    val dim = cardDim(finished, focused)
     Card(
         shape = androidx.compose.ui.graphics.RectangleShape,
-        modifier = cardModifier.graphicsLayer {
-            alpha = if (finished && !focused) 0.48f else 1f
-        }
+        modifier = cardModifier.graphicsLayer { alpha = dim }
     ) {
         Column {
             Box {

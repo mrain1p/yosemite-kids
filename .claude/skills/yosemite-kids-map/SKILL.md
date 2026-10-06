@@ -24,6 +24,8 @@ only after this page has said which one, and open a slice, not the whole.
 | A parent setting | `core/.../data/SettingsSurface.kt` (the manifest: id, label, kind, which face) | `app/.../ui/Settings*.kt` for the phone form, `hub/.../HubWeb.kt` + `index.html` for the console |
 | A kid-facing screen or shelf | `core/.../ui/KidSurface.kt` for the declaration, `core/.../ui/HomeSections.kt` for the home rows | `app/.../ui/HomeShelves.kt` (Android) and `hub/.../HubKidHome.kt` + `kid.html` (browser) |
 | A colour, size or word a child sees | `core/.../ui/DesignTokens.kt`, `KidWords.kt` | Never a literal in `:app` or `kid.html` (guards 36, 48, 61, 63) |
+| An icon both faces draw | `core/.../ui/IconSet.kt` (name → path) | `YosemiteIcons` in `app/.../ui/Icons.kt` builds from it; `kid-tokens.css` carries it as `--yk-icon-NAME`, drawn by kid.html's `icon(name)` |
+| What a refusal does to the page (resting, its icon, when it lifts) | `core/.../ui/KidState.kt` | `SessionGuard.kidState` (device), `HubKidHome.clockJson` (hub); `RestBanner`/`cardDim` in Tiles.kt, `rest()` in kid.html. Guard 96 |
 | A config field | `.claude/skills/yosemite-kids-sync` §4, then `core/.../data/Whitelist.kt`, `ConfigJson.kt`, `ConfigStamp.kt`, `ConfigMerge.kt` | The four canonical tests in `core/src/test` |
 | A LAN or hub route | `docs/LAN-API.md` (the contract) | `app/.../data/Pairing.kt` `LanServer.handle`, `hub/.../HubServer.kt`; guards 14, 22, 29, 30, 41 |
 | A route the kid's browser calls | `docs/LAN-API.md` "The kid's routes" | `hub/.../HubKidServer.kt` registers it, `HubKidHome.kt` answers it; every one calls `watching(ex)`. Guards 57 (the route list), 59 (the cookie), 60 (fails closed), 61 (the page draws, it does not decide) |

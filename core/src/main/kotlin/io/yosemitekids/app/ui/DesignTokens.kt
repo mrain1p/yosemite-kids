@@ -549,6 +549,17 @@ object KidGeometry {
     const val PILL_CLOCK_MAX = 96
 
     /**
+     * The resting banner: what stops watching, said above the home on every
+     * face, beside an icon from [IconSet]. A neutral card - the raised
+     * surface and an outline, never amber and never teal, because amber means
+     * a limit still running and a refusal is over (the voice skill's colour
+     * rule) - so the words and the icon do the work.
+     */
+    const val REST_RADIUS = 16
+    const val REST_ICON = 28
+    const val REST_GAP = 12
+
+    /**
      * Every one of them, named the way the stylesheet names them, so the
      * generator has no table of its own to keep in step — the same contract
      * [kidTokenRoles] has for colour.
@@ -584,7 +595,10 @@ object KidGeometry {
         "pill-pad-x" to PILL_PAD_X,
         "pill-dot" to PILL_DOT,
         "pill-dot-gap" to PILL_DOT_GAP,
-        "pill-clock-max" to PILL_CLOCK_MAX
+        "pill-clock-max" to PILL_CLOCK_MAX,
+        "rest-radius" to REST_RADIUS,
+        "rest-icon" to REST_ICON,
+        "rest-gap" to REST_GAP
     )
 }
 

@@ -916,6 +916,18 @@ canary 95 "$LANSERVERS" \
   "the nudge path no longer says it is a nudge" \
   'sed -i "s/nudged = true/nudged = false/" "$LANSERVERS"'
 
+# 96: the device working out "resting" for itself instead of through
+# KidState.of, and a face picking its glyph out of a child's sentence again.
+canary 96 "$GUARD" \
+  "a face working out resting for itself" \
+  "no longer computes the page's state" \
+  'sed -i "s/KidState.of(/KidState.ofCanary(/" "$GUARD"'
+
+canary 96 "$TILES" \
+  "a face picking a glyph out of a child's sentence" \
+  "picks a glyph out of a child" \
+  'sed -i "/^internal fun RestBanner(/i private val canarySniff = listOf(\"🌙\", \"⏰\").firstOrNull { it in \"x\" }" "$TILES"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

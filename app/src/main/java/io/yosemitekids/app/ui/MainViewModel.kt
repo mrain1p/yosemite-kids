@@ -47,7 +47,7 @@ private const val SURPRISE_LIVE_MAX = 3
  */
 private data class ScreenTimeRead(
     val remaining: List<io.yosemitekids.app.data.Remaining>,
-    val blockReason: String?,
+    val kidState: KidState,
     val windows: List<TimeWindow>,
     val watchedTodayMin: Int,
     val budgetTodayMin: Int?
@@ -55,7 +55,7 @@ private data class ScreenTimeRead(
 
 private fun UiState.withScreenTime(r: ScreenTimeRead): UiState = copy(
     remaining = r.remaining,
-    blockReason = r.blockReason,
+    kidState = r.kidState,
     timeWindows = r.windows,
     watchedTodayMin = r.watchedTodayMin,
     budgetTodayMin = r.budgetTodayMin
@@ -813,11 +813,35 @@ class MainViewModel(
         val today = sessionGuard.snapshot()
         return ScreenTimeRead(
             remaining = sessionGuard.remainingAll(100),
-            blockReason = sessionGuard.blockReason(100),
+            kidState = sessionGuard.kidState(100),
             windows = sessionGuard.windows(),
             watchedTodayMin = today.watchedTodayMin,
             budgetTodayMin = today.budgetTodayMin
         )
+    }
+
+    /** The wake-up a resting page set for itself; one at a time, replaced by every new read. */
+    private var restWake: kotlinx.coroutines.Job? = null
+
+    /**
+     * A page resting on a break or a window that knows when it lifts wakes
+     * itself a second after it does: the banner goes, the cards light up,
+     * the pill comes back, with no tap. Without it a break that ended at
+     * 4:15 went on being drawn until the next five-minute sweep, so the page
+     * said "you can watch again at 4:15" at 4:19. Re-armed by every
+     * authoritative read, and by the wake itself, so a chain of windows wakes
+     * once per link.
+     */
+    private fun armRestWake(s: KidState) {
+        restWake?.cancel()
+        val until = s.untilMillis
+        if (!s.resting || until == null) return
+        restWake = viewModelScope.launch {
+            kotlinx.coroutines.delay((until - System.currentTimeMillis()).coerceAtLeast(0L) + 1_000L)
+            val t = withContext(Dispatchers.IO) { screenTime() }
+            _state.value = _state.value.withScreenTime(t)
+            armRestWake(t.kidState)
+        }
     }
 
     /** Update home-screen tiles without ever disturbing the screen the kid is on. */
@@ -932,6 +956,7 @@ class MainViewModel(
         val previews = withContext(Dispatchers.IO) { channelPreviews(tiles) }
         val custom = withContext(Dispatchers.IO) { customRows(tiles) }
         val onHome = _state.value.screen == Screen.Home
+        armRestWake(time.kidState)
         _state.value = _state.value.withScreenTime(time).copy(
             channels = tiles,
             favouriteChannels = favouriteChannels,
@@ -1053,6 +1078,7 @@ class MainViewModel(
             }
             val sizes = withContext(Dispatchers.IO) { downloadSizes() }
             if (_state.value.screen == Screen.You) {
+                armRestWake(time.kidState)
                 _state.value = _state.value.withScreenTime(time)
                     .copy(youShelves = shelves, downloadSizes = sizes)
             }
@@ -1795,6 +1821,7 @@ class MainViewModel(
             // the only re-read between five-minute sweeps: the once-a-second
             // value the kid watches is interpolated from it, never re-read.
             val time = withContext(Dispatchers.IO) { screenTime() }
+            armRestWake(time.kidState)
             if (_state.value.screen == Screen.You) reloadYou()
             if (_state.value.screen == Screen.Home) {
                 val (keepWatching, badges) = withContext(Dispatchers.IO) {
@@ -2616,6 +2643,7 @@ class MainViewModel(
                 // hour-old anchor. This IS the authoritative cadence: the
                 // seconds in between are interpolated, never re-read.
                 val time = withContext(Dispatchers.IO) { screenTime() }
+                armRestWake(time.kidState)
                 _state.value = _state.value.withScreenTime(time)
                 refreshIfIdle()
                 syncWatchState()

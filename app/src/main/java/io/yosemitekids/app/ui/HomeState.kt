@@ -170,8 +170,12 @@ data class UiState(
      * wall clock — see [io.yosemitekids.app.data.LimitKind].
      */
     val remaining: List<Remaining> = emptyList(),
-    /** What would stop a play press right now (bedtime, break, budget), or null. */
-    val blockReason: String? = null,
+    /**
+     * The whole page's state: watching, or resting and why (bedtime, a
+     * break, the day done, a pause), with its icon and when it lifts — from
+     * `SessionGuard.kidState`, the device's half of the one `KidState.of`.
+     */
+    val kidState: KidState = KidState.Watching,
     /**
      * The blocked windows the parent set, straight from the store this device
      * enforces from — the row of pills on the You page names them.
@@ -219,7 +223,10 @@ data class UiState(
      * whatever depth the channel was scrolled to. Cleared once obeyed.
      */
     val scrollTo: Int? = null
-)
+) {
+    /** What would stop a play press right now (bedtime, break, budget), or null: the state's own sentence. */
+    val blockReason: String? get() = kidState.say
+}
 
 /**
  * Unwatched first, finished last — the split behind the channel grid.
