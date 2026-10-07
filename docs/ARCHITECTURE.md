@@ -47,9 +47,9 @@ app/src/main/java/io/yosemitekids/app/
 ├── data/                     Everything that isn't a screen
 │   ├── Whitelist.kt          Domain model: WhitelistEntry, Source, Limits, TimeWindow,
 │   │                         Profile visibility, AiConfig. Whitelist = the family config.
-│   ├── ConfigStore.kt        config.json on disk (atomic writes, secret stripping,
-│   │                         fingerprint for sync). Pure JSON (de)serializers live in
-│   │                         its companion — unit-testable without Android.
+│   ├── ConfigStore.kt        config.json on a device, over ConfigFile (:crawl), which
+│   │                         holds the lock, the strip and the write; here the last
+│   │                         good copy, the Keystore stash and a kid's restyle overlay.
 │   ├── Profiles.kt           Kid profiles, ProfileNamespace (per-kid store suffix),
 │   │                         ActiveProfileStore (who's watching on this device)
 │   ├── KidPrefs.kt           What one kid chose on the chips (sort, order).
@@ -328,6 +328,10 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                         move; bytes a store cannot parse kept as
 │                         <name>.unreadable when it asks. The one way any file
 │                         in the product is written whole (guard 107)
+├── ConfigFile.kt         config.json on disk for both faces: the store's lock, the
+│                         one strip and write, damaged bytes kept as
+│                         config.json.unreadable, the merge's not-a-config and
+│                         moved rules (guard 108). ConfigStore and HubStore hold it
 ├── ChannelIndex.kt / IndexCrawler.kt / IndexCrawlRun.kt / IndexPull.kt
 │                       The index keeps each video's date and view count (roadmap
 │                       2M); a source YouTube refuses is marked gone, skipped for
@@ -416,11 +420,12 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       credential that can do nothing but play video, bound
 │                       to one kid when it was minted. A copy that will not
 │                       parse is kept as browsers.json.unreadable, not lost
-├── HubStore.kt         config.json on the volume. Stamped writes, key stripped,
-│                       the ring rotated on the edit's own clock; configOk is
-│                       answered without the lock. Only a restore or a device's
-│                       push writes over a file that will not parse (its bytes
-│                       kept aside)
+├── HubStore.kt         config.json on the volume, over ConfigFile (:crawl), the
+│                       core a device's ConfigStore holds too. Stamped writes,
+│                       the ring rotated on the write's hook and the edit's own
+│                       clock; configOk is answered without the lock. Only a
+│                       restore or a device's push writes over a file that will
+│                       not parse (its bytes kept aside by the write)
 ├── HubSecrets.kt       secrets.json: the AI key, served to a parent, never merged
 ├── HubUsage.kt         usage.json: the watch ledger. Its own file and its own
 │                       lock — HubStore, the fingerprint, sync.log and the
@@ -616,6 +621,7 @@ The sync has four triggers, and the in-app one is not role-gated:
 | File / prefs | Contents | Per kid? |
 | --- | --- | --- |
 | `files/config.json` | The family config (see `ConfigStore.toJson`) | no (kids inside) |
+| `files/config.json.unreadable` | Only after a write displaced a `config.json` that would not parse (a save on the last good copy, a push adopted whole): those bytes, read by nothing and not backed up (`ConfigFile.commit`) | no |
 | `files/screening.json` | AI verdict cache | no (per-kid verdicts inside) |
 | `files/usage.json` (+ `usage-day.txt`) | The watch ledger: `(kid, day, device) → minutes`, this device's own cells and what it has learned from peers. Its own file and its own lock — a counter is **not** curation and never enters `config.json` (guard 44) | no (kids inside) |
 | `files/watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`, `channels{sfx}.tsv`, each with a `<name>_removed{sfx}.tsv` twin | Favorites, Watch later and hearted channels, with their tombstones (`SavedListStore`) | yes |
@@ -706,6 +712,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | How the hub keeps a finished channel's new uploads in the index | `RefreshRun` in `:crawl` (`REFRESH_MS`, `QUIET_MS`, `RETRY_MS`, `PER_RUN`, `due`, `absorb`, `nextAfter`), `IndexCrawler.refreshOnce`, `ChannelIndex.refreshDue` / `setRefreshDue` (`refresh.json`, hub bookkeeping like `probes.json`); run by `HubCrawl` after the index pass, out of the playlist pass's twelve. A page merges on top as `harvestPage1` does and leaves `complete` alone, except for a gap (a full page sharing nothing with the index), which sends the crawl back. `CrawlPacingTest` models the day and pins the numbers; guard 72 holds `HubCrawl` to running it |
 | How often a device asks YouTube for a channel's page 1 | `WarmPace` in `:crawl` (`DELAY_MS`, `PER_RUN`, `FRESH_MS`, `PULL_FRESH_MS`, `pick`, `walk`; `CrawlPacingTest` pins the numbers, guard 72 holds the callers to them); `ContentWarm.run` (the worker) and `MainViewModel.warmPass` / `warmCaches` / `warmNew` (the home) are the walks; only `ContentWarm.run` and `warmCaches` take `ContentWarm.walking`, and both stamp a failed unit (`VideoCache.touch`) as they stamp a gone one. One write: `VideoCache.mergePage1`, which takes the fetched page and replaces the cache when it is the whole list (`UploadsPage.whole`, decided in `YouTubeRepository.wholeFirstPage`), and `saveBrowsed` for scrolled depth. Tiles paint from `source_cache` through `ContentWarm.tileFor`; only `needsTile` ones are resolved, each at most once per `FRESH_MS` (`tileTriedAt`) |
 | Change how long the player keeps a resolved stream | `PlaybackCache` in `:crawl` (`TTL_MS`, `MAX_ENTRIES`), in front of `YouTubeRepository.resolvePlayback`; `HubStream` keeps its own cache for the browser and reads both numbers from `PlaybackCache` (guard 106). `PlaybackBreaker.MAX_CONSECUTIVE` is the other knob on that path |
+| Change how config.json is read, written or merged on disk | `ConfigFile` in `:crawl`, on both faces (guard 108): `raw`, `commit` (the strip, damaged bytes kept, the atomic write, a hook the hub's ring hangs on), `merge` (the not-a-config rule, `changed` by `moved`) and `updatedAt`. What only one face does stays in its store: `ConfigStore` (last good copy, Keystore, restyle overlay), `HubStore` (parse cache, `configOk`, ring, the 503) |
 | Change how often devices sync or the hub ticks | `SyncCadence` in `:core`: `BACKSTOP_MS` (both device workers, `HubCrawl.PERIOD_MS`, `HubMaster.TICK_MS`) and `IN_APP_MS` (`MainViewModel`'s sweep). Guard 106 holds every caller to it; the backstop is WorkManager's floor, so on a device only a longer period is possible |
 | The recent-search chips, on any face | `RecentSearches` in `:core` is the rule; the phone's `SearchHistoryStore` and the hub's `HubKidSearches` hold the lists; the page's `renderSearchPage` draws the hub's and posts the × to `/kid/search` |
 | A playlist in the browser, or the playlist crawl's pace | `PlaylistCrawlRun` (`PLAYLISTS_PER_SOURCE`, `FETCHES_PER_RUN`, `RELIST_MS`, `REFETCH_MS`, `MOVED_RELIST_MIN`, `relistDue`, `unchanged`), run by `HubCrawl` after each successful index run with what `RefreshRun` left of its twelve, the refresh's channels first while their info is warm; a listing keeps the page 1 it was taken against (`newest`, key `nw`) and each playlist when it was read (`fetchedAt`, key `f`); `ChannelIndex.loadPlaylists`/`savePlaylists`; `HubKidHome.playlists`/`playlist` answer `/kid/playlists` and `/kid/playlist` with the rows the kid may see; the page's `playlistCard`, `renderPlaylists`, `renderPlaylist`. The phone lists playlists live and is untouched |
@@ -716,7 +723,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what a stale hub warns | `BuildSkew` in `:core` (`BuildSkewTest`) is the rule and the sentence. Phone: `LanClient.fullStatus` folds `hubVersion` into `versionName`; `DeviceSync.Reachable.behind` (judged by name when this phone filed the peer as the hub), `DeviceFleet.hubBehind`, `hubBehindText` / `stillDiffersText` and `HubBehindBanner` in `SettingsDevices.kt`, the Version row in `SettingsHub.kt`. Console: every device sends `X-Device-Build` (`LanClient.raw`), `HubTokens.noteSeen` keeps it per enrolment, `HubWeb.behindJson` puts the newest one above the hub's own in `/api/state` as `hub.behind`, and `index.html` draws `#stalehub` (`stateBanners`). Neither face blocks a sync on it |
 | Change what the hub's page shows | `HubWeb.state` (what `GET /api/state` carries) then `hub/src/main/resources/web/index.html` — one file, no build step, nothing fetched from a CDN, because a NAS may have no outbound access. Pages are the `ROUTES` map (guard 11); a control drawn from the manifest needs no markup at all |
 | Change how the hub is signed in to | `HubPassword` (the KDF), `HubTokens.hasPassword`/`setPassword`/`verifyAdminSecret`, `HubSessions` (the escalating lockout), and the one `HubServer.adminGate()` every presentation of the secret goes through (guard 25) |
-| Change where the hub keeps the AI key | `HubSecrets` (`/data/secrets.json`) and the two functions that overlay it, `HubStore.forPeers`/`fingerprintWithKey`. It is deliberately *not* in the config document: `HubStore.commit` strips it on every write, which is what keeps it out of `versions/`, `/api/state` and a downloaded backup |
+| Change where the hub keeps the AI key | `HubSecrets` (`/data/secrets.json`) and the two functions that overlay it, `HubStore.forPeers`/`fingerprintWithKey`. It is deliberately *not* in the config document: `HubStore.commit` strips it on every write (through `ConfigFile.commit`, as a device's write does), which is what keeps it out of `versions/`, `/api/state` and a downloaded backup |
 | Change what "Update now" does to a device, or says on the phone | `RemoteUpdate` in `data/Updater.kt` (the device's decision, over lambdas) + `POST /check-updates` + `LanClient.checkUpdates`; on the phone `DeviceFleet.updateNow` and `updateOutcomeText` in `SettingsDevices.kt` |
 | Add a parent setting | See "Adding one setting" below — eight steps, and the build fails on any of them you skip |
 | Change kid-facing wording | grep the string; every kid string is inline (no `strings.xml` yet) |

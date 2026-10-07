@@ -52,12 +52,8 @@ for clockless in Budget ConfigMerge MasterElection UsageLedger ScreenTime SyncCa
   fi
 done
 
-# Every config write goes through commit(), which stashes the API key and
-# strips it from the bytes. Two write paths means the next one added forgets.
-writers=$(grep -c "writeAtomically(" app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt || true)
-if [ "$writers" -gt 2 ]; then
-  guard_fail "ConfigStore.kt calls writeAtomically outside commit(). Every write goes through commit."
-fi
+# Every config write goes through one commit, which strips the API key. That
+# is guard 108 now; it replaced the writer count that stood here.
 
 # buildCurrentConfig must copy the baseline: a positional constructor silently
 # defaults out any field the form does not name, erasing the sync blob from
@@ -3775,6 +3771,60 @@ $aw_whole"
 [ -z "$aw_miss" ] ||
   guard_fail "a file is written past AtomicWrite:$aw_miss
 Use File.writeAtomically, or File.moveOver for a file already written whole. A torn document reads as an empty family, never as an error."
+
+# 108. config.json reaches disk through one core, on both faces.
+#     ConfigStore (a device) and HubStore (the hub) hand-maintained the same
+#     discipline - one lock across read, merge and write, the key stripped on
+#     every write, what an unreadable file means, and "did it move" - and the
+#     copies drifted: they refused different bodies as not a config, read a
+#     blank file differently, disagreed about what a merge that moved only
+#     updatedAt was, and only one hub path kept damaged bytes. ConfigFile
+#     (:crawl) is that discipline once. The stores keep what is genuinely
+#     theirs: a device's last good copy and Keystore, the hub's parse cache,
+#     version ring and 503. (a) ConfigFile strips the key in one place,
+#     writes the file in one place, and keeps damaged bytes aside; (b)
+#     ConfigStore and HubStore hold their file through ConfigFile and never
+#     write, strip or merge it themselves; (c) nothing else in :app, :crawl
+#     or :hub opens config.json. This replaces the unnumbered writer count
+#     that stood at the top of this file, whose PowerShell half matched the
+#     literal text 'writeAtomically\(' and so counted nothing. Code lines
+#     only: a comment that names writeAtomically is not a write.
+cf108=crawl/src/main/kotlin/io/yosemitekids/app/data/ConfigFile.kt
+cs108=app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt
+hs108=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
+cmt108='^[[:space:]]*(//|[*]|/[*])'
+cf_miss=""
+if [ -f "$cf108" ]; then
+  cf_code=$(grep -vE "$cmt108" "$cf108" || true)
+  [ "$(grep -cF "ConfigJson.stripSecrets(" <<<"$cf_code" || true)" = 1 ] || cf_miss="$cf_miss
+  $cf108 must strip the key in exactly one place"
+  [ "$(grep -cF "file.writeAtomically(" <<<"$cf_code" || true)" = 1 ] || cf_miss="$cf_miss
+  $cf108 must write config.json in exactly one place"
+  grep -qF "keepUnreadable" <<<"$cf_code" || cf_miss="$cf_miss
+  $cf108 no longer keeps damaged bytes aside"
+else
+  cf_miss="$cf_miss
+  $cf108 is gone"
+fi
+#    (b)
+for f108 in "$cs108" "$hs108"; do
+  code108=$(grep -vE "$cmt108" "$f108" || true)
+  [ -n "$code108" ] || cf_miss="$cf_miss
+  guard 108 cannot read $f108; it is blind"
+  grep -qF "ConfigFile(" <<<"$code108" || cf_miss="$cf_miss
+  $f108 does not hold its file through ConfigFile"
+  own108=$(grep -E 'writeAtomically[(]|stripSecrets[(]|ConfigMerge[.]merge[(]' <<<"$code108" || true)
+  [ -z "$own108" ] || cf_miss="$cf_miss
+  $f108 reaches config.json past ConfigFile: $own108"
+done
+#    (c)
+cf_opened=$(grep -rnE --include=*.kt "File[(].*${q}config[.]json" app/src/main crawl/src/main hub/src/main/kotlin | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' | grep -vE "^($cs108|$hs108):" || true)
+[ -z "$cf_opened" ] || cf_miss="$cf_miss
+  something else opens config.json:
+$cf_opened"
+[ -z "$cf_miss" ] ||
+  guard_fail "config.json is reached past its one core:$cf_miss
+Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

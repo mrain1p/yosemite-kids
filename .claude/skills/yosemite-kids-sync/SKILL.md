@@ -70,8 +70,13 @@ it. A phone out of a drawer claims to be brand new.
 7. **Never construct a `Whitelist(...)` in `Settings`.** Use
    `baseline.copy(...)`, or the next field added to the class is silently
    defaulted out of every save and every push. Guarded in `check.ps1`.
-8. **Never write `config.json` outside `ConfigStore.commit(json)`**, and never
-   hold `FILE_LOCK` across a Keystore round trip. Guarded in `check.ps1`.
+8. **Never write `config.json` outside `ConfigFile.commit(json)`** — a device
+   reaches it through `ConfigStore.commit`, the hub through `HubStore.commit`,
+   and a push on either face through `ConfigFile.merge` — and never hold
+   `FILE_LOCK` across a Keystore round trip. `ConfigFile` (`:crawl`) is the
+   one core both stores hold: the lock, the strip, damaged bytes kept as
+   `config.json.unreadable`, the atomic write, and what "not a config" and
+   "moved" mean. Guard 108.
 9. **Never put anything derived from the `ai` object into `sync.log` or a
    collision record.** `stripSecrets` removes exactly `root.ai.apiKey` and can
    never be taught to walk free text, and `config.json` is in all three backup

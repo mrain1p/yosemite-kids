@@ -1630,7 +1630,16 @@ overwritten by the boot's admin token; guard 107; deliberately left, the
 ledgers, the screening cache, the kid's history and searches and the key
 file do not keep damaged bytes yet, which is one argument each); one
 `DocumentStore` core under `ConfigStore` and `HubStore` (lock, strip-on-commit,
-degraded read, fingerprint before/after); one `RateWindow` for the four
+degraded read, fingerprint before/after) — **done** (the commit carrying
+this note: named `ConfigFile`, in `:crawl` because it touches the disk; it
+holds the store's lock, one raw read in which a blank file is absent, the
+one strip-and-write, which now keeps damaged bytes as
+`config.json.unreadable` on both faces, the merge's one not-a-config rule
+and `moved`, and `updatedAt`; the hub's ring and cache clearing hang on the
+write's hook; guard 108 replaced the unnumbered writer count, whose
+PowerShell half matched nothing; deliberately left, the degraded read stays
+each face's own, because a TV playing on its last good copy and a console
+refusing a save with a 503 is the design, not drift); one `RateWindow` for the four
 throttles still hand-rolled on the hub (`GuessLock` in `:core` already serves
 the per-kid door on both faces and the parent PIN, 10.14); one two-phase code
 machine for `HubTokens` and `HubBrowsers`;

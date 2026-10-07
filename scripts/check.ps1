@@ -46,14 +46,8 @@ foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger
     }
 }
 
-# Every config write must pass through commit(), which stashes the API key in
-# SecretStore and strips it from the bytes. Two write paths means the next one
-# added forgets.
-$storeLines = Get-Content "app\src\main\java\io\yosemitekids\app\data\ConfigStore.kt"
-$writers = ($storeLines | Select-String -Pattern "writeAtomically\(" -SimpleMatch).Count
-if ($writers -gt 2) {
-    Fail-Guard "ConfigStore.kt calls writeAtomically outside commit(). Every write goes through commit."
-}
+# Every config write goes through one commit, which strips the API key. That
+# is guard 108 now; it replaced the writer count that stood here.
 
 # buildCurrentConfig must copy the baseline, never construct a Whitelist: a
 # positional constructor silently defaults out any field the form does not
@@ -4171,6 +4165,39 @@ $whole107 = @(Get-ChildItem app/src/main, crawl/src/main, hub/src/main/kotlin -R
 if ($whole107.Count -gt 0) { $awMiss += "something writes a file whole outside AtomicWrite: $(($whole107 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
 if ($awMiss.Count -gt 0) {
     Fail-Guard "a file is written past AtomicWrite: $($awMiss -join '; '). Use File.writeAtomically, or File.moveOver for a file already written whole. A torn document reads as an empty family, never as an error."
+}
+
+# 108. config.json reaches disk through one core, on both faces.
+#     (Same paragraph as check.sh: (a) ConfigFile strips the key in one
+#     place, writes the file in one place, and keeps damaged bytes aside; (b)
+#     ConfigStore and HubStore hold their file through ConfigFile and never
+#     write, strip or merge it themselves; (c) nothing else in :app, :crawl or
+#     :hub opens config.json. It replaces the unnumbered writer count, whose
+#     -SimpleMatch pattern held a backslash and so matched nothing. Code
+#     lines only.)
+# Case-sensitive throughout (.Contains, -cmatch, -CaseSensitive), as grep is.
+$cmt108 = '^\s*(//|[*]|/[*])'
+$cf108 = "crawl/src/main/kotlin/io/yosemitekids/app/data/ConfigFile.kt"
+$cfMiss = @()
+if (Test-Path $cf108) {
+    $cfCode = @(Get-Content $cf108 | Where-Object { $_ -cnotmatch $cmt108 })
+    if (@($cfCode | Where-Object { $_.Contains("ConfigJson.stripSecrets(") }).Count -ne 1) { $cfMiss += "$cf108 must strip the key in exactly one place" }
+    if (@($cfCode | Where-Object { $_.Contains("file.writeAtomically(") }).Count -ne 1) { $cfMiss += "$cf108 must write config.json in exactly one place" }
+    if (@($cfCode | Where-Object { $_.Contains("keepUnreadable") }).Count -eq 0) { $cfMiss += "$cf108 no longer keeps damaged bytes aside" }
+} else { $cfMiss += "$cf108 is gone" }
+#    (b)
+foreach ($f108 in @("app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt")) {
+    $code108 = @(if (Test-Path $f108) { Get-Content $f108 | Where-Object { $_ -cnotmatch $cmt108 } })
+    if ($code108.Count -eq 0) { $cfMiss += "guard 108 cannot read $f108; it is blind" }
+    if (@($code108 | Where-Object { $_.Contains("ConfigFile(") }).Count -eq 0) { $cfMiss += "$f108 does not hold its file through ConfigFile" }
+    $own108 = @($code108 | Where-Object { $_ -cmatch 'writeAtomically[(]|stripSecrets[(]|ConfigMerge[.]merge[(]' })
+    if ($own108.Count -gt 0) { $cfMiss += "$f108 reaches config.json past ConfigFile: $(($own108 | ForEach-Object { $_.Trim() }) -join ' | ')" }
+}
+#    (c)
+$opened108 = @(Get-ChildItem app/src/main, crawl/src/main, hub/src/main/kotlin -Recurse -File -Filter *.kt | Where-Object { $_.FullName.Replace("\", "/") -notlike "*/app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt" -and $_.FullName.Replace("\", "/") -notlike "*/hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt" } | Select-String -CaseSensitive -Pattern 'File[(].*"config[.]json' | Where-Object { $_.Line -cnotmatch $cmt108 })
+if ($opened108.Count -gt 0) { $cfMiss += "something else opens config.json: $(($opened108 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+if ($cfMiss.Count -gt 0) {
+    Fail-Guard "config.json is reached past its one core: $($cfMiss -join '; '). Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
 }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }

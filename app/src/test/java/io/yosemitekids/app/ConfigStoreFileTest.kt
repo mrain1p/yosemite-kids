@@ -145,6 +145,32 @@ class ConfigStoreFileTest {
         )
     }
 
+    /**
+     * A save on a degraded read is made from the last good copy, and used to
+     * write over the damaged file and destroy the only copy of it - often a
+     * hand edit or a half-finished restore one typo from readable. The write
+     * keeps those bytes now, on this face as on the hub (`ConfigFile`).
+     */
+    @Test
+    fun aSaveOverADamagedFileKeepsTheBytes() {
+        val (s, f) = store()
+        f.writeText("{x")
+        assertTrue(s.load().degradedProbe(s))
+
+        assertTrue(s.save(Whitelist(listOf(entry("UCaaa")), emptySet())) != null)
+        assertEquals("{x", File(tmp.root, "config.json.unreadable").readText())
+        assertEquals(listOf("UCaaa"), s.load().sources.map { it.id })
+        assertFalse(s.degraded)
+    }
+
+    @Test
+    fun aSaveOverAReadableFileSetsNothingAside() {
+        val (s, _) = store()
+        s.save(Whitelist(listOf(entry("UCaaa")), emptySet()))
+        s.save(Whitelist(listOf(entry("UCaaa"), entry("UCbbb")), emptySet()))
+        assertFalse(File(tmp.root, "config.json.unreadable").exists())
+    }
+
     /** Reads [ConfigStore.degraded] in an assertTrue-friendly way. */
     private fun Whitelist.degradedProbe(s: ConfigStore): Boolean = s.degraded
 }

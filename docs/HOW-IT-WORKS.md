@@ -328,16 +328,19 @@ There is no Save button. A change in the form → 1.5 s debounce →
    do not yet get the per-channel half: the form's copy of a kid this parent
    did not touch is still written over a co-parent's edit to them, under
    the co-parent's stamp (`ROADMAP.md` §10.4).
-3. `commit()` strips `ai.apiKey` and writes through `AtomicWrite` (a synced
-   temp file moved over the document). The returned bytes are the wire copy
-   and carry the key; the disk copy never does.
+3. `commit()` stashes a carried key in the Keystore and hands the bytes to
+   `ConfigFile.commit`, the hub's write too (guard 108): it strips
+   `ai.apiKey`, keeps bytes on disk that would not parse as
+   `config.json.unreadable`, and writes through `AtomicWrite` (a synced temp
+   file moved over the document). The returned bytes are the wire copy and
+   carry the key; the disk copy never does.
 4. The screen adopts the **stamped** document as both its state and its
    baseline, in one snapshot (guard 15). Adopting only one half is what once
    tombstoned a co-parent's channel on the very next tap.
 5. `pushAll` POSTs those exact bytes to every paired device, retrying misses
    twice at 20 s. Each device **merges, never replaces** (`POST /config` →
-   `ConfigStore.mergeIncoming` from the raw bytes) and answers
-   `{changed, peerBehind, hash, syncHash}`.
+   `ConfigStore.mergeIncoming` from the raw bytes, through `ConfigFile.merge`,
+   the hub's merge too) and answers `{changed, peerBehind, hash, syncHash}`.
 6. On a device that changed: `ConfigSync.applyArrived` →
    `SessionGuard.mirrorEveryKid` rewrites every kid's enforcer mirror from
    the file as it now stands (§7), screen or no screen, before the kid's pill
@@ -350,10 +353,12 @@ There is no Save button. A change in the form → 1.5 s debounce →
 unreadable (503 `config-unreadable`; a save over an unparseable file is what
 every device would merge next — the two restores are let through, §8) →
 `HubStore.edit` under the hub's one lock, stamping with `previous == base`
-(the hub holds no form open across a push) → `commit` strips the key,
-rotates the displaced copy into `versions/` when the *fingerprint* moved
-(ten-minute coalesce on the edit's own clock, five slots; bytes always
-differ) → `outcome` compares fingerprint and syncHash → on a real change
+(the hub holds no form open across a push) → `commit` hands the document to
+`ConfigFile.commit`, the device's write too, which strips the key and, on
+the hub's hook, rotates the displaced copy into `versions/` when the
+*fingerprint* moved (ten-minute coalesce on the edit's own clock, five
+slots; bytes always differ) → `outcome` compares fingerprint and syncHash
+(`ConfigFile.moved`) → on a real change
 `HubNudge.changed()` coalesces a burst into one round and POSTs `{}` to
 `/sync-now` on every enrolled device whose `host:port` it learned from that
 device's own authenticated calls → each device runs its ordinary reconcile and
@@ -842,7 +847,7 @@ this is the table nobody had.
 | An orphaned `profileIds` | **closed** (Reserved), everywhere: every stamped write and every merge, by one rule | empty means everyone, so widening a list a removed kid owned shows a sibling what was not meant for them | `KidRefs`, `ConfigStamp.stamped`, `ConfigMerge.scrubReferences` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
 | A download no source on this device holds | **shown** on the offline shelf | the parent approved it, as they did a sideloaded file; a sibling's download is placed by video id and hidden | `MainViewModel.visibleDownloads`, `KidReach.siblingsOnly` |
-| An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore` |
+| An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read. On a device, a save made from the last good copy or a push adopted whole keeps the bytes the same way, because the write that keeps them is the hub's too | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore`, `ConfigFile.commit` |
 | A `devices.json` or `browsers.json` that does not parse | **read as empty**, and the next write keeps the damaged bytes as `<name>.unreadable` before it replaces them | refusing to write would lock a parent out of the hub they are recovering; the copy is what a hand edit one comma from readable needs | `HubTokens.write`, `HubBrowsers.write`, `writeAtomically(keepUnreadable)` |
 | A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
@@ -871,8 +876,10 @@ this is the table nobody had.
 **A device** (`files/` unless marked prefs; `{sfx}` is `""` for the first kid
 a device registered and `_<profileId>` after — `ProfileNamespace`;
 `docs/ARCHITECTURE.md`'s data-on-disk table says what each one holds):
-`config.json` · `screening.json` · `usage.json` + `usage-day.txt` (the ledger —
-not curation, guard 44) · `watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
+`config.json` (and `config.json.unreadable`, only after a write displaced
+bytes that would not parse) · `screening.json` · `usage.json` +
+`usage-day.txt` (the ledger — not curation, guard 44) ·
+`watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
 `channels{sfx}.tsv` and their `_removed` twins · `queue{sfx}.tsv` ·
 `video_cache/` · `search-index/` · `playlist_cache/` · `stats_cache/` and
 `digest` (parent's phone) · `local/` and downloads · prefs `pairing` (with
@@ -918,7 +925,11 @@ file it tests.
 `devices.json` and `browsers.json` also keep bytes that will not parse as
 `<name>.unreadable` before the next write replaces them, because their
 readers take such a file for an empty one and the boot's next write would
-otherwise erase every enrolment and the password. Most other stores still
+otherwise erase every enrolment and the password. `config.json` does the
+same on both faces, through the one core both stores hold (`ConfigFile`,
+guard 108): a device's save on its last good copy, a push adopted whole
+and a restore each keep the damaged bytes, where only a hub restore and a
+hub push used to. Most other stores still
 read a damaged file as empty and write over it — the ledgers, the screening
 cache, a browser child's history and searches, the key file — and opting one
 in is one argument.
@@ -1001,9 +1012,9 @@ Each is designed in `ROADMAP.md` §10; this is the index.
 - A child meets two "left" clocks with no unit, a teal stop after an amber
   warning, a page that stays lit during a break, a ▶ that opens a list, a
   corner window that autoplays through a channel on the day's budget. → §10.6
-- Two config stores; four hand-rolled throttles (the per-kid one is
-  `GuessLock` now); two code state machines. "Fifteen minutes" is written
-  once now, in `SyncCadence` (guard 106), and every store writes through
-  `AtomicWrite` (guard 107). → §10.8
+- Four hand-rolled throttles (the per-kid one is `GuessLock` now); two code
+  state machines. "Fifteen minutes" is written once now, in `SyncCadence`
+  (guard 106), every store writes through `AtomicWrite` (guard 107), and the
+  two config stores share one core, `ConfigFile` (guard 108). → §10.8
 - A peer older than the newest field in use drops it on its next local write;
   the hub's case is now seen on both faces, not cured. → §10.18

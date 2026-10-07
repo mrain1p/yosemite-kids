@@ -301,6 +301,7 @@ PLANFILE=docs/PLAN-canary
 SYNCWORKER=app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt
 HUBSTREAM=hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt
 HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
+HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -971,6 +972,14 @@ canary 107 "$HUBKIDHIST" \
   "a store writing its document with a plain writeText again" \
   "writes a file whole outside AtomicWrite" \
   'sed -i "\$a private fun canaryWrite(f: java.io.File) = f.writeText(\"paused\")" "$HUBKIDHIST"'
+
+# The hub writing config.json itself again, past the core it shares with a
+# device: an atomic write, so guard 107 is content, and a write that no
+# longer strips the key or keeps damaged bytes the way a device's does.
+canary 108 "$HUBSTORE" \
+  "the hub writing config.json past the shared core" \
+  "reaches config.json past ConfigFile" \
+  'sed -i "\$a private fun canaryCommit(f: java.io.File, s: String) = f.writeAtomically(s)" "$HUBSTORE"'
 
 echo
 if [ "$failed" -gt 0 ]; then
