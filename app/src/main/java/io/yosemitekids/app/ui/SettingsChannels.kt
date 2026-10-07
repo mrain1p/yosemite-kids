@@ -397,8 +397,9 @@ internal fun ChannelsSection(
     resolvedNames: Map<String, String>,
     /**
      * url → channel art, from the tile cache and the name lookup AdminScreen
-     * already runs, so no request is made for it. An entry with neither keeps
-     * its letter.
+     * already runs, so no request is made for it; the cache's pictures are
+     * under the tile's id as well, which is how a second spelling of one
+     * channel finds its picture. An entry with neither keeps its letter.
      */
     art: Map<String, String>,
     profiles: List<Profile>,
@@ -607,7 +608,7 @@ internal fun ChannelsSection(
                     .heightIn(min = 60.dp)
                     .padding(horizontal = 11.dp, vertical = 9.dp)
             ) {
-                SourceAvatar(displayName(entry), size = 32, imageUrl = art[entry.url])
+                SourceAvatar(displayName(entry), size = 32, imageUrl = art[entry.url] ?: art[entry.id])
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

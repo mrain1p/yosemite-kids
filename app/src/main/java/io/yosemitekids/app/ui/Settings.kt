@@ -600,18 +600,37 @@ private fun AdminScreen(
     // too: the tile cache's pictures, and the picture the name lookup already
     // brings back. Nothing is fetched for art alone, so a labelled entry with
     // no cached tile keeps its letter rather than costing a request.
+    //
+    // The tile cache is read once, in an effect of its own. It used to sit in
+    // the effect below, gated on an empty name map and restarted by every
+    // change to the list: once a lookup had named one unlabelled entry, the
+    // cache was never read again, and every labelled channel drew its letter
+    // although its picture was on disk the whole time. Art is also kept under
+    // the tile's id, because the cache holds one tile per channel: a second
+    // spelling of the same channel (its @handle and its UC… address both on
+    // the list) finds the picture by id where its url finds nothing.
     val context = androidx.compose.ui.platform.LocalContext.current
     val resolvedNames = remember { mutableStateMapOf<String, String>() }
     val resolvedArt = remember { mutableStateMapOf<String, String>() }
-    LaunchedEffect(entries) {
-        if (resolvedNames.isEmpty()) {
-            // A file read, so off the main thread; only the maps land here.
-            val tiles = withContext(kotlinx.coroutines.Dispatchers.IO) { SourceCache(context).load() }
-            tiles.forEach { s ->
-                if (s.url !in resolvedNames) resolvedNames[s.url] = s.name
-                s.avatarUrl?.let { if (s.url !in resolvedArt) resolvedArt[s.url] = it }
+    // The lookups below wait for the cache: a name it already holds must
+    // never cost a request, and started side by side they would all go out.
+    var tilesRead by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // A prefs read, so off the main thread; only the maps land here.
+        val tiles = withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { SourceCache(context).load() }.getOrDefault(emptyList())
+        }
+        tiles.forEach { s ->
+            if (s.url !in resolvedNames) resolvedNames[s.url] = s.name
+            s.avatarUrl?.let { art ->
+                if (s.url !in resolvedArt) resolvedArt[s.url] = art
+                if (s.id !in resolvedArt) resolvedArt[s.id] = art
             }
         }
+        tilesRead = true
+    }
+    LaunchedEffect(entries, tilesRead) {
+        if (!tilesRead) return@LaunchedEffect
         entries.filter { it.label == null && it.url !in resolvedNames }.forEach { e ->
             launch {
                 runCatching { yt.source(e, background = true) }
@@ -1204,7 +1223,7 @@ private fun AdminScreen(
                 entries = entries.filter { it.id != entry.id }
                 openSource = null
             },
-            imageUrl = resolvedArt[entry.url],
+            imageUrl = resolvedArt[entry.url] ?: resolvedArt[entry.id],
             config = current
         )
         return
