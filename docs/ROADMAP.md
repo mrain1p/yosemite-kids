@@ -1222,7 +1222,8 @@ never reaches the config, so the config alone cannot rebuild it. Making
 `honouredBy` required moved to 10.4 and landed there (4ff979f): the
 screen-time controls are declared via `ScreenTime.decide`, and "skip the next
 break" and the blocked windows carry the two reasons this note decided. The
-browser's countdown stays the day; naming the pill's clock is 10.6.
+browser's countdown stayed the day; naming the pill's clock was 10.6, which
+did it on every face.
 `SessionGuard` still has no JVM harness: guard 84 holds its shape and
 `ScreenTimeTest` the sequences that needed an emulator. The console still
 dates a grant by the parent's browser, so a parent in a zone other than
@@ -1518,104 +1519,41 @@ screening cannot trim its feed verdicts away. The phone keys channel notes
 by `KidFilter.familyNotes` over its own rows instead of a tile's label.
 Guard 72 wants the extractor itself in `HubCrawl.real()`.
 
-### 10.6 The child's clock and state, legible on every face
+### 10.6 The child's clock and state, legible on every face — done
 
-**Why** (the walk, `build/shots/ux-*.png`): the player pill counts the
-*sitting* ("15m") and the picker counts the *day* ("45 min left today") with
-no unit word, and the browser says "30 minutes left" — three formats, two
-clocks, one child; the You tab's schedule card is headed "VIDEOS ARE OFF"
-while a video plays in the corner; the one-minute warning is amber and the
-break that follows is teal, the app's "go" colour; a page in a break stays
-fully lit, ▶ and all; the lock and the alarm are emoji glyphs where every
-other icon is from the set; the pinned hero's big orange ▶ opens a *list*;
-the channel count reads 48, 46 or 44 depending on whether the pins have
-resolved; the Android PiP window autoplays through a channel with no
-controls while nobody watches, spends the day's budget invisibly (15 → 1 min
-in one walk), and drifts over dialogs; the direction-PIN screen says "Press
-the secret buttons on the remote" on a phone, and the parent keypad shows
-"▲▼ choose a row".
+**Done** (53f46c1..8193d9b; HOW-IT-WORKS §6c, §7, §8). *One clock
+vocabulary*: `KidWords.timeLeft` names its clock ("15 min this sitting",
+"20 min till bedtime"), minutes never hours, `bindingRemaining` in `:core`
+picks the clock on every face, and the browser draws the hub's `pill` as the
+phone's chip (guard 51(c)). *A resting page*: `KidState.of` on the device and
+the hub (guard 96), a neutral banner with the state's icon from the new
+`IconSet` (lock, break, moon, star, play; the browser's `--yk-icon-*`
+masks), videos dimmed and every ▶ hidden, the page waking when the rule
+lifts; the You card is the schedule, "Videos off". The stop is that neutral
+card, not amber as the design had it, because amber is an approach the child
+can still act inside and a refusal is over. *The corner window* asks
+`PlayerPip` at a video's end, carries pause and close, and ends as settings,
+the picker or the profile hub opens (guard 97); every kid dialog is a
+`KidDialog`, rounded on a phone, square on the TV, the poster above the title
+and Favorites first. *▶ plays*: `KidHome.newestToPlay` on every face. *One
+count, settled*: `KidHome.standing`/`tally`, "N more loading…" until it
+settles, and the home's own skeleton as its first frame. *Words that know the
+face*: `KidWords.pinPrompt`, the direction pad's five keys alike, the moon
+labelled "Last one". *The player's first second*: the video's poster under
+the spinner until its first frame (`LoadingPoster` on the phone and the TV,
+for each video of a lineup too; the `<video>`'s poster in the browser).
 
-**Design.**
-
-- **One clock vocabulary.** `KidWords.timeLeft` on every face
-  (`remainingShort`/`remainingLabel` in `Theme.kt` go; guard 51 extends to
-  `Theme.kt`). The pill names its clock: "15 min this sitting" while a
-  sitting runs, "45 min today" otherwise; the picker says "45 min today"; the
-  browser says the same words. The browser already knows which clock ends
-  first (`stop` on `/kid/home` and every beat, from 10.2) and warns from it;
-  naming the pill's clock is this item.
-- **A resting page.** `KidState` (Watching / Break until / Out of time /
-  Window(label, until) / Paused / Paused open-ended) computed once from
-  `blockReason` and drawn by the whole home: cards dim to `--yk-watched-dim`,
-  every ▶ is hidden, the banner carries the clock, and warning-to-stop uses
-  one colour scale (amber warning → amber stop, never teal). The schedule
-  card becomes the schedule: "Videos off 7:30pm–7am", never a present-tense
-  claim.
-- **Icons from the set.** `KidSurface` icon names gain `lock` and `break`;
-  emoji appear only inside `KidWords` sentences.
-- **PiP that cannot spend a budget unseen.** At a video's end in
-  picture-in-picture the player finishes instead of advancing (autoplay only
-  while full-screen); the PiP window carries `RemoteAction`s for pause and
-  close; opening Settings, the picker or any dialog finishes a live PiP
-  (`PlayerActivity.live`).
-- **▶ plays.** The hero's play circle plays the channel's newest video
-  (`actions.onPlayNewest`); the art and name open the channel; on TV, OK
-  plays and a long OK opens.
-- **One count, settled.** "N channels" is the tiles this child can see,
-  pinned ones included, computed in one place and shown only once resolution
-  has settled; while channels are still resolving the rail shows "N more
-  loading…"; the skeleton takes the final shape (rail then feed) and the
-  header draws before content lands, so a tap during load cannot hit the
-  wrong thing.
-- **Words that know the face.** `KidWords.pinPrompt(face)` — "Tap the secret
-  arrows" on touch, "Press the secret buttons on the remote" on a TV; the
-  parent keypad drops the d-pad hints on a phone; the on-screen OK is not
-  drawn as primary when the code submits without it.
-- **Dialogs that belong.** The hold menus and "Done with this one?" use the
-  app's 12–16 dp radius (the `RectangleShape` was a TV-focus choice; keep it
-  on the TV, record the reason in `KidSurface`), show the video's thumbnail,
-  and give the common verb primary weight.
-
-**Landed so far.** One clock vocabulary (53f46c1): `KidWords.timeLeft`
-returns `ClockWords` and names its clock ("15 min this sitting", "20 min
-till bedtime"), minutes never hours; `bindingRemaining` in `:core` picks
-the clock on every face; the phone's pill and the open TV rail card stack
-the amount over the clock, the collapsed rail the figure over its unit; the
-browser draws the hub's `pill` as the same chip; guard 51(c). The resting
-page (aabddb3): `KidState` in `:core`, built by `KidState.of` on the device
-and on the hub (guard 96); a neutral banner with the state's icon from the
-new `IconSet` (lock, break, moon, star, play), which the browser draws from
-`--yk-icon-*` masks; video cards dimmed and every ▶ hidden while the hero
-and the channel tiles stay lit; the page wakes when a break or a window
-lifts; the You card is the schedule ("Videos off", both ends of every
-window). PiP and dialogs (aeb9b02): at a video's end the corner window
-asks `PlayerPip` first — only the child's own Up next steps on, the
-channel's autoplay waits for full screen, otherwise the window closes —
-and it carries pause and close; settings, the picker and the profile hub
-end a live window (`YieldPip`), hold menus deliberately do not, and the
-home no longer re-asks who's watching under a floating video; every kid
-dialog is a `KidDialog` (rounded at `DIALOG_RADIUS` on a phone, square on
-the TV, the poster above the title, Favorites first and filled, as the
-browser's sheet; guard 97). ▶ plays (9027bf7): `KidHome.newestToPlay` is
-what a channel's play button starts on every face — the phone's hero
-circle (the art opens, a hold opens the menu led by "See all of …"), the
-TV's OK on a pin, the browser's new play disc. One count, settled
-(f61dc66): no paint before the config read (it showed a sibling's tiles),
-the home's own skeleton under its real header, and `KidHome.standing` /
-`tally` on both faces — "N more loading…" until every channel has its
-first page, then the number, pinned channels included; the browser drops
-an all-ruled-out channel as the phone does. Deliberately left: a playlist
-in the corner window stops at each video like channel autoplay (only the
-child's own Up next steps on), and the skeleton keeps a hero's place only
-once the config says a pin exists, so on the very first frames the hero
-can still arrive. Left for the next steps: words that know the face, the
-player's first second, and the docs that close the item.
-
-**Proof.** Emulator shots against the same seed, side by side with
-`ux-07`, `ux-15`, `ux-18`, `ux-25`, `ux-26`, `ux-30`, `ux-31`; `KidWordsTest`
-for the sitting/day sentences; the TV walk for first focus.
-
-**Cost.** UI-only, ~500 lines; nothing on the wire.
+Deliberately left: a hold menu does not end the corner window, so a child
+keeps watching small while choosing; a playlist in the corner stops at each
+video like channel autoplay, since only the child's own Up next steps on;
+the skeleton keeps a hero's place only once the config says a pin exists.
+The loading poster is only one a face already holds (the image cache, the
+posters the page asked for), so a pinned card's play circle, whose card
+showed the channel's banner, can open on the plain stage rather than send
+anything to YouTube's image host. The parent keypad's "▲▼ choose a row" on
+a phone moved to 10.10, whose rewrite of that pad owns it: the pad is never
+drawn on a television, so keeping its hint and cursor for the television
+alone would have removed them everywhere.
 
 ### 10.7 A stale hub is visible, and its image is gated — done
 
@@ -1706,7 +1644,9 @@ first-run pages; copy and download for the recovery token; the Devices
 page's "point it at the QR below" after the control that creates it; two
 "Ada's browser" rows named by first seen; "Counts as 1x" says what it counts;
 the console can set an open-ended pause for a kid and for everyone as the
-phone can.
+phone can. The parent keypad shows "▲▼ choose a row · ◀ / OK / ▶ pick the
+number" and a teal row cursor on a phone, which has no d-pad and is the only
+face the pad is drawn on (moved here from 10.6).
 
 ### 10.11 The browser face, brought level
 
@@ -1732,9 +1672,7 @@ First focus lands on the rail's Home, not the page's Newest — a child who
 presses OK on arrival leaves the page; rows scroll so the row above is cut
 through its art (snap); focused titles marquee (fade instead — a child cannot
 pause a marquee); the focused Surprise tile clips its label; "See all" ends
-inside the 5 % overscan band (the 33 dp rule is written and unhonoured); a
-black stage with a spinner for twelve seconds (draw the poster and title
-under it, on the phone too).
+inside the 5 % overscan band (the 33 dp rule is written and unhonoured).
 
 ### 10.13 Backup that covers what it says
 

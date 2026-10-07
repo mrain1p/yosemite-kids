@@ -325,7 +325,7 @@ object KidSurface {
                 "first frame a video is its own poster on every face: the phone and the television draw " +
                 "it with the title under the spinner (LoadingPoster), for each video of a lineup too, and " +
                 "the browser hands it to the <video> as its poster. Each takes only a poster it already " +
-                "holds (the image cache; the posters the page drew), so the wait never adds a request " +
+                "holds (the image cache; the posters the page asked for), so the wait never adds a request " +
                 "to YouTube's image host.",
             tvWhy = "The stage only: no portrait scaffold, no picture-in-picture, no gestures, and " +
                 "the transport is the remote's keys (PlayerActivity.onKeyDown) with a state glyph " +

@@ -715,7 +715,7 @@ download no source holds stays, as a sideloaded file does.
 | A pinned card's ▶ | the circle plays the channel's newest video this kid has not finished, else its newest (`KidHome.newestToPlay`, `UiState.pinnedNewest`), and the art opens the channel; holding it opens the channel's hold menu led by "See all of …". On the TV, OK on the card plays and holding OK opens that menu. Hidden while resting | the play disc plays the hub's `pin.play`, the same rule's answer; the card opens the channel; no hold (a pin's heart is on its channel tile). Hidden while resting |
 | Hold menus | `KidDialog`: rounded at `KidGeometry.DIALOG_RADIUS` on a phone, square on the TV (its focus ring is a hard rectangle); the poster above the title; Favorites, Watch later, Up next in `YOU_SHELVES` order, Favorites the filled primary row | the hold sheet, its top corners `--yk-dialog-radius`, the poster above the title, the same order, Favorites filled |
 | How many channels | `KidHome.tally` over `KidHome.standing` (`UiState.channelTally`): "Channels 48" on the home and "48 channels" on the Channels tab, every channel this kid can see, pinned ones included, said only once nothing is still settling; until then no number, and the rail and the list end with "N more loading…" (`MoreLoadingChip`). The first frame is the home's own skeleton under its real header, never a sibling's tiles | the same tally from the hub (`channelCount`: `shown`, `waiting`, `count`, `more`, `line`), the home shelf's count and the Channels page's line; the same "N more loading…" tile at the end |
-| Before a video's first frame | the video's poster under a wash, the spinner, its title (on the full stage; the portrait slot has it on the page beneath) and "Getting it ready…" (`LoadingPoster`), for the first video and for each one after it in a lineup, until `onRenderedFirstFrame`; the poster from the image cache only, where the card or row the child pressed left it | the `<video>`'s `poster`, above the title the page draws, only for a poster the page already drew (`askedPosters`): neither face sends a request to YouTube's image host for the wait |
+| Before a video's first frame | the video's poster under a wash, the spinner, its title (on the full stage; the portrait slot has it on the page beneath) and "Getting it ready…" (`LoadingPoster`), for the first video and for each one after it in a lineup, until `onRenderedFirstFrame`; the poster from the image cache only, where the card or row the child pressed left it | the `<video>`'s `poster`, above the title the page draws, only for a poster the page has already asked the hub for (`askedPosters`): neither face sends a request to YouTube's image host for the wait |
 | Favorites / Watch later | synced between devices (`WatchSync`) | hub-local; never meet the devices' |
 | Downloads, PiP, listen-only windows | yes | no, by design |
 | Search | on submit | as you type |
@@ -1013,10 +1013,6 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   renames. → §10.4, which is done and names these as what it left
 - The hub's catalogue is screened only by a parent's Android phone that opted
   in; a household with none has nothing to screen it with. → §10.5
-- The clock is one vocabulary now, named on every face, a refusal rests the
-  whole page in one neutral state on every face, a corner window no longer
-  plays on through a channel, a pinned card's ▶ plays, and the channel count
-  is one rule said once it has settled. → §10.6
 - "Fifteen minutes" is spelled four times; eleven atomic writes; two config
   stores; four hand-rolled throttles (the per-kid one is `GuessLock` now);
   two code state machines. → §10.8
