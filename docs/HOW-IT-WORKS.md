@@ -701,6 +701,7 @@ download no source holds stays, as a sideloaded file does.
 | Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
 | Countdown words | `KidWords.timeLeft` over the rule that binds (`bindingRemaining`): the pill and the expanded rail card stack "15 min" over "this sitting", the collapsed rail "15" over "min", the player's card says "2 min this sitting"; minutes, never hours, seconds in the last minute | the same words from the hub's `pill` (the stop's `ClockWords`, whole), drawn as the phone's two-line chip from the same `KidGeometry` numbers; hidden while a rule refuses, as on the phone |
 | A resting page (a break, bedtime, the day done, a pause) | `KidState` from `SessionGuard.kidState` (`KidState.of` over the refusal code): `RestBanner`, a neutral card with the state's icon from `IconSet`; video cards dimmed to `WATCHED_DIM_PERCENT` (`cardDim`); the hero's and the channel row's ▶ hidden; channel tiles and the hero lit; the view model wakes the page when it lifts | the same state from the hub (`KidState.of` in `HubKidHome.clockJson`) as `block` with `icon` and `untilSeconds`: the same card from the same `KidGeometry` numbers, the icon as a `--yk-icon-*` mask, `main.rest` dimming the videos, a timer that wakes the page when it lifts |
+| A pinned card's ▶ | the circle plays the channel's newest video this kid has not finished, else its newest (`KidHome.newestToPlay`, `UiState.pinnedNewest`), and the art opens the channel; holding it opens the channel's hold menu led by "See all of …". On the TV, OK on the card plays and holding OK opens that menu. Hidden while resting | the play disc plays the hub's `pin.play`, the same rule's answer; the card opens the channel; no hold (a pin's heart is on its channel tile). Hidden while resting |
 | Hold menus | `KidDialog`: rounded at `KidGeometry.DIALOG_RADIUS` on a phone, square on the TV (its focus ring is a hard rectangle); the poster above the title; Favorites, Watch later, Up next in `YOU_SHELVES` order, Favorites the filled primary row | the hold sheet, its top corners `--yk-dialog-radius`, the poster above the title, the same order, Favorites filled |
 | Favorites / Watch later | synced between devices (`WatchSync`) | hub-local; never meet the devices' |
 | Downloads, PiP, listen-only windows | yes | no, by design |
@@ -998,10 +999,9 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   renames. → §10.4, which is done and names these as what it left
 - The hub's catalogue is screened only by a parent's Android phone that opted
   in; a household with none has nothing to screen it with. → §10.5
-- A child meets a ▶ that opens a list; the clock is one vocabulary now,
-  named on every face, a refusal rests the whole page in one neutral state
-  on every face, and a corner window no longer plays on through a channel.
-  → §10.6
+- The clock is one vocabulary now, named on every face, a refusal rests the
+  whole page in one neutral state on every face, a corner window no longer
+  plays on through a channel, and a pinned card's ▶ plays. → §10.6
 - "Fifteen minutes" is spelled four times; eleven atomic writes; two config
   stores; four hand-rolled throttles (the per-kid one is `GuessLock` now);
   two code state machines. → §10.8

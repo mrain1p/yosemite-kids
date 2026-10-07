@@ -14,7 +14,7 @@ import io.yosemitekids.app.ui.channelPageMeta
 import io.yosemitekids.app.ui.favoriteOf
 import io.yosemitekids.app.ui.newCountLabel
 import io.yosemitekids.app.ui.newSinceSeen
-import io.yosemitekids.app.ui.newestVideo
+
 import io.yosemitekids.app.ui.tvUnits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -97,32 +97,11 @@ class ChannelsScreenTest {
 
     // --- what a channel row says -------------------------------------------
 
-    @Test
-    fun `the newest video is the newest dated one`() {
-        val newest = newestVideo(
-            listOf(video("a", 100L), video("c", 900L), video("b", 500L))
-        )
-        assertEquals("https://youtu.be/c", newest?.url)
-    }
+    // Which video a row's ▶ plays is KidHome.newestToPlay in :crawl now, the
+    // browser's rule too; NewestToPlayTest holds the date rules this file did.
 
     @Test
-    fun `with no dates at all the cache's own order stands`() {
-        // Cache files arrive newest-first, which is the assumption the NEW
-        // badge already makes; a list of nulls must not reorder itself.
-        assertEquals("https://youtu.be/a", newestVideo(listOf(video("a"), video("b")))?.url)
-    }
-
-    @Test
-    fun `an undated video never outranks a dated one`() {
-        assertEquals(
-            "https://youtu.be/b",
-            newestVideo(listOf(video("a"), video("b", 10L)))?.url
-        )
-    }
-
-    @Test
-    fun `an empty channel has no newest video`() {
-        assertNull(newestVideo(emptyList()))
+    fun `a row with nothing to play carries no video`() {
         assertNull(ChannelPreview(newCount = 0, latest = null).latest)
     }
 

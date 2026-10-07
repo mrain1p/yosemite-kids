@@ -330,6 +330,22 @@
   .hero { display: flex; gap: var(--yk-hero-gap); overflow-x: auto; padding: 2px var(--yk-page-gutter) 6px; }
   .hero .card { width: min(78vw, var(--yk-hero-width)); flex: 0 0 auto; }
   .hero .label { font-size: var(--yk-font-title-medium-size); line-height: var(--yk-font-title-medium-line); }
+  /* The pinned card's play disc: the phone's hero circle, from the same
+     KidGeometry numbers, and it plays the same video (the hub's pin.play,
+     KidHome.newestToPlay). The rest of the card opens the channel. */
+  .hero .playdisc {
+    position: absolute;
+    right: var(--yk-hero-play-inset);
+    bottom: var(--yk-hero-play-inset);
+    width: var(--yk-hero-play);
+    height: var(--yk-hero-play);
+    border-radius: 50%;
+    background: var(--yk-action);
+    color: var(--yk-on-action);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .hero .playdisc .icon { width: 55%; height: 55%; }
 
   /* Channel tiles, name under.
      Sixteen by nine and not a square: the hub indexes videos, not channel
@@ -573,6 +589,9 @@
      one does (cardDim on the app). Channel tiles and the pinned card stay lit,
      because browsing still works - the doors stay open. */
   main.rest .card:not(.chan):not(.pin) { opacity: var(--yk-watched-dim); }
+  /* ...and the pinned card's play disc goes, as the phone's circle does: on
+     a break there is nothing to play, and the card is still a door. */
+  main.rest .playdisc { display: none; }
 
   /* An icon from the set: IconSet in :core, generated into kid-tokens.css as
      --yk-icon-NAME, drawn as a mask tinted with the text colour, as Compose's
@@ -994,6 +1013,17 @@
       img.src = thumbSrc(pin.banner || pin.thumb);
       img.alt = "";
       poster.appendChild(img);
+    }
+    // The disc plays the video the hub chose for it (pin.play); the card
+    // around it opens the channel. No hold here: a pin's heart lives on its
+    // channel tile (KidSurface "home").
+    if (pin.play) {
+      var disc = el("span", "playdisc");
+      disc.setAttribute("role", "button");
+      disc.setAttribute("aria-label", "Play " + (pin.play.title || ""));
+      disc.appendChild(icon("play"));
+      disc.onclick = function (e) { e.stopPropagation(); play(pin.play); };
+      poster.appendChild(disc);
     }
     card.appendChild(poster);
     var label = el("div", "label");

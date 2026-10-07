@@ -289,4 +289,13 @@ object KidWords {
 
     /** The countdown under the title, to the second. */
     fun playingIn(seconds: Int): String = "Playing in $seconds second" + if (seconds == 1) "" else "s"
+
+    // --- a channel's hold menu -------------------------------------------
+
+    /**
+     * The first row of the hold menu on a pinned card: the way to the channel
+     * itself, because on that card OK (and the big circle) plays its newest
+     * video instead.
+     */
+    fun seeAllOf(name: String): String = "See all of $name"
 }

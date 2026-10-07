@@ -265,13 +265,22 @@ object KidSurface {
             title = "Home",
             kind = SurfaceKind.SCREEN,
             screen = "Home",
-            rules = listOf("homeSections", "resolvePins", "KidHome.keepWatching", "KidHome.history", "KidHome.suggestions", "KidHome.interleave", "KidFilter"),
+            rules = listOf("homeSections", "resolvePins", "KidHome.keepWatching", "KidHome.history", "KidHome.suggestions", "KidHome.interleave", "KidFilter", "KidHome.newestToPlay"),
             route = "/home",
             webReady = true,
+            why = "A pinned card's play circle plays the channel's newest video this child has not " +
+                "finished (KidHome.newestToPlay, which the hub sends as pin.play) and the rest of the " +
+                "card opens the channel, on every face. The browser's pinned card has the play disc " +
+                "and no hold: a pin's heart lives on its channel tile.",
             tvWhy = "Same shelves, same order (homeSections), drawn as a LazyColumn with the feed " +
                 "three across beside the rail, where the phone draws one LazyVerticalGrid and the " +
                 "hero is a static row rather than a carousel: a D-pad walks rows, a thumb scrolls a " +
-                "grid. HomeShelves.kt, GridPage vs ColumnPage."
+                "grid. HomeShelves.kt, GridPage vs ColumnPage. OK on a pinned card plays the " +
+                "channel's newest video, because the card shows the circle and a second focus stop " +
+                "inside a card is the wrong shape for a D-pad; holding OK opens the channel's hold " +
+                "menu led by \"See all of <name>\", so hold means \"menu\" on every television tile. " +
+                "The hero takes first focus, so one OK on arrival plays the parent's first pick, " +
+                "which is deliberate."
         ),
         KidSurfaceDef(
             id = "channel",

@@ -521,6 +521,16 @@ object KidGeometry {
     const val HERO_WIDTH = 258
 
     /**
+     * The play circle on a pinned card, and how far in from the card's corner
+     * it sits. The phone's circle and the browser's play disc are one object -
+     * it plays the channel's newest video (KidHome.newestToPlay) on both - so
+     * they are one size. The television's own circle, sized for its three
+     * cards abreast, lives in HomeMetrics with the rest of the ten-foot variance.
+     */
+    const val HERO_PLAY = 52
+    const val HERO_PLAY_INSET = 14
+
+    /**
      * The video grid. The vertical gap is deliberately half the horizontal one:
      * cards carry their titles underneath, so the visual gap between rows is
      * already larger than the number says.
@@ -596,6 +606,8 @@ object KidGeometry {
         "rail-card-width" to RAIL_CARD_WIDTH,
         "hero-gap" to HERO_GAP,
         "hero-width" to HERO_WIDTH,
+        "hero-play" to HERO_PLAY,
+        "hero-play-inset" to HERO_PLAY_INSET,
         "grid-min-width" to GRID_MIN_WIDTH,
         "grid-gap-x" to GRID_GAP_X,
         "grid-gap-y" to GRID_GAP_Y,

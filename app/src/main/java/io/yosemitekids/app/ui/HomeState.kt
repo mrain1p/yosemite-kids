@@ -68,6 +68,13 @@ data class UiState(
     val homeSections: List<HomeSection> = homeSections(emptyList()),
     /** The pinned hero's cards, already filtered to what this kid may see. */
     val pinned: List<PinnedItem<Source>> = emptyList(),
+    /**
+     * What each pinned card's play circle plays, by source id: the channel's
+     * newest video this kid has not finished, else its newest
+     * (KidHome.newestToPlay), through the kid's filter. A pin with no entry
+     * has nothing to play yet, and its card draws no circle.
+     */
+    val pinnedNewest: Map<String, VideoItem> = emptyMap(),
     val screen: Screen = Screen.Home,
     val videos: List<VideoItem> = emptyList(),
     /**

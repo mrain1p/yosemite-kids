@@ -161,6 +161,30 @@ object KidHome {
         return ordered.filter { url(it) != currentUrl && keep(it) }
     }
 
+    /**
+     * The newest of [rows] by upload date.
+     *
+     * Rows arrive newest-first, so the first is usually the answer — but only
+     * usually: a row the extractor found no date for has none, and a channel
+     * that re-publishes an old upload puts it at the top with an old date on
+     * it. An undated row never outranks a dated one, and `maxByOrNull` keeps
+     * the FIRST maximal row, so a list with no dates at all still answers
+     * "the first one", which is what the NEW badge already assumes.
+     */
+    fun <T> newest(rows: List<T>, publishedAt: (T) -> Long?): T? =
+        rows.maxByOrNull { publishedAt(it) ?: Long.MIN_VALUE }
+
+    /**
+     * What a ▶ on a channel plays, on every face: the newest video this child
+     * has not finished, else the newest. The pinned hero's play circle, the
+     * Channels tab's row button and the browser's play disc on a pin all ask
+     * this, so pressing "play" on a channel starts the same video on a phone,
+     * a television and a tablet. The rows are the caller's, already through
+     * the kid's filter; choosing reads no network.
+     */
+    fun <T> newestToPlay(rows: List<T>, publishedAt: (T) -> Long?, finished: (T) -> Boolean): T? =
+        newest(rows.filterNot(finished), publishedAt) ?: newest(rows, publishedAt)
+
     /** Videos of each channel taken into the feed before the mixer runs. */
     const val FEED_PER_CHANNEL = 12
 

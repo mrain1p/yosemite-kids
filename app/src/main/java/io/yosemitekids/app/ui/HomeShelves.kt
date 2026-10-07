@@ -4,6 +4,9 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -135,7 +138,9 @@ internal fun homeMetrics(formFactor: FormFactor): HomeMetrics =
     ) else HomeMetrics(
         channelArt = 68.dp, channelColumn = 74.dp, newDot = 14.dp,
         railCard = 176.dp,
-        heroWidth = 348.dp, heroHeight = 176.dp, heroGap = 12.dp, heroPlay = 52.dp,
+        // The circle is KidGeometry's, the size the browser's play disc reads:
+        // on both it plays the channel's newest video, so it is one object.
+        heroWidth = 348.dp, heroHeight = 176.dp, heroGap = 12.dp, heroPlay = KidGeometry.HERO_PLAY.dp,
         gutter = 16.dp
     )
 
@@ -144,6 +149,10 @@ internal fun homeMetrics(formFactor: FormFactor): HomeMetrics =
 internal class HomeActions(
     val onPlay: (VideoItem) -> Unit,
     val onOpen: (Source) -> Unit,
+    /** A pinned card's play circle (on a TV, OK on the card): the channel's newest video. */
+    val onPlayNewest: (Source) -> Unit = {},
+    /** A held pinned card: the channel's hold menu, led by "See all of …". */
+    val onHoldChannel: ((Source) -> Unit)? = null,
     val onDismissKeepWatching: (VideoItem) -> Unit,
     val onOpenMenu: ((VideoItem) -> Unit)?,
     val onOpenChannelByName: (String) -> Unit,
@@ -189,8 +198,16 @@ internal interface HomePage {
      */
     fun bleed(key: String, content: @Composable () -> Unit)
 
-    /** The pinned hero. Snap carousel under a thumb, static row under a remote. */
-    fun hero(items: List<PinnedItem<Source>>, firstFocus: FocusRequester?, onOpen: (Source) -> Unit)
+    /**
+     * The pinned hero. Snap carousel under a thumb, static row under a remote.
+     * [newest] is what each card's circle plays, by source id.
+     */
+    fun hero(
+        items: List<PinnedItem<Source>>,
+        firstFocus: FocusRequester?,
+        actions: HomeActions,
+        newest: Map<String, VideoItem>
+    )
 
     /** The feed. One card; the phone's page IS the grid, the TV's arrives as rows of three. */
     fun feed(items: List<VideoItem>, card: @Composable (VideoItem) -> Unit)
@@ -231,7 +248,7 @@ private fun HomePage.drawShelves(
                 // No heading: the hero IS the top of the page, and a "Pinned"
                 // title over cards that each say PINNED is the label twice.
                 rule()
-                hero(state.pinned, focus, actions.onOpen)
+                hero(state.pinned, focus, actions, state.pinnedNewest)
             }
             HomeShelf.CHANNELS -> {
                 rule()
@@ -377,8 +394,12 @@ private class GridPage(
         scope.item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
     // The carousel pays its own gutter and snaps to it, so it bleeds.
-    override fun hero(items: List<PinnedItem<Source>>, firstFocus: FocusRequester?, onOpen: (Source) -> Unit) =
-        bleed("hero") { PinnedHeroCarousel(items, metrics, firstFocus, onOpen) }
+    override fun hero(
+        items: List<PinnedItem<Source>>,
+        firstFocus: FocusRequester?,
+        actions: HomeActions,
+        newest: Map<String, VideoItem>
+    ) = bleed("hero") { PinnedHeroCarousel(items, metrics, firstFocus, actions, newest) }
 
     // The phone's page is itself the feed's grid — one card to a line, or as
     // many as fit on a tablet — so the feed's items are the page's own cells,
@@ -408,8 +429,12 @@ private class ColumnPage(
     override fun bleed(key: String, content: @Composable () -> Unit) =
         scope.item(key = key) { content() }
 
-    override fun hero(items: List<PinnedItem<Source>>, firstFocus: FocusRequester?, onOpen: (Source) -> Unit) =
-        block("hero") { PinnedHeroRow(items, metrics, firstFocus, onOpen) }
+    override fun hero(
+        items: List<PinnedItem<Source>>,
+        firstFocus: FocusRequester?,
+        actions: HomeActions,
+        newest: Map<String, VideoItem>
+    ) = block("hero") { PinnedHeroRow(items, metrics, firstFocus, actions, newest) }
 
     // A column has no cells, so the grid is built: chunks of three, each chunk
     // one lazy row. Partial rows are padded with empty weights, otherwise the
@@ -738,7 +763,8 @@ private fun PinnedHeroCarousel(
     items: List<PinnedItem<Source>>,
     metrics: HomeMetrics,
     firstFocus: FocusRequester?,
-    onOpen: (Source) -> Unit
+    actions: HomeActions,
+    newest: Map<String, VideoItem>
 ) {
     if (items.isEmpty()) return
     val listState = rememberLazyListState()
@@ -756,7 +782,8 @@ private fun PinnedHeroCarousel(
                     width = metrics.heroWidth,
                     height = metrics.heroHeight,
                     play = metrics.heroPlay,
-                    onOpen = onOpen,
+                    actions = actions,
+                    newest = newest[items[i].source.id],
                     modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus)
                     else Modifier
                 )
@@ -799,7 +826,8 @@ private fun PinnedHeroRow(
     items: List<PinnedItem<Source>>,
     metrics: HomeMetrics,
     firstFocus: FocusRequester?,
-    onOpen: (Source) -> Unit
+    actions: HomeActions,
+    newest: Map<String, VideoItem>
 ) {
     if (items.isEmpty()) return
     Row(
@@ -812,7 +840,8 @@ private fun PinnedHeroRow(
                 width = null,
                 height = metrics.heroHeight,
                 play = metrics.heroPlay,
-                onOpen = onOpen,
+                actions = actions,
+                newest = newest[item.source.id],
                 modifier = Modifier
                     .weight(1f)
                     .then(
@@ -831,16 +860,24 @@ private fun PinnedHeroRow(
  * One hero card, both shapes: the source's art, a PINNED badge, and its name
  * over a gradient with a mono line saying what is waiting.
  *
- * **One target, and the play circle is part of it.** The app has no "play the
- * newest thing from here" action — the circle says there is something to
- * watch, and the card opens the channel, which is where a kid who pressed it
- * expects to arrive. A second, separately focusable control inside a card is
- * also the wrong shape for a d-pad.
+ * **The circle plays and the art opens.** The circle is the biggest "press
+ * me" on the home, and it used to open a list; now it plays the channel's
+ * newest video this kid has not finished ([newest], KidHome.newestToPlay —
+ * the browser's play disc plays the same one). The rest of the card opens
+ * the channel, and holding it opens the channel's hold menu.
  *
- * While the page rests the circle hides — it says "something to watch", and
- * on a break there is not — and the card stays lit: it is a door to the
- * channel, and browsing still works (KidSurface "time-block").
+ * **On the television, OK plays and hold opens the menu.** A second focus
+ * stop inside a card is the wrong shape for a d-pad, so the whole card plays
+ * when it shows the circle; holding OK opens the same menu as every other
+ * held tile, led by "See all of <name>", so hold means "menu" everywhere and
+ * the channel is still one press away. The hero takes first focus, so one OK
+ * on arrival plays the parent's first pick — deliberately.
+ *
+ * While the page rests the circle hides — on a break there is nothing to
+ * play — and the card opens the channel on every face: it is a door, and
+ * browsing still works (KidSurface "time-block").
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PinnedHeroCard(
     item: PinnedItem<Source>,
@@ -848,13 +885,31 @@ private fun PinnedHeroCard(
     width: Dp?,
     height: Dp,
     play: Dp,
-    onOpen: (Source) -> Unit,
+    actions: HomeActions,
+    /** What the circle plays; null when the channel has nothing cached to play. */
+    newest: VideoItem?,
     modifier: Modifier = Modifier,
     formFactor: FormFactor = LocalFormFactor.current
 ) {
     val tokens = kidTokens
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(if (formFactor.isTv) 20.dp else 18.dp)
+    val playable = newest != null && !LocalResting.current
+    val hold = actions.onHoldChannel
+    val press: Modifier = if (formFactor.isTv) {
+        Modifier
+            .then(if (hold != null) Modifier.dpadLongPress { hold(item.source) } else Modifier)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current) {
+                if (playable) actions.onPlayNewest(item.source) else actions.onOpen(item.source)
+            }
+    } else {
+        Modifier.combinedClickable(
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            onClick = { actions.onOpen(item.source) },
+            onLongClick = hold?.let { h -> { h(item.source) } }
+        )
+    }
     Box(
         modifier
             .then(if (width == null) Modifier else Modifier.width(width))
@@ -863,9 +918,7 @@ private fun PinnedHeroCard(
             .tvFocusHighlight(cornerRadius = if (formFactor.isTv) 20.dp else 18.dp)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current) {
-                onOpen(item.source)
-            }
+            .then(press)
     ) {
         // The channel's banner is the hero's artwork where YouTube has one; the
         // avatar, upscaled, was the weakest thing on the home screen.
@@ -918,13 +971,22 @@ private fun PinnedHeroCard(
                 )
             }
         }
-        if (!LocalResting.current) Box(
+        if (playable) Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(14.dp)
+                .padding(KidGeometry.HERO_PLAY_INSET.dp)
                 .size(play)
+                .clip(CircleShape)
                 .background(tokens.action, CircleShape)
+                // Its own target under a thumb; on a television the card is
+                // the one focus stop and OK on it already plays.
+                .then(
+                    if (formFactor.isTv) Modifier
+                    else Modifier
+                        .clickable { newest?.let { actions.onPlay(it) } }
+                        .semantics { contentDescription = "Play ${newest?.video?.title.orEmpty()}" }
+                )
         ) {
             // Drawn, not the "▶" glyph: the font's side bearings put that mark
             // visibly off-centre in a circle this size. Same fractions as the

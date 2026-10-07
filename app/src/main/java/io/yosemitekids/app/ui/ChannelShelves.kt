@@ -157,18 +157,6 @@ internal fun channelMetrics(formFactor: FormFactor): ChannelMetrics =
  */
 data class ChannelPreview(val newCount: Int, val latest: VideoItem?)
 
-/**
- * The newest video in a channel's cache.
- *
- * The cache arrives newest-first, so the first entry is usually the answer —
- * but only usually: `publishedAt` is null for videos whose extractor had no
- * date, and a channel that re-publishes an old upload puts it at the top of
- * the listing with an old date on it. `maxByOrNull` returns the FIRST maximal
- * element, so a list with no dates at all still answers "the first one",
- * which is the behaviour the NEW badge already assumes.
- */
-internal fun newestVideo(videos: List<Video>): Video? =
-    videos.maxByOrNull { it.publishedAt ?: Long.MIN_VALUE }
 
 /**
  * How many videos have landed on a channel since this kid last looked: the

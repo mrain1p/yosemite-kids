@@ -277,6 +277,30 @@ class HubKidHomeTest {
         assertEquals(listOf("UC1"), ids(home.getJSONArray("pinned")))
     }
 
+    @Test
+    fun `a pin carries the video its play disc plays`() {
+        val empty = WhitelistEntry("UC3", "https://youtube.com/channel/UC3", "Not crawled yet", SourceKind.CHANNEL)
+        val home = setUp(
+            pins = listOf(Pin(kidId = leo, sourceId = "UC1", rank = 10), Pin(kidId = leo, sourceId = "UC3", rank = 20)),
+            more = listOf(
+                video("newestdone1", "SciShow Kids", 600, "The newest, already watched").copy(publishedAt = 3_000L),
+                video("olderopen01", "SciShow Kids", 600, "Older, not finished").copy(publishedAt = 2_000L)
+            ),
+            config = { it.copy(sources = it.sources + empty) }
+        )
+        watch("newestdone1", positionMs = 600_000, durationMs = 600_000)
+        val pins = home.home(leo, null).getJSONArray("pinned")
+        // The newest this kid has not finished - KidHome.newestToPlay, the rule
+        // the phone's circle asks - as a whole card the page can play.
+        val first = pins.getJSONObject(0)
+        assertEquals("UC1", first.getString("id"))
+        assertEquals("olderopen01", first.getJSONObject("play").getString("id"))
+        // A channel with nothing indexed has nothing to play, and the page draws no disc.
+        val second = pins.getJSONObject(1)
+        assertEquals("UC3", second.getString("id"))
+        assertTrue(second.isNull("play"))
+    }
+
     // --- what plays next ---------------------------------------------------
 
     @Test

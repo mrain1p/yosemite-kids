@@ -766,21 +766,34 @@ class MainViewModel(
     /**
      * What each channel's row on the Channels tab says beyond its name.
      *
-     * The newest video comes out of the same visibility filter every other
+     * The row's video comes out of the same visibility filter every other
      * shelf uses — a video the parent blocked, or one screening is still
      * holding, must not become the picture on a row's play button, which is
-     * the biggest "press me" on that row. Cache reads — call off-main.
+     * the biggest "press me" on that row — and it is the one a ▶ on a channel
+     * plays on every face ([newestToPlayIn]). Cache reads — call off-main.
      */
     private fun channelPreviews(visible: List<Source>): Map<String, ChannelPreview> {
         val f = kidFilter()
         return visible.associate { source ->
-            val newest = newestVideo(videoCache.load(source.id).filter(f::passes))
+            val newest = newestToPlayIn(source, f)
             source.id to ChannelPreview(
                 newCount = newVideoCount(source.id),
                 latest = newest?.let { VideoItem(it, history.progress(it.url)?.fraction) }
             )
         }
     }
+
+    /**
+     * The video a ▶ on [source] plays: its newest this kid has not finished,
+     * else its newest (KidHome.newestToPlay, the browser's own rule), from its
+     * cache through [f]. Cache and history reads — call off-main.
+     */
+    private fun newestToPlayIn(source: Source, f: KidFilter): io.yosemitekids.app.data.Video? =
+        KidHome.newestToPlay(
+            videoCache.load(source.id).filter(f::passes),
+            { it.publishedAt },
+            { history.progress(it.url)?.isFinished == true }
+        )
 
     /**
      * How many videos have landed on a source since this kid last looked. The
@@ -953,6 +966,13 @@ class MainViewModel(
         // Pins resolve against `tiles`, never against `sources` or the
         // whitelist: `tiles` is what this kid may actually see.
         val pins = withContext(Dispatchers.IO) { pinnedRow(tiles) }
+        // What each pinned card's circle plays (TV: what OK plays).
+        val pinnedNewest = withContext(Dispatchers.IO) {
+            val f = kidFilter()
+            pins.mapNotNull { p ->
+                newestToPlayIn(p.source, f)?.let { v -> p.source.id to VideoItem(v, history.progress(v.url)?.fraction) }
+            }.toMap()
+        }
         val previews = withContext(Dispatchers.IO) { channelPreviews(tiles) }
         val custom = withContext(Dispatchers.IO) { customRows(tiles) }
         val onHome = _state.value.screen == Screen.Home
@@ -963,6 +983,7 @@ class MainViewModel(
             customRows = custom.first,
             customRowTitles = custom.second,
             pinned = pins,
+            pinnedNewest = pinnedNewest,
             channelPreviews = previews,
             keepWatching = keepWatching,
             newBadges = badges,

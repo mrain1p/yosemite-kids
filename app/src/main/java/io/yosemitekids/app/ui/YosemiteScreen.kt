@@ -255,12 +255,16 @@ fun YosemiteScreen(
     // A held channel tile: one row, the heart. Its own state beside the
     // video menu's because a channel is not a video and the rows differ.
     var channelMenuFor by remember { mutableStateOf<io.yosemitekids.app.data.Source?>(null) }
+    // Held on a pinned card, the menu leads with the way into the channel:
+    // there OK and the circle play its newest video instead.
+    var channelMenuOpens by remember { mutableStateOf(false) }
     channelMenuFor?.let { source ->
         ChannelActionMenu(
             source = source,
             isFavourite = source.url in state.favouriteChannels,
             onToggleFavourite = vm::toggleFavouriteChannel,
-            onDismiss = { channelMenuFor = null }
+            onDismiss = { channelMenuFor = null },
+            onOpen = if (channelMenuOpens) { src -> vm.openChannel(src) } else null
         )
     }
     var feedMenuFor by remember { mutableStateOf<VideoItem?>(null) }
@@ -457,6 +461,8 @@ fun YosemiteScreen(
                             actions = HomeActions(
                                 onPlay = onPlay,
                                 onOpen = vm::openChannel,
+                                onPlayNewest = { src -> s.pinnedNewest[src.id]?.let(onPlay) },
+                                onHoldChannel = { src -> channelMenuOpens = true; channelMenuFor = src },
                                 onDismissKeepWatching = vm::dismissKeepWatching,
                                 onOpenMenu = { feedMenuFor = it },
                                 onOpenChannelByName = vm::openChannelByName,
@@ -547,7 +553,7 @@ fun YosemiteScreen(
                         onOpenWatchLater = vm::openWatchLater,
                         onOpenDownloads = vm::openDownloads,
                         onSort = vm::setChannelSort,
-                        onHoldChannel = { channelMenuFor = it }
+                        onHoldChannel = { channelMenuOpens = false; channelMenuFor = it }
                     )
                 }
                 s.screen is Screen.You -> Column(Modifier.fillMaxSize()) {
@@ -875,9 +881,9 @@ fun YosemiteScreen(
                             val fresh = s.videos.filter { it.progress == null }.take(12)
                             // "Newest" is the newest video the page is holding,
                             // whatever order the kid has the grid in — the card
-                            // says newest and must mean it.
-                            val newest = newestVideo(s.videos.map { it.video })
-                                ?.let { v -> s.videos.first { it.video.url == v.url } }
+                            // says newest and must mean it (KidHome.newest, the
+                            // date rule a channel's ▶ starts from too).
+                            val newest = KidHome.newest(s.videos) { it.video.publishedAt }
                             val favorite = favoriteOf(s.videos, s.watchlisted)
                             val block: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit = {
                                 val channelName = source.name

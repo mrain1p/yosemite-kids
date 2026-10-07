@@ -561,8 +561,16 @@ internal fun KidDialog(
             )
         },
         confirmButton = {},
+        // Close in the quiet text colour, as the browser's sheet draws it:
+        // the teal carries no meaning, so it is not the colour of "close".
         dismissButton = closeLabel?.let { label ->
-            { TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight()) { Text(label) } }
+            {
+                TextButton(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                    modifier = Modifier.tvFocusHighlight()
+                ) { Text(label) }
+            }
         }
     )
 }
@@ -600,6 +608,8 @@ internal fun KidMenuRow(
             onClick = onClick,
             enabled = enabled,
             shape = if (tv) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(12.dp),
+            // The plain rows' padding, so every icon in the menu sits in one column.
+            contentPadding = ButtonDefaults.TextButtonContentPadding,
             modifier = modifier.fillMaxWidth().heightIn(min = 52.dp)
                 .tvFocusHighlight(cornerRadius = if (tv) 0.dp else 12.dp),
             content = content
@@ -704,23 +714,37 @@ internal fun VideoActionMenu(
  * in :crawl), and that is all it does — no feed, no subscription, no badge.
  * Same gesture and same furniture as [VideoActionMenu] so a child who has
  * learned one has learned the other.
+ *
+ * Held on a pinned card, [onOpen] is set and the menu leads with "See all
+ * of <name>": on that card OK and the circle play the channel's newest
+ * video, so the way into the channel is here, first, and hold still means
+ * "menu" on every tile.
  */
 @Composable
 internal fun ChannelActionMenu(
     source: Source,
     isFavourite: Boolean,
     onToggleFavourite: (Source) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpen: ((Source) -> Unit)? = null
 ) {
     val firstAction = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(source) { runCatching { firstAction.requestFocus() } }
     KidDialog(title = source.name, onDismiss = onDismiss, closeLabel = "Close") {
+        if (onOpen != null) {
+            KidMenuRow(
+                KidWords.seeAllOf(source.name),
+                YosemiteIcons.Channels,
+                primary = true,
+                modifier = Modifier.focusRequester(firstAction)
+            ) { onOpen(source); onDismiss() }
+        }
         KidMenuRow(
             if (isFavourite) "Remove from favourite channels" else "Add to favourite channels",
             if (isFavourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             on = isFavourite,
-            primary = true,
-            modifier = Modifier.focusRequester(firstAction)
+            primary = onOpen == null,
+            modifier = if (onOpen == null) Modifier.focusRequester(firstAction) else Modifier
         ) { onToggleFavourite(source); onDismiss() }
     }
 }

@@ -303,6 +303,15 @@ class HubKidHome(
         )) {
             val source = byId[item.source.id] ?: continue
             val art = policy.index.state(source.entry.id)
+            // What the card's play disc plays: the channel's newest video this
+            // kid has not finished, else its newest - KidHome.newestToPlay, the
+            // rule the phone's circle and the television's OK ask too - from
+            // the rows this kid may see, as one card the page plays whole.
+            val newest = KidHome.newestToPlay(
+                source.videos.map { it.toVideo() },
+                { it.publishedAt },
+                { watched[it.url]?.isFinished == true }
+            )
             pins.put(
                 JSONObject()
                     .put("id", source.entry.id)
@@ -313,6 +322,12 @@ class HubKidHome(
                     // channel crawled before the index kept them.
                     .put("thumb", art?.avatarUrl ?: source.videos.firstOrNull()?.thumbnailUrl.orEmpty())
                     .put("banner", art?.bannerUrl.orEmpty())
+                    .put(
+                        "play",
+                        newest?.let { v ->
+                            videosJson(listOf(v to (watched[v.url]?.fraction ?: 0f)), watched, saved).getJSONObject(0)
+                        } ?: JSONObject.NULL
+                    )
             )
         }
         out.put("pinned", pins)
