@@ -22,6 +22,10 @@ object ConfigEvents {
  * every read here is bounded and connections run on a fixed pool: an
  * unbounded header, body or thread count is a remote crash of the kids' TV
  * that needs no credential at all.
+ *
+ * [handle] reads and bounds a request — every limit on the request itself is
+ * applied there, before any route or token is looked at — then [Route] says
+ * what is answered and whether before the token, and [serve] answers it.
  */
 class LanServer(
     private val configStore: ConfigStore,
@@ -181,6 +185,101 @@ class LanServer(
         port = 0
     }
 
+    /**
+     * Every (method, path) this server answers, and whether it answers a
+     * caller holding no token.
+     *
+     * Three are open. `POST /sync-now` carries nothing and grants nothing, so
+     * the worst a forged one buys is an early sync. `POST /pair-request` and
+     * `GET /pair-status` are the pairing door's two halves, asking and
+     * checking: approval on an admin's phone (or [pairVerdict]'s bootstrap)
+     * is the security, not the route. Everything else is answered only after
+     * [handle] has matched X-Token against an approved phone — one gate,
+     * applied by the dispatcher, so no route can be written above it by being
+     * a few lines too high in a file.
+     *
+     * An enum and an exhaustive `when` in [serve], not a map of handlers: a
+     * map literal with two equal keys silently keeps the last, a map of
+     * lambdas needs the server (and so a Context) before a test can read it,
+     * and nothing makes every key have a handler. Here a route with no arm
+     * does not compile, LanRouteTest pins the open set on the JVM, and guard
+     * 105 holds the shape around them.
+     *
+     * The body cap is deliberately not read from here. It is a bound on any
+     * method to /index, applied before a route is looked up, and a bound is
+     * not a route decision: read from a Route, a PUT to /index would be
+     * capped at a megabyte instead of eight.
+     */
+    internal enum class Route(val method: String, val path: String, val open: Boolean = false) {
+        POST_SYNC_NOW("POST", "/sync-now", open = true),
+        POST_PAIR_REQUEST("POST", "/pair-request", open = true),
+        GET_PAIR_STATUS("GET", "/pair-status", open = true),
+        GET_PAIR_PENDING("GET", "/pair-pending"),
+        POST_PAIR_APPROVE("POST", "/pair-approve"),
+        POST_PAIR_DENY("POST", "/pair-deny"),
+        GET_STATS("GET", "/stats"),
+        GET_LOOKS("GET", "/looks"),
+        GET_WATCHSTATE("GET", "/watchstate"),
+        POST_WATCHSTATE("POST", "/watchstate"),
+        GET_VERDICTS("GET", "/verdicts"),
+        POST_VERDICTS("POST", "/verdicts"),
+        GET_USAGE("GET", "/usage"),
+        POST_USAGE("POST", "/usage"),
+        GET_INDEX_STATUS("GET", "/index-status"),
+        GET_INDEX("GET", "/index"),
+        POST_INDEX("POST", "/index"),
+        GET_ADMINS("GET", "/admins"),
+        POST_ADMIN_REVOKE("POST", "/admin-revoke"),
+        POST_ADMIN_LEAVE("POST", "/admin-leave"),
+        GET_STATUS("GET", "/status"),
+        GET_CONFIG("GET", "/config"),
+        POST_CONFIG("POST", "/config"),
+        POST_PLAYER("POST", "/player"),
+        POST_PLAY("POST", "/play"),
+        POST_JOIN_HUB("POST", "/join-hub"),
+        POST_LEAVE_HUB("POST", "/leave-hub"),
+        POST_GRANT("POST", "/grant"),
+        POST_CHECK_UPDATES("POST", "/check-updates");
+
+        companion object {
+            private val byKey = entries.associateBy { "${it.method} ${it.path}" }
+
+            /**
+             * The same answer as `method == M && path == P` for each entry: the
+             * request line is split on spaces, so neither half can hold one and
+             * the key splits back only one way. Case-sensitive, as `==` is.
+             */
+            fun of(method: String, path: String): Route? = byKey["$method $path"]
+        }
+    }
+
+    /**
+     * One request after [handle] has framed and bounded it: what a route may
+     * read, and the three things it may do. Built from handle()'s own local
+     * functions, so every bound on the socket stays where it was written and
+     * the socket itself never leaves handle().
+     *
+     * [serve] is an extension on this, so inside it these names win over a
+     * LanServer member of the same name. None exists; one added later (a
+     * `respond`, a `target`) would be shadowed there, not called.
+     */
+    private class Exchange(
+        val target: String,
+        val reqToken: String?,
+        val contentType: String,
+        val hasOrigin: Boolean,
+        private val callerOf: () -> String,
+        private val respondTo: (Int, String) -> Unit,
+        private val bodyOf: () -> String,
+        private val discard: () -> Unit
+    ) {
+        /** Read off the socket only when a route asks: the two throttled open ones. */
+        val callerAddress: String get() = callerOf()
+        fun respond(code: Int, text: String) = respondTo(code, text)
+        fun readBody(): String = bodyOf()
+        fun discardBody() = discard()
+    }
+
     private fun handle(client: Socket) = client.use { sock ->
         // See REQUEST_DEADLINE_MS: soTimeout bounds one read, this bounds the
         // request. Past it the next read throws the same SocketTimeoutException
@@ -334,88 +433,17 @@ class LanServer(
             deadline += contentLength * 1_000_000_000L / MIN_BODY_BYTES_PER_SECOND
         }
 
-        // "Something changed, come and look." Carries no data and grants
-        // nothing: this device then runs the reconcile it would have run on its
-        // own timer, pulling from peers it already trusts, authenticating as it
-        // always does. So the worst a forged nudge achieves is an early sync.
-        //
-        // Unauthenticated by necessity — a hub has no credential on a device
-        // and deliberately never gets one. It is the component most exposed by
-        // design (a NAS, eventually reachable from outside), so it must not be
-        // able to command devices; it may only ask them to check in. That is
-        // why this is a nudge and not the hub pushing config.
-        if (method == "POST" && path == "/sync-now") {
-            val caller = sock.inetAddress?.hostAddress ?: "?"
-            val now = System.currentTimeMillis()
-            val verdict = nudgeVerdict(
-                hasOrigin, contentType, now - (syncNudgeAt[caller] ?: Long.MIN_VALUE / 2)
-            )
-            if (verdict != 200) {
-                discardBody()
-                respond(verdict, if (verdict == 429) "slow down" else "forbidden"); return
-            }
-            syncNudgeAt[caller] = now
-            if (syncNudgeAt.size > 256) syncNudgeAt.clear()
-            discardBody()
-            // Answered before the sweep runs, not after: the caller is telling
-            // us, not waiting on us, and a hub blocking on one asleep TV would
-            // delay the nudge to every other device behind it.
-            respond(200, "ok")
-            onSyncRequested()
-            return
-        }
-
-        // Unauthenticated pairing endpoints: requesting is open (approval is the
-        // security), so a photographed QR grants nothing by itself.
-        if (method == "POST" && path == "/pair-request") {
-            // Drive-by defence and the per-address throttle, decided by
-            // pairGate (see its KDoc): a browser on the LAN cannot reach the
-            // admin slot, and a loop cannot churn the five pending slots.
-            val caller = sock.inetAddress?.hostAddress ?: "?"
-            val now = System.currentTimeMillis()
-            val gate = pairGate(hasOrigin, contentType, now - (pairRequestAt[caller] ?: 0L))
-            if (gate != 200) {
-                discardBody()
-                respond(gate, if (gate == 429) "slow down" else "forbidden"); return
-            }
-            pairRequestAt[caller] = now
-            if (pairRequestAt.size > 256) pairRequestAt.clear()
-            val json = runCatching { JSONObject(readBody()) }.getOrNull()
-            val phoneToken = json?.optString("token").orEmpty()
-            val phoneName = json?.optString("name").orEmpty().ifEmpty { "Phone" }
-            if (!isPairToken(phoneToken)) {
-                respond(400, "bad token"); return
-            }
-            // One decision at a time: two requests racing through the
-            // empty-approved check would otherwise both bootstrap as admin.
-            // pairVerdict decides; this block only carries out what it said,
-            // and the window is read on the verdict's own line (guard 89).
-            val verdict = synchronized(pairingStore) {
-                pairVerdict(phoneToken, pairingStore.approvedPhones().keys, PairingWindow.isOpen()).also { v ->
-                    when (v) {
-                        PairVerdict.PENDING -> pairingStore.addPendingRequest(phoneToken, phoneName)
-                        PairVerdict.BOOTSTRAP -> {
-                            pairingStore.approvePhone(phoneToken, phoneName.take(40))
-                            // Accepting an admin makes this device a managed (kid) one.
-                            pairingStore.setRole(PairingStore.Role.KID)
-                        }
-                        PairVerdict.KNOWN, PairVerdict.CLOSED -> Unit
-                    }
-                }
-            }
-            respond(200, JSONObject().put("status", verdict.wire).toString())
-            return
-        }
-        if (method == "GET" && path == "/pair-status") {
-            val me = Regex("me=([0-9a-f]{32})").find(target)?.groupValues?.get(1)
-            val status = when {
-                me == null -> "unknown"
-                pairingStore.isApproved(me) -> "approved"
-                me in pairingStore.pendingRequests() -> "pending"
-                else -> "unknown"
-            }
-            respond(200, JSONObject().put("status", status).toString())
-            return
+        // The route, and whether it answers before the token: see Route. A
+        // method or path it does not know is not open, so it meets the gate
+        // and then a 404, the order this always had.
+        val route = Route.of(method, path)
+        val ex = Exchange(
+            target, reqToken, contentType, hasOrigin,
+            callerOf = { sock.inetAddress?.hostAddress ?: "?" },
+            respondTo = ::respond, bodyOf = ::readBody, discard = ::discardBody
+        )
+        if (route != null && route.open) {
+            ex.serve(route); return
         }
 
         // Everything else requires an approved phone token.
@@ -423,15 +451,110 @@ class LanServer(
             discardBody()
             respond(403, "forbidden"); return
         }
-        when {
-            method == "GET" && path == "/pair-pending" -> {
+        if (route == null) respond(404, "not found") else ex.serve(route)
+    }
+
+    /**
+     * Answers [route]. [handle] calls this for a [Route.open] route before the
+     * token is looked at, and for every other route only once the token has
+     * passed: nothing in here checks one. The `when` is exhaustive, so a
+     * [Route] with no arm does not compile.
+     */
+    private fun Exchange.serve(route: Route) {
+        when (route) {
+            // "Something changed, come and look." Carries no data and grants
+            // nothing: this device then runs the reconcile it would have run on its
+            // own timer, pulling from peers it already trusts, authenticating as it
+            // always does. So the worst a forged nudge achieves is an early sync.
+            //
+            // Unauthenticated by necessity — a hub has no credential on a device
+            // and deliberately never gets one. It is the component most exposed by
+            // design (a NAS, eventually reachable from outside), so it must not be
+            // able to command devices; it may only ask them to check in. That is
+            // why this is a nudge and not the hub pushing config.
+            Route.POST_SYNC_NOW -> {
+                val caller = callerAddress
+                val now = System.currentTimeMillis()
+                val verdict = nudgeVerdict(
+                    hasOrigin, contentType, now - (syncNudgeAt[caller] ?: Long.MIN_VALUE / 2)
+                )
+                if (verdict != 200) {
+                    discardBody()
+                    respond(verdict, if (verdict == 429) "slow down" else "forbidden"); return
+                }
+                syncNudgeAt[caller] = now
+                if (syncNudgeAt.size > 256) syncNudgeAt.clear()
+                discardBody()
+                // Answered before the sweep runs, not after: the caller is telling
+                // us, not waiting on us, and a hub blocking on one asleep TV would
+                // delay the nudge to every other device behind it.
+                respond(200, "ok")
+                onSyncRequested()
+                return
+            }
+
+            // Unauthenticated pairing endpoints: requesting is open (approval is the
+            // security), so a photographed QR grants nothing by itself.
+            Route.POST_PAIR_REQUEST -> {
+                // Drive-by defence and the per-address throttle, decided by
+                // pairGate (see its KDoc): a browser on the LAN cannot reach the
+                // admin slot, and a loop cannot churn the five pending slots.
+                val caller = callerAddress
+                val now = System.currentTimeMillis()
+                val gate = pairGate(hasOrigin, contentType, now - (pairRequestAt[caller] ?: 0L))
+                if (gate != 200) {
+                    discardBody()
+                    respond(gate, if (gate == 429) "slow down" else "forbidden"); return
+                }
+                pairRequestAt[caller] = now
+                if (pairRequestAt.size > 256) pairRequestAt.clear()
+                val json = runCatching { JSONObject(readBody()) }.getOrNull()
+                val phoneToken = json?.optString("token").orEmpty()
+                val phoneName = json?.optString("name").orEmpty().ifEmpty { "Phone" }
+                if (!isPairToken(phoneToken)) {
+                    respond(400, "bad token"); return
+                }
+                // One decision at a time: two requests racing through the
+                // empty-approved check would otherwise both bootstrap as admin.
+                // pairVerdict decides; this block only carries out what it said,
+                // and the window is read on the verdict's own line (guard 89).
+                val verdict = synchronized(pairingStore) {
+                    pairVerdict(phoneToken, pairingStore.approvedPhones().keys, PairingWindow.isOpen()).also { v ->
+                        when (v) {
+                            PairVerdict.PENDING -> pairingStore.addPendingRequest(phoneToken, phoneName)
+                            PairVerdict.BOOTSTRAP -> {
+                                pairingStore.approvePhone(phoneToken, phoneName.take(40))
+                                // Accepting an admin makes this device a managed (kid) one.
+                                pairingStore.setRole(PairingStore.Role.KID)
+                            }
+                            PairVerdict.KNOWN, PairVerdict.CLOSED -> Unit
+                        }
+                    }
+                }
+                respond(200, JSONObject().put("status", verdict.wire).toString())
+                return
+            }
+            Route.GET_PAIR_STATUS -> {
+                val me = Regex("me=([0-9a-f]{32})").find(target)?.groupValues?.get(1)
+                val status = when {
+                    me == null -> "unknown"
+                    pairingStore.isApproved(me) -> "approved"
+                    me in pairingStore.pendingRequests() -> "pending"
+                    else -> "unknown"
+                }
+                respond(200, JSONObject().put("status", status).toString())
+                return
+            }
+
+            // Everything below is reached only through handle()'s token gate.
+            Route.GET_PAIR_PENDING -> {
                 val arr = org.json.JSONArray()
                 pairingStore.pendingRequests().forEach { (token, name) ->
                     arr.put(JSONObject().put("token", token).put("name", name))
                 }
                 respond(200, arr.toString())
             }
-            method == "POST" && path == "/pair-approve" -> {
+            Route.POST_PAIR_APPROVE -> {
                 val t = Regex("token=([0-9a-f]{32})").find(target)?.groupValues?.get(1)
                 val name = pairingStore.pendingRequests()[t]
                 if (t != null && name != null) {
@@ -439,32 +562,32 @@ class LanServer(
                     respond(200, "approved")
                 } else respond(400, "unknown request")
             }
-            method == "POST" && path == "/pair-deny" -> {
+            Route.POST_PAIR_DENY -> {
                 val t = Regex("token=([0-9a-f]{32})").find(target)?.groupValues?.get(1)
                 if (t != null) {
                     pairingStore.denyRequest(t)
                     respond(200, "denied")
                 } else respond(400, "bad token")
             }
-            method == "GET" && path == "/stats" -> {
+            Route.GET_STATS -> {
                 // A shared TV has one kid on screen but several in the family;
                 // the phone names which one's day it wants to see.
                 val profileId = Regex("profile=([0-9a-f]{8})").find(target)?.groupValues?.get(1)
                 respond(200, statsProvider(profileId))
             }
-            method == "GET" && path == "/looks" -> respond(200, looksProvider())
-            method == "GET" && path == "/watchstate" -> respond(200, watchStateProvider())
-            method == "POST" && path == "/watchstate" -> {
+            Route.GET_LOOKS -> respond(200, looksProvider())
+            Route.GET_WATCHSTATE -> respond(200, watchStateProvider())
+            Route.POST_WATCHSTATE -> {
                 if (watchStateMerger(readBody())) respond(200, "merged")
                 else respond(400, "bad watch state")
             }
-            method == "GET" && path == "/verdicts" -> respond(200, verdictsProvider())
-            method == "POST" && path == "/verdicts" -> {
+            Route.GET_VERDICTS -> respond(200, verdictsProvider())
+            Route.POST_VERDICTS -> {
                 if (verdictsMerger(readBody())) respond(200, "merged")
                 else respond(400, "bad verdicts")
             }
-            method == "GET" && path == "/usage" -> respond(200, usageProvider())
-            method == "POST" && path == "/usage" -> {
+            Route.GET_USAGE -> respond(200, usageProvider())
+            Route.POST_USAGE -> {
                 // Bounded like every other body here (MAX_BODY_BYTES above),
                 // and bounded again by UsageLedger.MAX_CELLS inside the
                 // merger, which refuses rather than truncating so this can
@@ -472,13 +595,13 @@ class LanServer(
                 if (usageMerger(readBody())) respond(200, "merged")
                 else respond(400, "bad usage")
             }
-            method == "GET" && path == "/index-status" -> respond(200, indexStatusProvider())
-            method == "GET" && path == "/index" -> {
+            Route.GET_INDEX_STATUS -> respond(200, indexStatusProvider())
+            Route.GET_INDEX -> {
                 val id = Regex("source=([A-Za-z0-9_-]{1,$MAX_SOURCE_ID_CHARS})").find(target)?.groupValues?.get(1)
                 val json = id?.let(indexSourceProvider)
                 if (json != null) respond(200, json) else respond(404, "unknown source")
             }
-            method == "POST" && path == "/index" -> {
+            Route.POST_INDEX -> {
                 // Bounded id: it becomes a filename, and an admin token must
                 // not be able to mint arbitrarily long ones (or arbitrarily many).
                 val id = Regex("source=([A-Za-z0-9_-]{1,$MAX_SOURCE_ID_CHARS})").find(target)?.groupValues?.get(1)
@@ -493,14 +616,14 @@ class LanServer(
                     else respond(400, "bad index payload")
                 }
             }
-            method == "GET" && path == "/admins" -> {
+            Route.GET_ADMINS -> {
                 val arr = org.json.JSONArray()
                 pairingStore.approvedPhones().forEach { (token, name) ->
                     arr.put(JSONObject().put("token", token).put("name", name))
                 }
                 respond(200, arr.toString())
             }
-            method == "POST" && path == "/admin-revoke" -> {
+            Route.POST_ADMIN_REVOKE -> {
                 val t = Regex("token=([0-9a-f]{32})").find(target)?.groupValues?.get(1)
                 when {
                     t == null -> respond(400, "bad token")
@@ -516,14 +639,18 @@ class LanServer(
             // The phone unpairing from this device: drop its own approval so
             // it can't keep administering a TV it no longer lists. Refused
             // while it is the only admin — that would strand the device.
-            method == "POST" && path == "/admin-leave" -> {
+            Route.POST_ADMIN_LEAVE -> {
                 if (pairingStore.approvedPhones().size <= 1) respond(409, "last admin")
                 else {
-                    pairingStore.revokePhone(reqToken)
+                    // handle() refused a missing token before any route that
+                    // is not open; if this ever ran without one it would throw,
+                    // the worker would close the socket, and nothing would be
+                    // revoked.
+                    pairingStore.revokePhone(checkNotNull(reqToken))
                     respond(200, "left")
                 }
             }
-            method == "GET" && path == "/status" -> respond(
+            Route.GET_STATUS -> respond(
                 200,
                 JSONObject()
                     .put("hash", ConfigJson.fingerprint(configStore.load()))
@@ -561,8 +688,8 @@ class LanServer(
             // config while this device still holds the family's full one (blocks,
             // safe-list, channels, rules). Serving it back means a reinstall costs
             // one re-pair, not the curation history.
-            method == "GET" && path == "/config" -> respond(200, configStore.rawJson())
-            method == "POST" && path == "/config" -> {
+            Route.GET_CONFIG -> respond(200, configStore.rawJson())
+            Route.POST_CONFIG -> {
                 val body = readBody()
                 // Merged, not replaced. This used to overwrite the file, so
                 // two parents pushing to the same TV meant one of them lost
@@ -593,7 +720,7 @@ class LanServer(
                     )
                 } else respond(400, "bad config")
             }
-            method == "POST" && path == "/player" -> {
+            Route.POST_PLAYER -> {
                 val cmd = Regex("cmd=(pause|play)").find(target)?.groupValues?.get(1)
                 when {
                     cmd == null -> respond(400, "bad command")
@@ -604,7 +731,7 @@ class LanServer(
             // "Play this on the TV": the parent picked a video on their phone.
             // The device decides whether it may play (blocks, kid visibility)
             // — the phone only asks. 409 = refused or nothing to show it on.
-            method == "POST" && path == "/play" -> {
+            Route.POST_PLAY -> {
                 val json = runCatching { JSONObject(readBody()) }.getOrNull()
                 val req = json?.let {
                     RemotePlayerControl.PlayRequest(
@@ -633,7 +760,7 @@ class LanServer(
             // reconcile in MainViewModel is gated only on the paired list
             // being non-empty, never on role or device kind, so a TV that
             // has one starts syncing with no new sync code anywhere.
-            method == "POST" && path == "/join-hub" -> {
+            Route.POST_JOIN_HUB -> {
                 val body = readBody()
                 val hub = runCatching { JSONObject(body) }.getOrNull()
                 val host = hub?.optString("host").orEmpty().trim()
@@ -665,7 +792,7 @@ class LanServer(
             // The other direction, so removing a hub on the phone can undo
             // this rather than leaving every TV pointed at a box that is no
             // longer there.
-            method == "POST" && path == "/leave-hub" -> {
+            Route.POST_LEAVE_HUB -> {
                 discardBody()
                 val hubs = pairingStore.paired().filter { it.isHub }
                 hubs.forEach { pairingStore.removePaired(it.key) }
@@ -678,7 +805,7 @@ class LanServer(
                 // hub still initiates nothing (guard 7).
                 hubs.forEach { hub -> LanPushScope.scope.launch { LanClient.leave(hub) } }
             }
-            method == "POST" && path == "/grant" -> {
+            Route.POST_GRANT -> {
                 val minutes = Regex("minutes=(\\d+)").find(target)?.groupValues?.get(1)?.toIntOrNull()
                 val profileId = Regex("profile=([0-9a-f]{8})").find(target)?.groupValues?.get(1)
                 // The fast path of a tap the config also carries: the same id,
@@ -707,11 +834,10 @@ class LanServer(
             // The body is ignored and drained (an old client might send `{}`).
             // Rate limit: one in flight per device (RemoteUpdate's gate); a
             // second request during a download answers {"status":"busy"}.
-            method == "POST" && path == "/check-updates" -> {
+            Route.POST_CHECK_UPDATES -> {
                 discardBody()
                 respond(200, onUpdateRequested())
             }
-            else -> respond(404, "not found")
         }
     }
 

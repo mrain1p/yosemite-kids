@@ -25,7 +25,7 @@ only after this page has said which one, and open a slice, not the whole.
 | A kid-facing screen or shelf | `core/.../ui/KidSurface.kt` for the declaration, `core/.../ui/HomeSections.kt` for the home rows | `app/.../ui/HomeShelves.kt` (Android) and `hub/.../HubKidHome.kt` + `kid.html` (browser) |
 | A colour, size or word a child sees | `core/.../ui/DesignTokens.kt`, `KidWords.kt` | Never a literal in `:app` or `kid.html` (guards 36, 48, 61, 63) |
 | A config field | `.claude/skills/yosemite-kids-sync` §4, then `core/.../data/Whitelist.kt`, `ConfigJson.kt`, `ConfigStamp.kt`, `ConfigMerge.kt` | The four canonical tests in `core/src/test` |
-| A LAN or hub route | `docs/LAN-API.md` (the contract) | `app/.../data/LanServer.kt` `LanServer.handle`, `hub/.../HubServer.kt`; guards 14, 22, 29, 30, 41 |
+| A LAN or hub route | `docs/LAN-API.md` (the contract) | `app/.../data/LanServer.kt` (`LanServer.Route` and `serve`), `hub/.../HubServer.kt`; guards 14, 22, 29, 30, 41, 105 |
 | A route the kid's browser calls | `docs/LAN-API.md` "The kid's routes" | `hub/.../HubKidServer.kt` registers it, `HubKidHome.kt` answers it; every one calls `watching(ex)`. Guards 57 (the route list), 59 (the cookie), 60 (fails closed), 61 (the page draws, it does not decide) |
 | The crawl | `docs/ARCHITECTURE.md` "Where to change what" | `crawl/.../IndexCrawlRun.kt` (a channel's videos, gone-handling, backoff), `PlaylistCrawlRun.kt` (its playlists), `hub/.../HubCrawl.kt` (the loop, the pause file, standing aside while a child watches). Guard 72 holds the pace |
 | A playlist | `crawl/.../PlaylistCrawlRun.kt` + `ChannelIndex.savePlaylists` | `hub/.../HubKidHome.kt` `playlistsFor`, the `/kid/playlists` and `/kid/playlist` routes, `app/.../ui/PlaylistShelves.kt` |

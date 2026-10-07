@@ -1510,7 +1510,7 @@ class HubServer(
          * it, and then it belongs above. The other two are still refusals —
          * `/watchstate` and `/stats` are device state, not family policy.
          *
-         * This is `LanServer.handle`'s route list minus the ones this file
+         * This is `LanServer.Route`'s paths minus the ones this file
          * registers, and a guard in `scripts/check.*` holds it there: a route
          * added to a device and not thought about here would go quietly back
          * to being answered with the page.

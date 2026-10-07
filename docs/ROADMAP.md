@@ -1620,7 +1620,13 @@ machine for `HubTokens` and `HubBrowsers`;
 `KidCap` read by `:app` instead of three private constants (and `SAVED_MAX`
 either applied or deleted); `KidSurface.emptyText` read by `:app`;
 `KidSurface.forTv()` wired into what builds the rail; `Pairing.kt` split
-along its five responsibilities with `LanServer.handle` as a route table;
+along its seams with `LanServer.handle` as a route table — **done** (4f800a6
+and the commit carrying this note: seven files, moved byte for byte;
+`LanServer.Route` lists every route and whether it answers before the token,
+LanRouteTest pins the three open ones and guard 105 the shape; deliberately
+left, the arms stay one exhaustive `when` in `serve()` rather than a function
+per route, which would re-indent every body and change nothing about the
+gate);
 `CHANNEL_LAYOUT_PLAYLISTS` retired; a guard for a KDoc detached from its
 declaration (10.15 moved the displaced ones; the fifteen comment-on-KDoc
 pairs left are file-level notes or same-declaration splits, and the guard

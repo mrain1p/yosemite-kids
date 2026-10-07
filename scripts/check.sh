@@ -3330,11 +3330,14 @@ the code is about to file something under a key nothing reads."
 #     is read on the same line as the verdict on purpose: that is how this
 #     line-based check knows the one is the other's argument.
 lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
-# The slice is printed only once the end marker is seen: without it awk ran
-# to the end of the file, took in pairVerdict's own declaration and answered
-# for (a) whatever the route did, while the PowerShell half failed as blind.
-pr_branch=$(awk -v a="path == ${q}/pair-request${q}" -v b="path == ${q}/pair-status${q}" 'index($0, a) { f = 1 } f && index($0, b) { e = 1; exit } f { s = s $0 "\n" } END { if (e) printf "%s", s }' "$lansrv")
-[ -n "$pr_branch" ] || guard_fail "guard 89 cannot find the /pair-request branch in $lansrv; it is blind."
+# The slice is the POST_PAIR_REQUEST arm of LanServer.serve: from its
+# `Route.POST_PAIR_REQUEST ->` up to the next arm, or the close of the
+# `when`, whichever comes first. It is printed only once that end is seen:
+# without it awk ran to the end of the file, took in pairVerdict's own
+# declaration and answered for (a) whatever the route did, while the
+# PowerShell half failed as blind.
+pr_branch=$(awk 'index($0, "Route.POST_PAIR_REQUEST ->") { f = 1; s = $0 "\n"; next } f && (/^            Route[.]/ || /^        }/) { e = 1; exit } f { s = s $0 "\n" } END { if (e) printf "%s", s }' "$lansrv")
+[ -n "$pr_branch" ] || guard_fail "guard 89 cannot find the /pair-request arm (Route.POST_PAIR_REQUEST) in $lansrv; it is blind."
 grep -qF "pairVerdict(" <<<"$pr_branch" ||
   guard_fail "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
 window_reads=$(grep -rnF --include=*.kt "PairingWindow.isOpen(" app/src/main | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
@@ -3638,6 +3641,45 @@ case "$rec95" in *"compareAndSet("*) guard_fail "ConfigSync.reconcile claims the
 nudge95=$(grep -v '^[[:space:]]*//' "$ls95" | grep -F "nudged = true" || true)
 [ -n "$nudge95" ] ||
   guard_fail "the nudge path no longer says it is a nudge (nudged = true in LanServers' onSyncRequested). Without it a nudge that lands mid-sweep is dropped, exactly as before."
+
+# 105. A device answers from one route table, and only the table's open routes come before the token.
+#     LanServer.handle answered twenty-nine routes from one long `when`, and
+#     three of them were open to every device on the LAN only because they sat
+#     above the token check in the file. Nothing said which three: a branch
+#     added a few lines too high was an unauthenticated route that read like
+#     any other. Since ROADMAP 10.8 every route is a LanServer.Route that says
+#     whether it is open; handle() frames and bounds a request and applies the
+#     one gate, and serve() answers. LanRouteTest states which three are open,
+#     and the compiler holds every Route to an arm in serve(). This holds the
+#     shape around them: (a) handle() looks the request up in Route; (b)
+#     nothing is answered outside it - the one `path ==` left in LanServer.kt
+#     is the body cap, a bound and not a route; (c) the token is checked on
+#     one line, after the open routes are served and before the rest are; (d)
+#     the test exists.
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+handle105=$(awk 'index($0, "    private fun handle(client: Socket)") == 1 { f = 1 } f { print } f && /^    }[[:space:]]*$/ { exit }' "$lansrv" 2>/dev/null || true)
+[ -n "$handle105" ] || guard_fail "guard 105 cannot find LanServer.handle in $lansrv; it is blind."
+#    (a)
+grep -qF "Route.of(method, path)" <<<"$handle105" ||
+  guard_fail "LanServer.handle no longer looks the request up in LanServer.Route. Every route is declared there with whether it answers before the token; a branch in handle() is a route nobody declared."
+#    (b)
+stray105=$(grep -nF "path == ${q}/" "$lansrv" | grep -vF "val bodyCap = if (path == ${q}/index${q})" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
+[ -z "$stray105" ] ||
+  guard_fail "LanServer.kt answers a path outside LanServer.Route:
+$stray105
+Declare it as a Route entry - open = false unless it is the nudge or the pairing door - and give it an arm in serve(), behind the one token check."
+#    (c)
+gate105=$(grep -nF "if (reqToken == null || !pairingStore.isApproved(reqToken))" <<<"$handle105" | cut -d: -f1 | head -1 || true)
+open105=$(grep -nF "route.open" <<<"$handle105" | cut -d: -f1 | head -1 || true)
+rest105=$(grep -nF "else ex.serve(route)" <<<"$handle105" | cut -d: -f1 | head -1 || true)
+n_gate105=$(grep -cF "!pairingStore.isApproved(reqToken)" "$lansrv" || true)
+if [ "$n_gate105" != "1" ] || [ -z "$gate105" ] || [ -z "$open105" ] || [ -z "$rest105" ] || [ "$open105" -ge "$gate105" ] || [ "$gate105" -ge "$rest105" ]; then
+  guard_fail "LanServer.handle must serve the Route.open routes, then check the token on one line (if (reqToken == null || !pairingStore.isApproved(reqToken))), then serve the rest (else ex.serve(route)) - in that order, once each. Any other order answers an authenticated route before the token, or leaves a second gate a reader will trust instead of the first."
+fi
+#    (d)
+route_test105=app/src/test/java/io/yosemitekids/app/LanRouteTest.kt
+[ -f "$route_test105" ] && grep -qF "Route.entries" "$route_test105" ||
+  guard_fail "$route_test105 is missing or no longer reads Route.entries. Which routes answer before the token is a value, and a test states it."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

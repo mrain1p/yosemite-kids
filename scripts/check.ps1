@@ -3695,12 +3695,14 @@ if ($idsMiss.Count -gt 0) {
 #     the one is the other's argument.)
 # Case-sensitive throughout (.Contains, -cnotmatch), as grep is.
 $pairing89 = @(Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt")
+# The slice is the POST_PAIR_REQUEST arm of LanServer.serve, up to the next
+# arm or the close of the `when`; no end found is blind, as in check.sh.
 $prStart89 = -1; $prEnd89 = -1
 for ($i = 0; $i -lt $pairing89.Count; $i++) {
-    if ($prStart89 -lt 0 -and $pairing89[$i].Contains('path == "/pair-request"')) { $prStart89 = $i; continue }
-    if ($prStart89 -ge 0 -and $pairing89[$i].Contains('path == "/pair-status"')) { $prEnd89 = $i; break }
+    if ($prStart89 -lt 0) { if ($pairing89[$i].Contains('Route.POST_PAIR_REQUEST ->')) { $prStart89 = $i }; continue }
+    if ($pairing89[$i] -cmatch '^            Route\.' -or $pairing89[$i] -cmatch '^        \}') { $prEnd89 = $i; break }
 }
-if ($prStart89 -lt 0 -or $prEnd89 -lt 0) { Fail-Guard "guard 89 cannot find the /pair-request branch in LanServer.kt; it is blind." }
+if ($prStart89 -lt 0 -or $prEnd89 -lt 0) { Fail-Guard "guard 89 cannot find the /pair-request arm (Route.POST_PAIR_REQUEST) in LanServer.kt; it is blind." }
 $prBranch89 = ($pairing89[$prStart89..($prEnd89 - 1)] -join "`n")
 if (-not $prBranch89.Contains('pairVerdict(')) {
     Fail-Guard "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
@@ -4069,6 +4071,49 @@ if ($rec95.Contains("compareAndSet(")) {
 $nudge95 = @(Get-Content "app/src/main/java/io/yosemitekids/app/ui/LanServers.kt" | Where-Object { $_ -notmatch '^\s*//' -and $_.Contains("nudged = true") })
 if ($nudge95.Count -eq 0) {
     Fail-Guard "the nudge path no longer says it is a nudge (nudged = true in LanServers' onSyncRequested). Without it a nudge that lands mid-sweep is dropped, exactly as before."
+}
+
+# 105. A device answers from one route table, and only the table's open routes come before the token.
+#     (Same paragraph as check.sh: every route is a LanServer.Route that says
+#     whether it is open; handle() frames and bounds a request and applies the
+#     one gate between the open routes and the rest; serve() answers, and
+#     LanRouteTest states the open set. (a) handle() looks the request up in
+#     Route; (b) the one `path ==` left in LanServer.kt is the body cap; (c)
+#     one gate, after the open routes and before the rest; (d) the test.)
+# Case-sensitive throughout (.Contains, -cmatch), as grep is.
+$lanSrvPath105 = "app/src/main/java/io/yosemitekids/app/data/LanServer.kt"
+$lanSrv105 = @(if (Test-Path $lanSrvPath105) { Get-Content $lanSrvPath105 })
+$h105s = -1; $h105e = -1
+for ($i = 0; $i -lt $lanSrv105.Count; $i++) {
+    if ($h105s -lt 0) { if ($lanSrv105[$i].StartsWith('    private fun handle(client: Socket)')) { $h105s = $i } }
+    if ($h105s -ge 0 -and $lanSrv105[$i] -cmatch '^    \}\s*$') { $h105e = $i; break }
+}
+if ($h105s -lt 0 -or $h105e -lt 0) { Fail-Guard "guard 105 cannot find LanServer.handle in $lanSrvPath105; it is blind." }
+$handle105 = @($lanSrv105[$h105s..$h105e])
+#    (a)
+if (-not (($handle105 -join "`n").Contains('Route.of(method, path)'))) {
+    Fail-Guard "LanServer.handle no longer looks the request up in LanServer.Route. Every route is declared there with whether it answers before the token; a branch in handle() is a route nobody declared."
+}
+#    (b)
+$stray105 = @($lanSrv105 | Where-Object { $_.Contains('path == "/') -and -not $_.Contains('val bodyCap = if (path == "/index")') -and $_ -cnotmatch '^\s*(//|\*|/\*)' })
+if ($stray105.Count -gt 0) {
+    Fail-Guard "LanServer.kt answers a path outside LanServer.Route: $(($stray105 | ForEach-Object { $_.Trim() }) -join '; '). Declare it as a Route entry - open = false unless it is the nudge or the pairing door - and give it an arm in serve(), behind the one token check."
+}
+#    (c)
+$gate105 = -1; $open105 = -1; $rest105 = -1
+for ($j = 0; $j -lt $handle105.Count; $j++) {
+    if ($gate105 -lt 0 -and $handle105[$j].Contains('if (reqToken == null || !pairingStore.isApproved(reqToken))')) { $gate105 = $j }
+    if ($open105 -lt 0 -and $handle105[$j].Contains('route.open')) { $open105 = $j }
+    if ($rest105 -lt 0 -and $handle105[$j].Contains('else ex.serve(route)')) { $rest105 = $j }
+}
+$nGate105 = @($lanSrv105 | Where-Object { $_.Contains('!pairingStore.isApproved(reqToken)') }).Count
+if ($nGate105 -ne 1 -or $gate105 -lt 0 -or $open105 -lt 0 -or $rest105 -lt 0 -or $open105 -ge $gate105 -or $gate105 -ge $rest105) {
+    Fail-Guard "LanServer.handle must serve the Route.open routes, then check the token on one line (if (reqToken == null || !pairingStore.isApproved(reqToken))), then serve the rest (else ex.serve(route)) - in that order, once each. Any other order answers an authenticated route before the token, or leaves a second gate a reader will trust instead of the first."
+}
+#    (d)
+$routeTest105 = "app/src/test/java/io/yosemitekids/app/LanRouteTest.kt"
+if (-not (Test-Path $routeTest105) -or -not ((Get-Content $routeTest105 -Raw).Contains('Route.entries'))) {
+    Fail-Guard "$routeTest105 is missing or no longer reads Route.entries. Which routes answer before the token is a value, and a test states it."
 }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }

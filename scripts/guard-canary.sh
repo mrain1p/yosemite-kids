@@ -830,14 +830,16 @@ canary 89 "$PAIRWIN" \
   "must be read exactly once" \
   'sed -i "s/^        openUntil = 0L$/        openUntil = 0L; if (PairingWindow.isOpen()) Unit/" "$PAIRWIN"'
 
-# The /pair-status branch, where the slice ends, spelled the other way round.
-# The bash half ran to the end of the file instead, took in pairVerdict's own
-# declaration and passed (a) whatever the route did; the PowerShell half was
-# already blind, and both have to say so.
+# Where the slice ends. The /pair-request arm decides inline again, and the
+# arm after it, on the very line the slice ends at, calls pairVerdict(
+# instead. The bash half once ran to the end of the file, took in
+# pairVerdict's own declaration and passed (a) whatever the route did; a
+# slice that runs on, or keeps its end line, is vouched for by the next arm,
+# and both halves must still say the /pair-request arm no longer asks.
 canary 89 "$LANSRV" \
-  "the branch the /pair-request slice ends at no longer found" \
-  "cannot find the /pair-request branch" \
-  'sed -i "s|path == \"/pair-status\"|\"/pair-status\" == path|" "$LANSRV"'
+  "a pairVerdict( in the next arm vouching for a /pair-request arm that no longer calls it" \
+  "no longer asks LanServer.pairVerdict" \
+  'sed -i -e "s/pairVerdict(phoneToken, pairingStore/inlineVerdict(phoneToken, pairingStore/" -e "s/^            Route[.]GET_PAIR_STATUS -> {$/            Route.GET_PAIR_STATUS -> { pairVerdict(\"\", emptySet(), false)/" "$LANSRV"'
 
 # The hub revoking a token the caller named in the body instead of the one
 # it presented: one device ending another's access.
@@ -922,6 +924,21 @@ canary 95 "$LANSERVERS" \
   "a nudge that lands mid-sweep dropped again" \
   "the nudge path no longer says it is a nudge" \
   'sed -i "s/nudged = true/nudged = false/" "$LANSERVERS"'
+
+# A route answered outside the table: a path test in handle() is a route
+# nobody declared, open or not. /status has a LAN-API row and an
+# authenticated handler on the hub, so guards 14, 22 and 29 stay quiet.
+canary 105 "$LANSRV" \
+  "a route answered outside the table" \
+  "answers a path outside LanServer.Route" \
+  'sed -i "s/^        val route = Route.of(method, path)$/        val route = Route.of(method, path); if (path == \"\/status\") Unit/" "$LANSRV"'
+
+# Every route served before the token is looked at: the open check no longer
+# asks whether the route is open.
+canary 105 "$LANSRV" \
+  "an authenticated route served before the token is checked" \
+  "then check the token on one line" \
+  'sed -i "s/^        if (route != null && route.open) {$/        if (route != null) {/" "$LANSRV"'
 
 echo
 if [ "$failed" -gt 0 ]; then

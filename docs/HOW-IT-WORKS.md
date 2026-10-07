@@ -178,6 +178,12 @@ preflight) and rate-limits one per caller per 10 s. The same JSON-and-no-Origin
 check is the whole drive-by defence on `/pair-request` and on the hub's
 `/enrol`, `/approve`, `/login`, `/password` and `/recovery`.
 
+Which of a device's routes answer a caller holding no token is one value, not
+a position in a file: the `open` entries of `LanServer.Route`, which are this
+nudge and the pairing door's two halves, `POST /pair-request` and
+`GET /pair-status`. `LanServer.handle` serves those, then applies the one
+token check, then serves the rest (guard 105; `LanRouteTest` pins the three).
+
 ### 2.3 Unmaking
 
 Minting is exercised every time anyone develops; unmaking is what a family
@@ -841,7 +847,7 @@ this is the table nobody had.
 | A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
 | The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up, and only until a phone is approved (a managed TV never re-arms it) | physical possession of the remote is the gate | `LanServer.pairVerdict` (guard 89), `PairingWindow` |
 | A hub older than a peer that syncs with it | **warned, never blocked**, on the phone and on the console | the loss happens in the hub's own rewrite (`HubStore.edit`), not in a push, so refusing to sync protects nothing and stalls every device that sweeps the hub | `BuildSkew`, `DeviceFleet.hubBehind`, `HubWeb.behindJson` |
-| `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict` |
+| `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict`; open in `LanServer.Route` (guard 105) |
 | The hub's outbound allow-list | **closed** at every hop of a call, not only the request as asked: a redirect to a name is refused before DNS, one to a bare address before any byte of its request. A refusal is never retried, and one met under the extractor reads as a bot wall | a redirect is a second request, to wherever YouTube's answer says; refused, it must not make the hub ask YouTube more often than the wall it usually is | `Http.HostAllowList`, `Http.Refused`, `OkHttpDownloader` (guard 7(g)); `HubAllowListLiveTest` in the extractor canary arms it against real YouTube |
 
 ---

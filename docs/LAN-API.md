@@ -13,7 +13,8 @@ and, if the device later changes address, by sweeping its own /24
 - Auth: `X-Token: <32 hex>` — the *calling phone's* device token, which must be
   in the device's approved list. Three routes are open: the two pairing
   routes (`/pair-request`, `/pair-status`) and the hub's nudge,
-  `POST /sync-now`, which carries nothing and grants nothing.
+  `POST /sync-now`, which carries nothing and grants nothing. They are
+  `LanServer.Route`'s `open = true` entries, and LanRouteTest pins the three.
 - Bounds (unauthenticated callers hit these before any body is read): 8 KB
   request line/header, 50 headers, 1 MB body (8 MB for `/index`), 10 s socket
   timeout, 2–8 worker threads with a 16-deep queue. Refused requests have their
@@ -167,9 +168,12 @@ debug build read it with `adb shell run-as io.yosemitekids.app cat shared_prefs/
 
 ## Adding a route
 
-1. Add the branch in `LanServer.handle` **below** the auth gate unless it must
-   be open. Read the body with `readBody()` only after deciding the request is
-   worth it, and answer failures with a real status code.
+1. Add a `LanServer.Route` entry and its arm in `LanServer.serve`. Mark it
+   `open = true` only if it must answer a caller holding no token, and change
+   LanRouteTest's open set with it. The compiler refuses an entry with no arm,
+   and guard 105 refuses a route answered anywhere but the table. Read the body
+   with `readBody()` only after deciding the request is worth it, and answer
+   failures with a real status code.
 2. Add the matching `LanClient` function (use the LAN client: 1.5 s connect,
    no retries).
 3. Document it here and, if the phone UI uses it, in `docs/ARCHITECTURE.md`.

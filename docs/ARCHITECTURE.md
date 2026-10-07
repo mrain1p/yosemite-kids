@@ -77,8 +77,10 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         is on screen
 │   ├── LanServer.kt          The token-gated HTTP listener every device runs
 │   │                         (bounded reads, a whole-request deadline), and
-│   │                         ConfigEvents, fired by an accepted push.
-│   │                         See docs/LAN-API.md.
+│   │                         ConfigEvents, fired by an accepted push. handle()
+│   │                         frames and bounds; Route lists every route and
+│   │                         whether it answers before the token; serve()
+│   │                         answers (guard 105). See docs/LAN-API.md.
 │   ├── LanClient.kt          The phone side of every LAN call (replies read
 │   │                         through peekBody), the re-discovery sweep, and
 │   │                         LanPushScope, which outlives the settings screen
@@ -682,7 +684,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what a kid's minutes are measured against | `SessionGuard.spentTodayMs()` — the only place the own tally and the peers' figure are added, and guard 45 keeps it the only reader of `dailyWatchedMs` |
 | Change how a day is decided anywhere a counter buckets by one | `FamilyDay` in `:core` (guard 43 makes it the only such place); the hub gets its zone from `Whitelist.homeZone` through `FamilyDay.zoneOrNull` and reads no calendar of its own (guard 27) |
 | Carry watch minutes between devices | `UsageLedger` in `:core` (the join: grow-only cells, per-cell `max`, no clock), `WatchLedgerStore` on a device, `HubUsage` on the hub, `GET\|POST /usage` on both faces |
-| Add a LAN route | `LanServer.handle` (bound every read!) + `LanClient` + `docs/LAN-API.md` (guard 14 checks the row is there) |
+| Add a LAN route | a `LanServer.Route` entry and its arm in `LanServer.serve` (bound every read!) + `LanClient` + `docs/LAN-API.md` (guard 14 checks the row is there; guard 105 that nothing is answered outside the table, and LanRouteTest which routes are open) |
 | Add a route to the **hub** | `HubServer.start` + a `private fun <name>(ex)` beside the others + `docs/LAN-API.md`'s hub table (guard 30). If it is a route a device also answers, `authorised(ex)` first (guard 29) and take it off `DEVICE_ONLY` (guard 22). Answer through `respond()`; a route that writes its own headers must call `securityHeaders(ex)` itself, and guard 41 counts |
 | Key something by a device, or read who a caller is | `PairingToken` names a screen (`PairingStore.deviceToken()`, `X-Device-Id`, `deviceProfiles`/`devicePaused`, `limitsFor`); `EnrolmentToken` is a hub credential (`X-Token` at the hub, `HubTokens.Device.token`); `HubSelfToken` names the hub in `masterDeviceToken` — all in `:core` `Identities.kt`. The hub reads each header once (`HubServer.enrolmentOf` / `announcedId`); `MasterElection.decide` and `MasterToken.heldBy` are the typed ways into the master slot (guard 88). On the wire, on disk and in `config.json` they are the plain strings they always were (`IdentityWireTest`) |
 | Unmake a credential (unpair, disconnect, a device leaving a hub), or change what a refusal reads as | `LanClient.leave` (one word per kind of peer, dispatched on `isHub`; `LeaveAnswer` through `leaveAnswer`), `HubEnrolment.leave` (devices first, then this phone; `hub_leave_owed` in `PairingStore`, settled in `ConfigSync.sweep`, or by "Connect my TVs" through `hubAfterDebt` before it hands the device a hub), the hub's `unenrol` and `HubTokens.revokeSelf` (guard 90). A refusal is `LanClient.StatusAnswer.Refused` → `DeviceSync.Revoked` (`syncStateOf`, `revokedLine`); one sweep and one Diag line per episode is `LanClient.RefusalEpisodes`. The phone's words: `DisconnectHubDialog` and `hubLeaveText` ("everywhere" or "just this phone", "told 2 of 3"), `rejoinPrompt` and `HubEnrolment.rejoin` in `SettingsHub.kt`; `UnpairDialog` and `unpairStep` (a 409 keeps the device), `holdings`/`HoldingsCard` ("What this phone holds") and `askingCount` in `SettingsDevices.kt` (`DeviceFleetTest`, `HubLeaveTextTest`). The first-admin bootstrap is `LanServer.pairVerdict` (guard 89, `PairBootstrapTest`) |
