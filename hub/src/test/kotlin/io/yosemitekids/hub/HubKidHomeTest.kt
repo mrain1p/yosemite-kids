@@ -278,6 +278,58 @@ class HubKidHomeTest {
     }
 
     @Test
+    fun `one count, said once every channel has settled`() {
+        val later = WhitelistEntry("UC3", "https://youtube.com/channel/UC3", "Not crawled yet", SourceKind.CHANNEL)
+        val home = setUp(config = { it.copy(sources = it.sources + later) })
+
+        val first = home.home(leo, null)
+        // The rail holds what has settled; the channel nobody crawled yet is
+        // "1 more loading…", and there is no number until it lands.
+        assertEquals(listOf("UC1"), ids(first.getJSONArray("channels")))
+        val waiting = first.getJSONObject("channelCount")
+        assertEquals(1, waiting.getInt("shown"))
+        assertEquals(1, waiting.getInt("waiting"))
+        assertTrue(waiting.isNull("count"))
+        assertEquals(KidWords.moreLoading(1), waiting.getString("more"))
+
+        index.addVideos(
+            "UC3",
+            listOf(ChannelIndex.IndexedVideo("crawledlate", "Here now", "Not crawled yet", null, 600, "UC3")),
+            complete = true
+        )
+        val settled = home.home(leo, null).getJSONObject("channelCount")
+        assertEquals(2, settled.getInt("count"))
+        assertTrue(settled.isNull("more"))
+
+        // The Channels page says the same, under the manifest's title.
+        val tab = home.channels(leo, null, 1L)
+        assertEquals(KidSurface.surface("channels").title, tab.getString("title"))
+        assertEquals(KidWords.channels(2), tab.getJSONObject("channelCount").getString("line"))
+        assertEquals(setOf("UC1", "UC3"), ids(tab.getJSONArray("channels")).toSet())
+    }
+
+    @Test
+    fun `a channel whose every row is ruled out leaves the list, the pins and the count`() {
+        val shorts = WhitelistEntry("UC4", "https://youtube.com/channel/UC4", "Shorts only", SourceKind.CHANNEL)
+        val home = setUp(
+            limits = Limits(minVideoMinutes = 1),
+            pins = listOf(Pin(kidId = leo, sourceId = "UC4", rank = 10)),
+            config = { it.copy(sources = it.sources + shorts) }
+        )
+        index.addVideos(
+            "UC4",
+            listOf(ChannelIndex.IndexedVideo("shortonly01", "Too short", "Shorts only", null, 20, "UC4")),
+            complete = true
+        )
+        val payload = home.home(leo, null)
+        // The phone's rule: an all-ruled-out tile opens onto an empty grid.
+        assertFalse("UC4" in ids(payload.getJSONArray("channels")))
+        assertFalse("UC4" in ids(payload.getJSONArray("pinned")))
+        assertEquals(1, payload.getJSONObject("channelCount").getInt("count"))
+        assertFalse("UC4" in ids(home.channels(leo, null, 1L).getJSONArray("channels")))
+    }
+
+    @Test
     fun `a pin carries the video its play disc plays`() {
         val empty = WhitelistEntry("UC3", "https://youtube.com/channel/UC3", "Not crawled yet", SourceKind.CHANNEL)
         val home = setUp(

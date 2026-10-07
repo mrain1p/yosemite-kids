@@ -500,7 +500,7 @@ class MainViewModel(
             screen = Screen.SearchResults(q), loading = true, videos = emptyList(),
             held = 0, searchScreening = null, error = null
         )
-        val visible = withContext(Dispatchers.IO) { visibleSources(sources) }
+        val visible = withContext(Dispatchers.IO) { standings(sources, emptySet()).tiles }
         val visibleIds = visible.map { it.id }.toSet()
         // Dedup: the same video indexed under two sources is one result.
         val hits = withContext(Dispatchers.IO) {
@@ -713,17 +713,57 @@ class MainViewModel(
         }.toSet()
 
     /**
-     * Sources whose every cached video is hidden (parent-blocked or held by AI
-     * screening) vanish from the kid's home — an all-held tile opens onto an
-     * empty grid, which reads as broken. They reappear as approvals land.
-     * Sources with no cached feed yet stay visible: their state is unknown.
+     * Where this kid's channels stand, by the one rule both faces use
+     * ([KidHome.standing]), and what each place on the page draws from it.
+     *
+     * [tiles] are the doors — the rail, the Channels tab, the pins, the feed
+     * and search all start from them: every channel with a row this kid may
+     * see, every fetched-but-empty one, and every channel not fetched yet (a
+     * cold channel must appear on first launch). A channel whose every cached
+     * row is ruled out leaves, and so does one whose whole feed waits on
+     * screening: an all-held tile opens onto an empty grid, which reads as
+     * broken. They come back as approvals land. [tally] says how many there
+     * are once nothing is still settling; [waitingIds] are the tiles not
+     * fetched yet, which the rail and the Channels tab fold into "N more
+     * loading…" rather than draw as tiles that would then move.
      */
-    private fun visibleSources(channels: List<Source>): List<Source> {
+    private class Standings(
+        val tiles: List<Source>,
+        val tally: KidHome.ChannelTally,
+        val waitingIds: Set<String>
+    )
+
+    /** Cache reads for every channel — call off-main. */
+    private fun standings(channels: List<Source>, favourites: Set<String>): Standings {
         val f = kidFilter()
-        return channels.filter { source ->
-            val cached = videoCache.load(source.id)
-            cached.isEmpty() || cached.any(f::passes)
+        val distinct = channels.distinctBy { it.id }
+        val by = distinct.associate { source ->
+            val rows = videoCache.load(source.id)
+            // One verdict per row, stopping at the first that passes: one
+            // passing row is all SHOWN needs, and a fifty-channel cache is
+            // twenty-five thousand rows.
+            var passing = 0
+            var held = 0
+            for (v in rows) {
+                when (f.refusal(v)) {
+                    null -> { passing++; break }
+                    KidFilter.Refusal.NOT_SCREENED -> held++
+                    else -> Unit
+                }
+            }
+            source.id to KidHome.standing(
+                fetched = rows.isNotEmpty() || videoCache.ageMillis(source.id) != Long.MAX_VALUE,
+                total = rows.size,
+                passing = passing,
+                held = held
+            )
         }
+        val tiles = sortByUsage(distinct.filter { by.getValue(it.id).reachable }, favourites)
+        return Standings(
+            tiles = tiles,
+            tally = KidHome.tally(distinct) { by.getValue(it.id) },
+            waitingIds = tiles.filter { by.getValue(it.id) != KidHome.Standing.SHOWN }.mapTo(HashSet()) { it.id }
+        )
     }
 
     /**
@@ -746,7 +786,7 @@ class MainViewModel(
      *
      * Which sources may appear is entirely [resolvePins]' fail-closed join
      * against [visible] — the list the home already draws, which has been
-     * through the per-kid `visibleTo` filter *and* [visibleSources]. Resolving
+     * through the per-kid `visibleTo` filter *and* [standings]. Resolving
      * a pin any other way would let a channel restricted to an older sibling,
      * or one whose whole feed is held for review, become the largest thing on
      * a five-year-old's home screen. Cache reads — call off-main.
@@ -950,6 +990,11 @@ class MainViewModel(
     }
 
     private suspend fun publishChannels(channels: List<Source>) {
+        // Nothing is published before this kid's config has been read: the
+        // tiles are still empty then, and an empty publish would draw "no
+        // channels" for a moment where the skeleton belongs. refresh() sets
+        // tileList the moment the read lands, then publishes.
+        if (tileList == null) return
         // distinctBy: two whitelist entries (URL form + UC id) can canonicalize
         // to the same channel — duplicate grid keys crash Compose.
         val distinct = channels.distinctBy { it.id }
@@ -957,9 +1002,10 @@ class MainViewModel(
         // whitelist of disk reads, so computed off-main, applied in one write.
         // The hearts are read first: they order the tiles as well as drawing them.
         val favouriteChannels = withContext(Dispatchers.IO) { channelFavStore?.urls().orEmpty() }
-        val (tiles, keepWatching, badges) = withContext(Dispatchers.IO) {
-            Triple(sortByUsage(visibleSources(distinct), favouriteChannels), keepWatchingRow(), computeNewBadges())
+        val (standing, keepWatching, badges) = withContext(Dispatchers.IO) {
+            Triple(standings(distinct, favouriteChannels), keepWatchingRow(), computeNewBadges())
         }
+        val tiles = standing.tiles
         val time = withContext(Dispatchers.IO) { screenTime() }
         val (feed, recent) = withContext(Dispatchers.IO) { buildFeed(tiles) to historyRow() }
         val suggested = withContext(Dispatchers.IO) { suggestionsRow(tiles) }
@@ -984,6 +1030,8 @@ class MainViewModel(
             customRowTitles = custom.second,
             pinned = pins,
             pinnedNewest = pinnedNewest,
+            channelTally = standing.tally,
+            waitingIds = standing.waitingIds,
             channelPreviews = previews,
             keepWatching = keepWatching,
             newBadges = badges,
@@ -1266,12 +1314,15 @@ class MainViewModel(
             homeShuffleSeed = kotlin.random.Random.nextLong()
         }
 
-        // Paint instantly from the last successful run while the fresh list loads.
-        val cached = sourceCache.load()
-        if (cached.isNotEmpty()) {
-            sources = cached
-            publishChannels(cached)
-        } else if (_state.value.screen == Screen.Home) {
+        // No paint before the config is read. The last run's tiles are every
+        // family channel, a sibling's restricted ones included, and painting
+        // them first showed those for a moment, then the kid's own subset,
+        // then the pins - a home that composed in stages and a channel count
+        // that moved. The read is a local file; until it lands the home draws
+        // its own skeleton under its real header. The cached tiles are still
+        // what the entries are matched to below.
+        val cached = withContext(Dispatchers.IO) { sourceCache.load() }
+        if (_state.value.channels.isEmpty() && _state.value.screen == Screen.Home) {
             _state.value = _state.value.copy(loading = true)
         }
         runCatching { whitelist.load() }
@@ -1304,7 +1355,11 @@ class MainViewModel(
                     // The parent's arrangement of this kid's home, or the
                     // default layout: the same list the browser draws from
                     // (HubKidHome.sectionsJson), reconciled by :core.
-                    homeSections = list.homeRowsFor(activeProfileId)
+                    homeSections = list.homeRowsFor(activeProfileId),
+                    // Whether the skeleton keeps a hero's place: only when a
+                    // parent pinned something, so a home with no hero does
+                    // not grow one and lose it.
+                    heroExpected = pinnedUrls.isNotEmpty()
                 )
                 // Every kid's enforcer mirror, through its one writer (guard
                 // 81): a rule saved on this device arrives by no merge, so this
@@ -1377,8 +1432,9 @@ class MainViewModel(
                 Diag.w("whitelist refresh failed", e)
                 _state.value = _state.value.copy(refreshing = false)
                 refreshInFlight = false
-                // Keep showing the cached tiles if we have them; only error on a cold cache.
-                if (cached.isEmpty() && _state.value.screen == Screen.Home) {
+                // Keep showing the tiles already drawn; with none, say so
+                // rather than leave the skeleton breathing for ever.
+                if (_state.value.channels.isEmpty() && _state.value.screen == Screen.Home) {
                     _state.value = _state.value.copy(loading = false, error = e.message)
                 }
             }
@@ -1628,16 +1684,20 @@ class MainViewModel(
             val onSearch = _state.value.screen is Screen.SearchResults
             val includeFinished = includeFinishedNow()
             // Tiles and the resume row walk the per-source cache files — off-main.
-            val (tiles, keepWatching) = withContext(Dispatchers.IO) {
-                sortByUsage(visibleSources(sources.distinctBy { it.id }), _state.value.favouriteChannels) to keepWatchingRow()
+            val (standing, keepWatching) = withContext(Dispatchers.IO) {
+                standings(sources, _state.value.favouriteChannels) to keepWatchingRow()
             }
+            val tiles = standing.tiles
             // A channel re-splits instead: writing the flat list here first
             // would flash every watched video back into the grid for a frame.
             val channel = channelSource()
             val untouched = onHome || onSearch || channel != null
             _state.value = _state.value.copy(
-                // Verdicts can clear (or fully hold) a source — tiles follow along.
+                // Verdicts can clear (or fully hold) a source — tiles follow
+                // along, and so does the count that waits on them.
                 channels = tiles,
+                channelTally = standing.tally,
+                waitingIds = standing.waitingIds,
                 keepWatching = keepWatching,
                 videos = if (untouched) _state.value.videos
                 else annotated(includeFinished = includeFinished),

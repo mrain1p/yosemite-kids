@@ -234,6 +234,14 @@
     margin: 0 0 10px;
     padding: 0 16px;
   }
+  /* A count beside a shelf's title, as the app's ShelfHeader draws it. */
+  .shelf h2 .count {
+    margin-left: 10px;
+    color: var(--yk-on-surface-variant);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: var(--yk-font-label-medium-size);
+    font-weight: normal;
+  }
   .rail {
     display: flex;
     gap: var(--yk-rail-gap);
@@ -352,6 +360,12 @@
      avatars, so a channel wears its newest video — and a square crop of a
      16:9 frame cuts the middle out of every one of them. */
   .chan .label { text-align: center; }
+  /* The end of a channel list still settling: a tile's shape, breathing, and
+     how many more are coming. Not a button - nothing is behind it yet. The
+     app's MoreLoadingChip. */
+  .card.more { cursor: default; }
+  .card.more .poster { background: var(--yk-surface-variant); animation: yk-breathe 1.8s ease-in-out infinite; }
+  @keyframes yk-breathe { 50% { opacity: 0.5; } }
 
   /* --- the player ---------------------------------------------------- */
 
@@ -1034,11 +1048,26 @@
     return card;
   }
 
-  function shelf(title, node) {
+  function shelf(title, node, count) {
     var s = el("section", "shelf");
-    if (title) s.appendChild(el("h2", null, title));
+    if (title) {
+      var h = el("h2", null, title);
+      // A number only when the hub sends one; none while it is still settling.
+      if (count > 0) h.appendChild(el("span", "count", count));
+      s.appendChild(h);
+    }
     s.appendChild(node);
     return s;
+  }
+
+  /** The end of a channel list still settling: "N more loading…", in the hub's words. */
+  function moreTile(text) {
+    var c = el("div", "card chan more");
+    c.appendChild(el("div", "poster"));
+    var l = el("div", "label");
+    l.appendChild(el("span", "sub", text));
+    c.appendChild(l);
+    return c;
   }
 
   /**
@@ -1111,10 +1140,17 @@
       var section = sections[i];
       if (!section.enabled) continue;
       var node = null;
+      var count = null;
+      var settling = home.channelCount && home.channelCount.more;
       if (section.id === "pinned" && home.pinned.length) {
         node = rail(home.pinned, pinCard, "hero");
-      } else if (section.id === "channels" && home.channels.length) {
+      } else if (section.id === "channels" && (home.channels.length || settling)) {
+        // The hub's count (KidHome.tally): every channel this child can see,
+        // pinned ones included, said once they have all settled. Until then
+        // no number, and the rail ends with how many more are coming.
         node = rail(home.channels, channelCard);
+        if (settling) node.appendChild(moreTile(home.channelCount.more));
+        count = home.channelCount ? home.channelCount.count : null;
       } else if (section.id === "keep-watching" && home.keepWatching.length) {
         node = rail(home.keepWatching, videoCard);
       } else if (section.id === "suggested" && home.suggested.length) {
@@ -1129,7 +1165,7 @@
         node = rail(home.custom[section.id].videos, videoCard);
       }
       if (node) {
-        main.appendChild(shelf(section.title, node));
+        main.appendChild(shelf(section.title, node, count));
         drew = true;
       }
     }
@@ -1296,8 +1332,18 @@
     });
     main.appendChild(chips);
 
+    // The page's title and its count line, the phone's Channels tab title
+    // and subtitle, both the hub's ("48 channels", "3 more loading…").
+    if (payload.title) {
+      var head = el("div", "shelf-head");
+      head.appendChild(el("h2", null, payload.title));
+      if (payload.channelCount) head.appendChild(el("span", "count", payload.channelCount.line));
+      main.insertBefore(head, chips);
+    }
+
     var g = el("div", "grid");
     (payload.channels || []).forEach(function (c) { g.appendChild(channelCard(c)); });
+    if (payload.channelCount && payload.channelCount.more) g.appendChild(moreTile(payload.channelCount.more));
     main.appendChild(g);
     state.view = "channels";
     state.channelsSort = payload.sort;

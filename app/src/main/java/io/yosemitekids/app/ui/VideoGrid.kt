@@ -542,7 +542,10 @@ internal fun KidDialog(
                     PosterImage(
                         url = url,
                         contentDescription = null,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(
+                        // Narrower on a television: full width, a five-row
+                        // menu ran from the top of the panel to the bottom,
+                        // into the overscan.
+                        modifier = Modifier.fillMaxWidth(if (tv) 0.55f else 1f).aspectRatio(16f / 9f).then(
                             if (tv) Modifier else Modifier.clip(RoundedCornerShape(KidGeometry.POSTER_RADIUS.dp))
                         )
                     )

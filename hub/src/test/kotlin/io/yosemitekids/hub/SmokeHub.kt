@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.KidPassword
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.Pin
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.SyncMeta
@@ -99,6 +100,8 @@ object SmokeHub {
             // Every kid route that touches the clock needs this; without it the
             // hub refuses to play anything for a kid with a time rule.
             homeZone = "Pacific/Auckland",
+            // A pinned card, so the walk meets the hero and its play disc.
+            pins = listOf(Pin(kidId = KID_ADA, sourceId = "UCshared", rank = 1000)),
             sync = SyncMeta(docAt = now)
         )
         checkNotNull(store.merge(ConfigJson.toJson(config), "smoke", now)) {

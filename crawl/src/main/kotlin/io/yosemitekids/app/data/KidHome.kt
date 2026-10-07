@@ -185,6 +185,67 @@ object KidHome {
     fun <T> newestToPlay(rows: List<T>, publishedAt: (T) -> Long?, finished: (T) -> Boolean): T? =
         newest(rows.filterNot(finished), publishedAt) ?: newest(rows, publishedAt)
 
+    /**
+     * Where one channel stands for this child — the one rule for which
+     * channels a child has, on every face.
+     *
+     * - [SHOWN]: it has a row this child may see, or it was fetched and holds
+     *   nothing at all (an empty channel is still a channel, as the phone
+     *   always drew it).
+     * - [FETCHING]: never fetched or crawled, so nobody knows yet. A walk
+     *   resolves or stamps every channel, so this cannot last for ever.
+     * - [CHECKING]: rows exist, none passes yet, and some wait on screening.
+     * - [HIDDEN]: every row is ruled out (blocked or too short), so the
+     *   channel leaves the list: an all-ruled-out tile opens onto an empty
+     *   grid, which reads as broken.
+     */
+    enum class Standing {
+        SHOWN, FETCHING, CHECKING, HIDDEN;
+
+        /** Still settling: counted as "N more loading…", never as a channel yet. */
+        val waiting: Boolean get() = this == FETCHING || this == CHECKING
+
+        /**
+         * May stand as a door — a pinned card, a search scope — before it is
+         * settled: a cold channel must appear on first launch, and one whose
+         * whole feed waits on screening must not become the biggest card on
+         * the page.
+         */
+        val reachable: Boolean get() = this == SHOWN || this == FETCHING
+    }
+
+    /**
+     * A channel's [Standing] from what the caller holds of it: whether it was
+     * ever [fetched], how many rows it has in [total], how many pass this
+     * child's filter ([passing]) and how many wait on screening ([held]).
+     * The phone passes its cache, the hub its index; the answer is the same.
+     */
+    fun standing(fetched: Boolean, total: Int, passing: Int, held: Int): Standing = when {
+        !fetched -> Standing.FETCHING
+        total == 0 || passing > 0 -> Standing.SHOWN
+        held > 0 -> Standing.CHECKING
+        else -> Standing.HIDDEN
+    }
+
+    /**
+     * How many channels a child has, said once. [shown] counts every
+     * [Standing.SHOWN] channel, pinned ones included — the list is every
+     * channel, and a pin repeats one of them. [count] is null until nothing
+     * is [Standing.waiting], so "48 channels" is never a number that moves
+     * while the channels settle; until then a face says [waiting] more are
+     * loading.
+     */
+    data class ChannelTally(val shown: Int, val waiting: Int) {
+        val settled: Boolean get() = waiting == 0
+        val count: Int? get() = if (settled) shown else null
+    }
+
+    /** The [ChannelTally] over [items], each placed by [standingOf]; a hidden channel counts for nothing. */
+    fun <T> tally(items: List<T>, standingOf: (T) -> Standing): ChannelTally {
+        val standings = items.map(standingOf)
+        return ChannelTally(standings.count { it == Standing.SHOWN }, standings.count { it.waiting })
+    }
+
     /** Videos of each channel taken into the feed before the mixer runs. */
     const val FEED_PER_CHANNEL = 12
 

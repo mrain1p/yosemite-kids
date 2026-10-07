@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.data.FamilyDay
 import io.yosemitekids.app.data.Grants
 import io.yosemitekids.app.data.KidFilter
+import io.yosemitekids.app.data.KidHome
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Remaining
 import io.yosemitekids.app.data.ScreenTime
@@ -423,10 +424,17 @@ class HubPolicy(
             KidFilter.Refusal.NOT_SCREENED -> no(NOT_SCREENED, "screening has not cleared this video for this kid")
         }
 
-    /** One channel a kid may see, and the rows on it that survived every catalogue rule. */
+    /**
+     * One channel a kid may see, the rows on it that survived every catalogue
+     * rule, and where it stands for this kid ([KidHome.standing], the phone's
+     * rule too): whether it is listed, still settling, or gone because every
+     * row is ruled out. Pass [standing] by name; it defaults so a caller that
+     * only wants rows need not say it.
+     */
     data class VisibleSource(
         val entry: WhitelistEntry,
-        val videos: List<ChannelIndex.IndexedVideo>
+        val videos: List<ChannelIndex.IndexedVideo>,
+        val standing: KidHome.Standing = KidHome.Standing.SHOWN
     )
 
     /**
@@ -451,7 +459,22 @@ class HubPolicy(
         val config = runCatching { store.load() }.getOrNull() ?: return emptyList()
         val filter = filterFor(config, config.limitsFor(kidId), kidId).withNotes(notes(config))
         return config.sources.filter { it.visibleTo(kidId) }.map { entry ->
-            VisibleSource(entry, index.loadSource(entry.id).filter(filter::passes))
+            val all = index.loadSource(entry.id)
+            // One verdict per row: the passing ones are the shelf, the ones
+            // waiting on screening say whether an all-refused channel is
+            // still settling or gone.
+            val verdicts = all.map { it to filter.refusal(it) }
+            val passing = verdicts.filter { it.second == null }.map { it.first }
+            VisibleSource(
+                entry,
+                passing,
+                standing = KidHome.standing(
+                    fetched = all.isNotEmpty() || index.state(entry.id) != null,
+                    total = all.size,
+                    passing = passing.size,
+                    held = verdicts.count { it.second == KidFilter.Refusal.NOT_SCREENED }
+                )
+            )
         }
     }
 

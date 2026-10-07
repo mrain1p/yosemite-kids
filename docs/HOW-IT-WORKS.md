@@ -442,8 +442,14 @@ to Home, the five-minute loop while Home is up, a kid picked, settings
 closed on a change). Each call rewrites every kid's mirror from the file as
 it stands.
 
-A refresh paints from `source_cache` (each tile wearing its entry's label and
-drain rate, `ContentWarm.tileFor`) and asks YouTube only for what it lacks.
+A refresh paints nothing until the kid's config is read (a local file): the
+cached tiles are every family channel, a sibling's restricted ones
+included, so painting them first showed those for a moment and made the
+home compose in stages; until the read lands the home draws its own
+sections as a skeleton under its real header (`drawSkeleton`). Then it
+paints the kid's tiles from `source_cache` (each tile wearing its entry's
+label and drain rate, `ContentWarm.tileFor`) and asks YouTube only for what
+it lacks.
 For a 50-channel family, a cold launch is 24 extractor fetches (12 channels
 4 s apart, an info and a Videos tab each) where it was 100 back to back; a
 launch with every page under 2 h old is 0 where it was 100; a TV parked on
@@ -516,8 +522,13 @@ a chip from such a shell, which sends no `on`, still flips.
 (fail-closed: no verdict means hidden). Every phone and TV shelf, both player
 rows (autoplay / "More from", and Similar), the parent's home rows, search,
 and the hub's `HubPolicy.catalogueFor` and `mayPlay` call it, and guard 46
-fails a row rule spelled anywhere else. The phone then drops a channel whose
-every *cached* video failed (`visibleSources`). Phone and TV apply them to
+fails a row rule spelled anywhere else. Which channels a child has is one
+rule on both faces, `KidHome.standing` in `:crawl`: a channel with a row
+this kid may see (or fetched and empty) is shown, one never fetched or
+crawled is still on its way, one whose rows all wait on screening is
+settling, and one whose every row is ruled out leaves the list — on the
+phone (`MainViewModel.standings`) and in the browser
+(`HubPolicy.catalogueFor`'s `standing`) alike. Phone and TV apply them to
 `VideoCache` — each channel's newest page merged over what was browsed, up
 to 500 rows (`VideoCache.mergePage1`; nothing writes a page 1 any other way). The browser
 applies the same filter to `ChannelIndex` through `HubPolicy.catalogueFor`
@@ -703,6 +714,7 @@ download no source holds stays, as a sideloaded file does.
 | A resting page (a break, bedtime, the day done, a pause) | `KidState` from `SessionGuard.kidState` (`KidState.of` over the refusal code): `RestBanner`, a neutral card with the state's icon from `IconSet`; video cards dimmed to `WATCHED_DIM_PERCENT` (`cardDim`); the hero's and the channel row's ▶ hidden; channel tiles and the hero lit; the view model wakes the page when it lifts | the same state from the hub (`KidState.of` in `HubKidHome.clockJson`) as `block` with `icon` and `untilSeconds`: the same card from the same `KidGeometry` numbers, the icon as a `--yk-icon-*` mask, `main.rest` dimming the videos, a timer that wakes the page when it lifts |
 | A pinned card's ▶ | the circle plays the channel's newest video this kid has not finished, else its newest (`KidHome.newestToPlay`, `UiState.pinnedNewest`), and the art opens the channel; holding it opens the channel's hold menu led by "See all of …". On the TV, OK on the card plays and holding OK opens that menu. Hidden while resting | the play disc plays the hub's `pin.play`, the same rule's answer; the card opens the channel; no hold (a pin's heart is on its channel tile). Hidden while resting |
 | Hold menus | `KidDialog`: rounded at `KidGeometry.DIALOG_RADIUS` on a phone, square on the TV (its focus ring is a hard rectangle); the poster above the title; Favorites, Watch later, Up next in `YOU_SHELVES` order, Favorites the filled primary row | the hold sheet, its top corners `--yk-dialog-radius`, the poster above the title, the same order, Favorites filled |
+| How many channels | `KidHome.tally` over `KidHome.standing` (`UiState.channelTally`): "Channels 48" on the home and "48 channels" on the Channels tab, every channel this kid can see, pinned ones included, said only once nothing is still settling; until then no number, and the rail and the list end with "N more loading…" (`MoreLoadingChip`). The first frame is the home's own skeleton under its real header, never a sibling's tiles | the same tally from the hub (`channelCount`: `shown`, `waiting`, `count`, `more`, `line`), the home shelf's count and the Channels page's line; the same "N more loading…" tile at the end |
 | Favorites / Watch later | synced between devices (`WatchSync`) | hub-local; never meet the devices' |
 | Downloads, PiP, listen-only windows | yes | no, by design |
 | Search | on submit | as you type |
@@ -858,7 +870,8 @@ this is the table nobody had.
 | Signing in again mid-sitting (a new session, a private tab) | **the same sitting**: the break still running, the pass still spent | a child who knows their own password mints a session at will; one sitting per kid, as the minutes are one group | `HubWatchMeter` |
 | Budget edges; peers out of touch; a browser that stops beating | **more time** | a wrongly taken minute cannot be debugged | `UsageSync`, `HubWatchMeter` |
 | An orphaned `profileIds` | **closed** (Reserved), everywhere: every stamped write and every merge, by one rule | empty means everyone, so widening a list a removed kid owned shows a sibling what was not meant for them | `KidRefs`, `ConfigStamp.stamped`, `ConfigMerge.scrubReferences` |
-| A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
+| A channel not fetched yet | **a door, not a count**: it may be a pin or a search scope, and it is "N more loading…" until its first page, on both faces | a cold channel must appear on first launch, and a number that moves is worse than none | `KidHome.standing` / `tally`, through `MainViewModel.standings` and `HubPolicy.catalogueFor` |
+| A channel whose feed all waits on screening | **settling**: no tile, no pin, counted as loading | an all-held tile opens onto an empty grid, which reads as broken | `KidHome.Standing.CHECKING` |
 | A download no source on this device holds | **shown** on the offline shelf | the parent approved it, as they did a sideloaded file; a sibling's download is placed by video id and hidden | `MainViewModel.visibleDownloads`, `KidReach.siblingsOnly` |
 | An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore` |
 | A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
@@ -1001,7 +1014,8 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   in; a household with none has nothing to screen it with. → §10.5
 - The clock is one vocabulary now, named on every face, a refusal rests the
   whole page in one neutral state on every face, a corner window no longer
-  plays on through a channel, and a pinned card's ▶ plays. → §10.6
+  plays on through a channel, a pinned card's ▶ plays, and the channel count
+  is one rule said once it has settled. → §10.6
 - "Fifteen minutes" is spelled four times; eleven atomic writes; two config
   stores; four hand-rolled throttles (the per-kid one is `GuessLock` now);
   two code state machines. → §10.8

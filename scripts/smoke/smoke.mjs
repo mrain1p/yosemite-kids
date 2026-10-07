@@ -98,6 +98,10 @@ try {
     !homeText.includes("Only Sam may watch this"),
     "a video from a channel this kid may not see is on the home screen"
   );
+  // The pinned card plays its channel's newest video (the hub's pin.play),
+  // as the phone's hero circle does; a pin with no disc is a ▶ that opens a list.
+  const discs = await page.locator("#main .hero .playdisc").count();
+  check("the pinned card carries a play disc", discs > 0, `${discs} discs`);
 
   // --- channels ----------------------------------------------------------
   await page.click("#tab-channels");

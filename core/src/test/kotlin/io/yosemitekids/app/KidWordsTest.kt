@@ -125,4 +125,21 @@ class KidWordsTest {
     fun `usedToday counts minutes against the budget`() {
         assertEquals("2 of 60 min used today", KidWords.usedToday(2, 60))
     }
+
+    @Test
+    fun `how many channels, and how many still coming`() {
+        assertEquals("1 channel", KidWords.channels(1))
+        assertEquals("48 channels", KidWords.channels(48))
+        assertEquals("3 more loading…", KidWords.moreLoading(3))
+        assertEquals("48 channels · 6 with new videos", KidWords.channelsLine(48, 0, 6))
+        // While any channel is still settling the line says only that: a
+        // number beside it would be the one that moves.
+        assertEquals("3 more loading…", KidWords.channelsLine(45, 3, 0))
+        assertEquals("48 channels", KidWords.channelsLine(48, 0, 0))
+    }
+
+    @Test
+    fun `a pinned card's hold menu leads with the way in`() {
+        assertEquals("See all of SciShow Kids", KidWords.seeAllOf("SciShow Kids"))
+    }
 }

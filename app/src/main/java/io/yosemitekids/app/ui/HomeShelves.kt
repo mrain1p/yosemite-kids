@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +53,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -241,7 +244,10 @@ private fun HomePage.drawShelves(
     for (section in state.homeSections) {
         if (!section.enabled) continue
         val count = counts[section.id] ?: 0
-        if (count == 0 && section.id != HomeShelf.VIDEOS) continue
+        // The channels shelf stays while its channels are still loading: it
+        // says how many are coming rather than appearing when they land.
+        val loadingChannels = section.id == HomeShelf.CHANNELS && state.channelTally.waiting > 0
+        if (count == 0 && section.id != HomeShelf.VIDEOS && !loadingChannels) continue
         val focus = firstFocus.takeIf { section.id == focusShelf }
         when (section.id) {
             HomeShelf.PINNED -> {
@@ -252,11 +258,18 @@ private fun HomePage.drawShelves(
             }
             HomeShelf.CHANNELS -> {
                 rule()
+                // The number is every channel this kid can see, pinned ones
+                // included, and it is said once they have all settled
+                // (KidHome.tally); a number that moves is worse than none.
                 block("channels-head") {
-                    ShelfHeader("Channels", count, "See all", actions.onShowAllChannels)
+                    ShelfHeader("Channels", state.channelTally.count, "See all", actions.onShowAllChannels)
                 }
                 bleed("channels") {
-                    ChannelRail(state.channels, state.newBadges, metrics, focus, actions.onOpen)
+                    ChannelRail(
+                        state.channels.filterNot { it.id in state.waitingIds },
+                        state.newBadges, metrics, focus, actions.onOpen,
+                        more = state.channelTally.waiting.takeIf { it > 0 }?.let(KidWords::moreLoading)
+                    )
                 }
             }
             HomeShelf.KEEP_WATCHING -> {
@@ -357,10 +370,40 @@ private fun HomePage.drawShelves(
 }
 
 /**
+ * The home before its first publish: the page's own sections, in its own
+ * order, as placeholders under the real header — so the hero, the rail and
+ * the feed land where their shapes already were, and nothing moves under a
+ * finger. A spinner says "something is happening somewhere"; this says what
+ * is coming and where. Only the shelves the first publish fills are drawn:
+ * the hero (when a parent pinned one), the channels rail and the feed. The
+ * rest arrive with content or not at all, which is how every shelf here
+ * behaves.
+ */
+private fun HomePage.drawSkeleton(state: UiState) {
+    for (section in state.homeSections) {
+        if (!section.enabled) continue
+        when (section.id) {
+            HomeShelf.PINNED -> if (state.heroExpected) block("skeleton-hero") { SkeletonHero() }
+            HomeShelf.CHANNELS -> {
+                block("skeleton-channels-head") { SkeletonHeading() }
+                bleed("skeleton-channels") { SkeletonChannelRow(metrics) }
+            }
+            HomeShelf.VIDEOS -> {
+                block("skeleton-feed-head") { SkeletonHeading() }
+                block("skeleton-feed-controls") { SkeletonChipRow() }
+                skeleton(6)
+            }
+            else -> Unit
+        }
+    }
+}
+
+/**
  * The home screen, both shapes.
  *
  * The empty cases come first and are the same on both: no channels at all, or
- * channels the kid cannot see any of. Everything below that is the shelf list.
+ * channels the kid cannot see any of. Everything below that is the shelf list
+ * — or, before the first publish, its skeleton under the real header.
  */
 @Composable
 internal fun KidHome(
@@ -370,7 +413,7 @@ internal fun KidHome(
     onOpenSettings: () -> Unit,
     formFactor: FormFactor = LocalFormFactor.current
 ) {
-    if (state.channels.isEmpty()) {
+    if (!state.loading && state.channels.isEmpty()) {
         EmptyHome(onOpenSettings, state.allHeld)
         return
     }
@@ -482,7 +525,9 @@ private fun PhoneHomeGrid(
             contentPadding = PaddingValues(top = 0.dp, bottom = 16.dp)
         ) {
             item(key = "app-header", span = { GridItemSpan(maxLineSpan) }) { header() }
-            GridPage(this, metrics).drawShelves(state, actions, firstFocus = null, focusShelf = null)
+            val page = GridPage(this, metrics)
+            if (state.loading) page.drawSkeleton(state)
+            else page.drawShelves(state, actions, firstFocus = null, focusShelf = null)
         }
     }
 }
@@ -507,8 +552,10 @@ private fun TvHomeColumn(
     // focus away from wherever the remote had since put it.
     var focusedOnce by remember { mutableStateOf(false) }
     val focusShelf = firstFocusableShelf(state.homeSections, homeShelfCounts(state))
-    LaunchedEffect(Unit) {
-        if (focusedOnce) return@LaunchedEffect
+    // Keyed on loading: the skeleton has nothing to focus, and the retries
+    // must run when the shelves arrive, not expire on the placeholders.
+    LaunchedEffect(state.loading) {
+        if (focusedOnce || state.loading) return@LaunchedEffect
         repeat(20) {
             if (runCatching { firstTileFocus.requestFocus() }.isSuccess) {
                 focusedOnce = true
@@ -525,8 +572,9 @@ private fun TvHomeColumn(
         contentPadding = PaddingValues(top = 0.dp, bottom = 8.dp)
     ) {
         item(key = "header") { header() }
-        ColumnPage(this, metrics, feedColumns = 3)
-            .drawShelves(state, actions, firstTileFocus, focusShelf)
+        val page = ColumnPage(this, metrics, feedColumns = 3)
+        if (state.loading) page.drawSkeleton(state)
+        else page.drawShelves(state, actions, firstTileFocus, focusShelf)
     }
 }
 
@@ -720,7 +768,9 @@ private fun ChannelRail(
     newBadges: Set<String>,
     metrics: HomeMetrics,
     firstFocus: FocusRequester?,
-    onOpen: (Source) -> Unit
+    onOpen: (Source) -> Unit,
+    /** "N more loading…", ending the rail while channels still settle. */
+    more: String? = null
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -743,6 +793,102 @@ private fun ChannelRail(
                 modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus)
                 else Modifier
             )
+        }
+        if (more != null) item(key = "more-loading") {
+            MoreLoadingChip(more, metrics.channelArt, metrics.channelColumn)
+        }
+    }
+}
+
+/**
+ * The end of a channel list that is still settling: a breathing placeholder
+ * in a channel tile's shape and how many more are coming. Not a button and
+ * not a focus stop — there is nothing behind it yet, and a remote that lands
+ * on nothing reads as broken. The home rail, the phone's Channels list and
+ * the television's grid all end with it.
+ */
+@Composable
+internal fun MoreLoadingChip(text: String, art: Dp, column: Dp, modifier: Modifier = Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.width(column).padding(vertical = 6.dp, horizontal = 4.dp)
+    ) {
+        SkeletonBlock(Modifier.size(art), RoundedCornerShape(art / 3.6f))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text,
+            maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+// --- the skeleton -----------------------------------------------------------
+
+/** One breathing placeholder: the skeleton's single shape, in the surface-variant tone. */
+@Composable
+private fun SkeletonBlock(modifier: Modifier, shape: androidx.compose.ui.graphics.Shape) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "skeletonBlock")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.35f, targetValue = 0.75f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(900),
+            androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "skeletonBlockAlpha"
+    )
+    Box(
+        modifier
+            .graphicsLayer { this.alpha = alpha }
+            .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+    )
+}
+
+/** The hero's place: its aspect, not a card's, at the hero's own corner. */
+@Composable
+private fun SkeletonHero(formFactor: FormFactor = LocalFormFactor.current) {
+    SkeletonBlock(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .aspectRatio(if (formFactor.isTv) 16f / 5f else 16f / 7f),
+        RoundedCornerShape(18.dp)
+    )
+}
+
+/** A shelf heading's place, at a heading's height rather than a card's. */
+@Composable
+private fun SkeletonHeading() {
+    SkeletonBlock(
+        Modifier.padding(top = 10.dp, bottom = 4.dp).fillMaxWidth(0.45f).height(20.dp),
+        RoundedCornerShape(6.dp)
+    )
+}
+
+/** The feed's chip row. */
+@Composable
+private fun SkeletonChipRow() {
+    SkeletonBlock(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(36.dp), RoundedCornerShape(18.dp))
+}
+
+/** The channels rail's place: six tiles in the rail's own geometry. */
+@Composable
+private fun SkeletonChannelRow(metrics: HomeMetrics) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(horizontal = shelfGutter(), vertical = 4.dp)
+    ) {
+        repeat(6) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(metrics.channelColumn).padding(vertical = 6.dp, horizontal = 4.dp)
+            ) {
+                SkeletonBlock(Modifier.size(metrics.channelArt), RoundedCornerShape(metrics.channelArt / 3.6f))
+                Spacer(Modifier.height(6.dp))
+                SkeletonBlock(Modifier.fillMaxWidth(0.8f).height(12.dp), RoundedCornerShape(4.dp))
+            }
         }
     }
 }

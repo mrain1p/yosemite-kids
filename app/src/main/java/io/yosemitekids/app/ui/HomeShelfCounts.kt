@@ -25,7 +25,10 @@ package io.yosemitekids.app.ui
  */
 internal fun homeShelfCounts(state: UiState): Map<String, Int> = mapOf(
     HomeShelf.PINNED to state.pinned.size,
-    HomeShelf.CHANNELS to state.channels.size,
+    // The tiles the rail draws, each a focus stop. Tiles still loading are
+    // folded into the rail's "N more loading…" end, which is not one, so a
+    // television's opening focus is never aimed at a rail with nothing in it.
+    HomeShelf.CHANNELS to state.channels.count { it.id !in state.waitingIds },
     HomeShelf.KEEP_WATCHING to state.keepWatching.size,
     HomeShelf.SUGGESTED to state.suggested.size,
     HomeShelf.VIDEOS to state.feed.size,

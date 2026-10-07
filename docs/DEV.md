@@ -135,10 +135,11 @@ node smoke.mjs http://127.0.0.1:18765 ada00001 otter sam0000000a
 `SmokeHub` (in `hub/src/test`) builds the same `HubServer` the image runs with
 the election and the crawl left null - the two things `Main` wires that reach
 YouTube - and seeds two children, one channel only the older may see, and a
-handful of videos. The walk signs in with a kid's password, checks that the
-home, channels, a channel page, You and search all draw cards, and then asks
-for the video this child may not see: it must be refused `403` with a policy
-reason, because a `502` would mean the gate let it through and the hub went
+handful of videos, with one channel pinned on the younger's home. The walk signs
+in with a kid's password, checks that the home, channels, a channel page, You
+and search all draw cards and that the pinned card carries its play disc, and
+then asks for the video this child may not see: it must be refused `403` with a
+policy reason, because a `502` would mean the gate let it through and the hub went
 looking for a stream. CI runs the same three commands on every push.
 
 ## Icons, banner, store assets

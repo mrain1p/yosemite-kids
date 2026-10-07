@@ -298,4 +298,19 @@ object KidWords {
      * video instead.
      */
     fun seeAllOf(name: String): String = "See all of $name"
+
+    // --- how many channels -----------------------------------------------
+    //
+    // The count beside "Channels" and under the Channels tab's title, on
+    // every face, once it has settled (KidHome.tally); until then, how many
+    // are still on their way.
+
+    fun channels(n: Int): String = if (n == 1) "1 channel" else "$n channels"
+
+    fun moreLoading(n: Int): String = "$n more loading…"
+
+    /** The Channels tab's subtitle: how many, or how many still coming, and how many have something new. */
+    fun channelsLine(shown: Int, waiting: Int, fresh: Int): String =
+        (if (waiting > 0) moreLoading(waiting) else channels(shown)) +
+            (if (fresh > 0) " · $fresh with new videos" else "")
 }

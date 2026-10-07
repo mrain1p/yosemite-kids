@@ -287,9 +287,13 @@ class HubKidHome(
         out.put("custom", custom)
 
         // --- the hero ---------------------------------------------------
+        // A pin stands as a door while its channel is shown or not crawled
+        // yet (a cold channel must appear), never while its whole feed waits
+        // on screening or is ruled out: Standing.reachable, the phone's rule.
         val pinnedIds = config?.pinsFor(kidId)?.map { it.sourceId }.orEmpty()
-        val visible = catalogue.map { PinnableEntry(it.entry.id) }
-        val byId = catalogue.associateBy { it.entry.id }
+        val doors = catalogue.filter { it.standing.reachable }
+        val visible = doors.map { PinnableEntry(it.entry.id) }
+        val byId = doors.associateBy { it.entry.id }
         val pins = JSONArray()
         for (item in resolvePins(
             pinned = pinnedIds,
@@ -341,7 +345,9 @@ class HubKidHome(
         // under a thumb is a bug - and the Channels tab still mixes on demand.
         // Each row says `fav`, so the hold menu opened here can take a heart
         // away as well as give one.
-        val rail = ordered(kidId, catalogue, sort = null, seed = kidId.hashCode().toLong())
+        // Only the channels that have settled as shown; the rest are said as
+        // "N more loading…" in channelCount, as the phone's rail ends.
+        val rail = ordered(kidId, catalogue.filter { it.standing == KidHome.Standing.SHOWN }, sort = null, seed = kidId.hashCode().toLong())
         val channels = JSONArray()
         for (source in rail.rows) {
             channels.put(
@@ -356,6 +362,7 @@ class HubKidHome(
             )
         }
         out.put("channels", channels)
+        out.put("channelCount", countJson(KidHome.tally(catalogue) { it.standing }))
 
         // --- the shelves ------------------------------------------------
         out.put(
@@ -521,7 +528,8 @@ class HubKidHome(
      * the way the phone reads its cache, the newest ten rows of each channel.
      */
     fun channels(kidId: String, sort: String?, seed: Long): JSONObject {
-        val ordered = ordered(kidId, policy.catalogueFor(kidId), sort, seed)
+        val catalogue = policy.catalogueFor(kidId)
+        val ordered = ordered(kidId, catalogue.filter { it.standing == KidHome.Standing.SHOWN }, sort, seed)
         val arr = JSONArray()
         for (row in ordered.rows) {
             arr.put(
@@ -537,11 +545,29 @@ class HubKidHome(
             .put("sort", ordered.sort)
             .put("seed", seed)
             .put("channels", arr)
+            // The page's heading and its count line, the phone's Channels tab title and subtitle.
+            .put("title", KidSurface.surface("channels").title)
+            .put("channelCount", countJson(KidHome.tally(catalogue) { it.standing }))
             .put("sorts", JSONArray().put(sortJson(CHANNEL_ORDER_ALPHA, "A to Z"))
                 .put(sortJson(CHANNEL_ORDER_ALPHA_DESC, "Z to A"))
                 .put(sortJson(CHANNEL_ORDER_RANDOM, "Random"))
                 .put(sortJson(io.yosemitekids.app.data.CHANNEL_ORDER_LATEST, "Latest video")))
     }
+
+    /**
+     * How many channels this kid has, as the page draws it: [KidHome.tally]
+     * over every channel they may see. `count` is null until nothing is still
+     * settling, so the page never draws a number that then moves; `more` is
+     * the rail's "N more loading…" end; `line` is the Channels page's
+     * subtitle, the phone's own words (the browser keeps no NEW count, so it
+     * names none).
+     */
+    private fun countJson(t: KidHome.ChannelTally): JSONObject = JSONObject()
+        .put("shown", t.shown)
+        .put("waiting", t.waiting)
+        .put("count", t.count ?: JSONObject.NULL)
+        .put("more", if (t.waiting > 0) KidWords.moreLoading(t.waiting) else JSONObject.NULL)
+        .put("line", KidWords.channelsLine(t.shown, t.waiting, fresh = 0))
 
     /** This kid's channels in order: the sort actually used, the rows, and the hearts that floated. */
     private class Ordered(val sort: String, val rows: List<HubPolicy.VisibleSource>, val favourites: Set<String>)

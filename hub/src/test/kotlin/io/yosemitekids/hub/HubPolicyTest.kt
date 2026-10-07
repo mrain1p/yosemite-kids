@@ -4,6 +4,7 @@ import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.AiScreener
 import io.yosemitekids.app.data.BUDGET_SCOPE_SHARED
 import io.yosemitekids.app.data.ChannelIndex
+import io.yosemitekids.app.data.KidHome
 import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
@@ -208,6 +209,30 @@ class HubPolicyTest {
 
     private fun browsable(p: HubPolicy, kid: String): Set<String> =
         p.catalogueFor(kid).flatMap { it.videos }.mapTo(HashSet()) { it.videoId }
+
+    @Test
+    fun `catalogueFor names where each channel stands, by the phone's rule`() {
+        val notYet = WhitelistEntry("UC9", "https://youtube.com/channel/UC9", "Not crawled", SourceKind.CHANNEL)
+        val shorts = WhitelistEntry("UC8", "https://youtube.com/channel/UC8", "Shorts only", SourceKind.CHANNEL)
+        // Leo's minimum of one minute rules out a channel of only short rows.
+        val p = setUp(limits = Limits(minVideoMinutes = 1), sources = listOf(kids, teen, notYet, shorts))
+        index.addVideos(
+            "UC8",
+            listOf(ChannelIndex.IndexedVideo("vvvvvvvvvv8", "A short", "Shorts only", null, 30, "UC8")),
+            complete = true
+        )
+        val by = p.catalogueFor(leoId).associate { it.entry.id to it.standing }
+        assertEquals(KidHome.Standing.SHOWN, by["UC1"])
+        assertEquals(KidHome.Standing.FETCHING, by["UC9"])
+        assertEquals(KidHome.Standing.HIDDEN, by["UC8"])
+
+        // With screening on and no verdicts yet, every row waits: settling, not gone.
+        val screened = setUp(ai = ai, sources = listOf(kids, teen))
+        assertEquals(
+            KidHome.Standing.CHECKING,
+            screened.catalogueFor(leoId).first { it.entry.id == "UC1" }.standing
+        )
+    }
 
     @Test
     fun `a channel's note keys the browse path and the play path alike`() {

@@ -431,11 +431,10 @@ fun YosemiteScreen(
         CompositionLocalProvider(LocalResting provides s.kidState.resting) {
         Column(modifier = Modifier.fillMaxSize()) {
             when {
-                // The home has a shape of its own - a hero, then rails - and a
-                // grid of cards would be a second layout the child watches
-                // rearrange itself. Both faces: a television showed a spinner
-                // in the middle of a 55-inch screen.
-                s.loading && s.screen is Screen.Home -> SkeletonHome()
+                // A loading home is drawn by KidHome itself: its own sections
+                // as placeholders under its real header (drawSkeleton), so the
+                // avatar, search and the pill are in place from the first
+                // frame and the content lands where its shapes already were.
                 s.loading && s.screen != Screen.Home -> {
                     // Skeleton grid: the shape of what's coming. On the
                     // television too, since 1.12.x - the argument for saying
@@ -519,9 +518,10 @@ fun YosemiteScreen(
                     // "50 · 6 with new videos": how many there are, and how
                     // many are worth opening — the second half is the reason a
                     // kid came to this screen rather than the home feed.
+                    // The count is the home's (KidHome.tally): said once every
+                    // channel has its first page, "N more loading…" until then.
                     val fresh = s.channels.count { it.id in s.newBadges }
-                    val count = "${s.channels.size} channel${if (s.channels.size == 1) "" else "s"}" +
-                        if (fresh > 0) " · $fresh with new videos" else ""
+                    val count = KidWords.channelsLine(s.channelTally.shown, s.channelTally.waiting, fresh)
                     if (phone) PhoneTopBar(
                         title = "Channels",
                         subtitle = count,

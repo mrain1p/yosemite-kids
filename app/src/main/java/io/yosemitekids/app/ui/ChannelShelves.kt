@@ -289,8 +289,11 @@ private fun PhoneChannelsList(
         stickyHeader(key = "filters") {
             ChannelFilterBar(state.channelSort, onSort, shelfChips)
         }
-        items(state.channels.size, key = { state.channels[it].id }) { i ->
-            val channel = state.channels[i]
+        // The channels that have settled; the rest are one line at the end,
+        // as on the home rail, rather than rows that arrive and push.
+        val listed = state.channels.filterNot { it.id in state.waitingIds }
+        items(listed.size, key = { listed[it].id }) { i ->
+            val channel = listed[i]
             ChannelCard(
                 channel = channel,
                 preview = state.channelPreviews[channel.id],
@@ -302,6 +305,11 @@ private fun PhoneChannelsList(
                 isFavourite = channel.url in state.favouriteChannels,
                 onHold = onHold
             )
+        }
+        if (state.channelTally.waiting > 0) item(key = "more-loading") {
+            Row(Modifier.padding(horizontal = shelfGutter())) {
+                MoreLoadingChip(KidWords.moreLoading(state.channelTally.waiting), metrics.art, metrics.art * 1.6f)
+            }
         }
     }
 }
@@ -363,8 +371,9 @@ private fun TvChannelsGrid(
         item(key = "surprise") {
             SurpriseCell(metrics, onSurprise, Modifier.focusRequester(firstCell))
         }
-        items(state.channels.size, key = { state.channels[it].id }) { i ->
-            val channel = state.channels[i]
+        val listed = state.channels.filterNot { it.id in state.waitingIds }
+        items(listed.size, key = { listed[it].id }) { i ->
+            val channel = listed[i]
             ChannelCard(
                 channel = channel,
                 preview = state.channelPreviews[channel.id],
@@ -375,6 +384,12 @@ private fun TvChannelsGrid(
                 isFavourite = channel.url in state.favouriteChannels,
                 onHold = onHold
             )
+        }
+        // A grid cell, not a focus stop: nothing is behind it yet.
+        if (state.channelTally.waiting > 0) item(key = "more-loading") {
+            Box(contentAlignment = Alignment.Center) {
+                MoreLoadingChip(KidWords.moreLoading(state.channelTally.waiting), metrics.art, metrics.art * 1.6f)
+            }
         }
     }
 }

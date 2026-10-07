@@ -265,7 +265,7 @@ object KidSurface {
             title = "Home",
             kind = SurfaceKind.SCREEN,
             screen = "Home",
-            rules = listOf("homeSections", "resolvePins", "KidHome.keepWatching", "KidHome.history", "KidHome.suggestions", "KidHome.interleave", "KidFilter", "KidHome.newestToPlay"),
+            rules = listOf("homeSections", "resolvePins", "KidHome.keepWatching", "KidHome.history", "KidHome.suggestions", "KidHome.interleave", "KidFilter", "KidHome.newestToPlay", "KidHome.standing"),
             route = "/home",
             webReady = true,
             why = "A pinned card's play circle plays the channel's newest video this child has not " +
@@ -439,10 +439,17 @@ object KidSurface {
             title = "Channels",
             kind = SurfaceKind.SCREEN,
             screen = "Channels",
-            rules = listOf("orderChannels"),
+            rules = listOf("orderChannels", "KidHome.standing"),
             route = "/channels",
             webReady = true,
-            why = "Two of the app's six sorts are absent and that is deliberate: Most watched needs open counts the hub does not keep, and Just added needs the phone's first-seen ledger. Latest video arrived with 1.9.0, when the index started keeping publishedAt (roadmap 2M). SearchOrder set the precedent - a chip that sorts by an all-equal key is worse than no chip.",
+            why = "Two of the app's six sorts are absent and that is deliberate: Most watched needs open counts the hub does not keep, and Just added needs the phone's first-seen ledger. Latest video arrived with 1.9.0, when the index started keeping publishedAt (roadmap 2M). SearchOrder set the precedent - a chip that sorts by an all-equal key is worse than no chip. " +
+                "Which channels a child has is KidHome.standing on every face: a channel whose every " +
+                "row is ruled out leaves the list, one not fetched (or crawled) yet or waiting on " +
+                "screening is \"N more loading…\" at the end of the list (KidWords.moreLoading), and " +
+                "\"N channels\" is every channel this child can see, pinned ones included, said only " +
+                "once nothing is still settling (KidHome.tally) - so the number never moves. The " +
+                "pinned row repeats channels the list also holds, on every face, because the list " +
+                "is every channel.",
             tvWhy = "A rail stop rather than a bottom tab, and a grid of large tiles for ten feet " +
                 "(TvChannelsGrid) where the phone lists rounded tiles with shelves " +
                 "(PhoneChannelsList). Same channels, same orderChannels."

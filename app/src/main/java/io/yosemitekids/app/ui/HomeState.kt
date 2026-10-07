@@ -75,6 +75,17 @@ data class UiState(
      * has nothing to play yet, and its card draws no circle.
      */
     val pinnedNewest: Map<String, VideoItem> = emptyMap(),
+    /**
+     * How many channels this kid has, by the rule the browser counts with
+     * (KidHome.standing / tally): its count is null until every channel has
+     * its first page, and until then the rail and the Channels tab say how
+     * many are still loading. Pinned channels count; the list is every channel.
+     */
+    val channelTally: KidHome.ChannelTally = KidHome.ChannelTally(shown = 0, waiting = 0),
+    /** Tiles in [channels] not fetched yet: folded into "N more loading…", never drawn as tiles that then move. */
+    val waitingIds: Set<String> = emptySet(),
+    /** A parent pinned something, so the loading skeleton keeps the hero's place. */
+    val heroExpected: Boolean = false,
     val screen: Screen = Screen.Home,
     val videos: List<VideoItem> = emptyList(),
     /**
