@@ -3675,6 +3675,54 @@ grep -qF 'classList.toggle("rest"' hub/src/main/resources/web/kid.html ||
 grep -qF "IconSet.cssUrl(" core/src/main/kotlin/io/yosemitekids/app/ui/KidTokensCss.kt ||
   guard_fail "kid-tokens.css no longer carries the icon set (IconSet.cssUrl in KidTokensCss.kt); the browser's banner would draw an empty square where the other faces draw the icon."
 
+# 97. A picture-in-picture window cannot spend a child's day unseen.
+#     The corner window played on through a channel with nobody watching: at
+#     each video's end the channel's autoplay appended the next and the window
+#     moved straight on, a sitting gone in a postage stamp floating over
+#     another app, or over a parent's PIN pad. showEndCard now asks
+#     PlayerPip.atVideoEnd before anything is lined up - in the corner only
+#     the child's own Up next steps on and the end of it closes the window -
+#     and asks PlayerPip.mayAutoplay before the channel appends. The window
+#     carries pause and close. Settings, the who's-watching picker and the
+#     profile hub end a live window as they open (YieldPip). Kid dialogs do
+#     not, deliberately - a child keeps watching small while opening a hold
+#     menu - but every one is a KidDialog, so the shape, the poster and the
+#     primary row cannot drift between them. A new kid file with a dialog
+#     joins the list below.
+pl97=app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt
+ui97=app/src/main/java/io/yosemitekids/app/ui
+[ -f "$pl97" ] || guard_fail "$pl97 is gone; guard 97 is blind."
+end97=$(awk '/private fun showEndCard\(\)/{on=1} on{print} on && /^    }/{exit}' "$pl97")
+[ -n "$end97" ] || guard_fail "showEndCard is gone from $pl97; guard 97 is blind."
+ask97=$(grep -nF "PlayerPip.atVideoEnd(inPip.value" <<<"$end97" | head -1 | cut -d: -f1 || true)
+step97=$(grep -nE "appendToQueue\(|channelCandidates\(|stepQueue\(" <<<"$end97" | head -1 | cut -d: -f1 || true)
+if [ -z "$ask97" ] || { [ -n "$step97" ] && [ "$ask97" -gt "$step97" ]; }; then
+  guard_fail "showEndCard no longer asks PlayerPip.atVideoEnd(inPip.value) before it lines up the next video. A window in the corner would move on through the channel with nobody watching."
+fi
+grep -qF "PlayerPip.mayAutoplay(inPip.value)" <<<"$end97" ||
+  guard_fail "showEndCard no longer asks PlayerPip.mayAutoplay(inPip.value) before the channel appends its next video. A window that opens during the read would be handed one more."
+pip97=$(awk '/private fun pipParams\(\)/{on=1} on{print} on && /^    }/{exit}' "$pl97")
+grep -qF "PlayerPip.actions(" <<<"$pip97" ||
+  guard_fail "pipParams no longer builds its actions from PlayerPip.actions: the window loses its pause or its close."
+grep -qF "PIP_EXTRA_CLOSE" "$pl97" || guard_fail "the picture-in-picture window's close action is gone from $pl97."
+grep -qF "fun finishLivePip(" "$pl97" ||
+  guard_fail "PlayerActivity.finishLivePip is gone; nothing ends a live window when settings, the picker or the profile hub opens."
+grep -qF "PlayerActivity.finishLivePip()" "$ui97/Components.kt" ||
+  guard_fail "YieldPip in Components.kt no longer calls PlayerActivity.finishLivePip(); every screen that yields would yield nothing."
+for f in ProfilePicker ProfileHub MainActivity; do
+  code97=$(grep -vE "^[[:space:]]*(//|\*|/\*)" "$ui97/$f.kt" || true)
+  grep -qF "YieldPip()" <<<"$code97" ||
+    guard_fail "$f.kt no longer calls YieldPip(): a corner window would ride over it and play on behind it."
+done
+for f in HomeScreens ChannelShelves HomeShelves YouScreen Tiles YosemiteScreen PlaylistShelves; do
+  raw97=$(grep -nE "(AlertDialog|ModalBottomSheet)\(" "$ui97/$f.kt" | grep -vE "^[0-9]+:[[:space:]]*(//|\*)" || true)
+  [ -z "$raw97" ] || guard_fail "$f.kt opens a dialog that is not a KidDialog:
+$raw97
+KidDialog carries the shape, the poster and the primary row; a bare AlertDialog has none of them."
+done
+grid97=$(grep -vE "^[[:space:]]*(//|\*)" "$ui97/VideoGrid.kt" | grep -cE "AlertDialog\(" || true)
+[ "$grid97" = "1" ] || guard_fail "VideoGrid.kt has $grid97 AlertDialog calls; only KidDialog's own may remain."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

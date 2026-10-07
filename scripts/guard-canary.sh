@@ -260,6 +260,7 @@ PROBE=app/src/test/java/io/yosemitekids/app/SingleChannelProbeTest.kt
 PAIRING=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
 CHANIDX=crawl/src/main/kotlin/io/yosemitekids/app/data/ChannelIndex.kt
 HOMESTATE=app/src/main/java/io/yosemitekids/app/ui/HomeState.kt
+HOMESCREENS=app/src/main/java/io/yosemitekids/app/ui/HomeScreens.kt
 TILES=app/src/main/java/io/yosemitekids/app/ui/Tiles.kt
 CHUNKER=crawl/src/main/kotlin/io/yosemitekids/app/data/StreamChunker.kt
 GRID=app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt
@@ -927,6 +928,18 @@ canary 96 "$TILES" \
   "a face picking a glyph out of a child's sentence" \
   "picks a glyph out of a child" \
   'sed -i "/^internal fun RestBanner(/i private val canarySniff = listOf(\"🌙\", \"⏰\").firstOrNull { it in \"x\" }" "$TILES"'
+
+# 97: the corner window moving on at a video's end without asking PlayerPip,
+# and a kid dialog drawn as a bare AlertDialog instead of a KidDialog.
+canary 97 "$PLAYER" \
+  "a picture-in-picture window that moves on through the channel unwatched" \
+  "showEndCard no longer asks PlayerPip.atVideoEnd" \
+  'sed -i "s/PlayerPip.atVideoEnd(inPip.value/PlayerPip.atVideoEnd(false/" "$PLAYER"'
+
+canary 97 "$HOMESCREENS" \
+  "a kid dialog that is not a KidDialog" \
+  "opens a dialog that is not a KidDialog" \
+  'sed -i "s/^        KidDialog(/        AlertDialog(/" "$HOMESCREENS"'
 
 echo
 if [ "$failed" -gt 0 ]; then

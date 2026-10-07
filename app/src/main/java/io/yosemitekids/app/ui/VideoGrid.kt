@@ -9,6 +9,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
@@ -506,11 +509,120 @@ private fun VideoTile(
 }
 
 /**
+ * Every kid dialog — the hold menus behind posters and channel tiles, and
+ * Keep watching's "Done with this one?" — so none of them can drift from the
+ * others. Rounded at [KidGeometry.DIALOG_RADIUS] on a phone, the number the
+ * browser's hold sheet reads too. Square on the television, deliberately:
+ * its focus ring is a hard rectangle, and a rounded container leaves the
+ * ring cutting the corner of the top row. [thumb] puts the poster above the
+ * title, so a child knows which video the menu is about before reading a
+ * word. It does not end a picture-in-picture window (YieldPip): a child
+ * keeps watching small while they open a menu. Guard 97 keeps every kid
+ * dialog a KidDialog.
+ */
+@Composable
+internal fun KidDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    heading: String? = null,
+    thumb: String? = null,
+    closeLabel: String? = null,
+    formFactor: FormFactor = LocalFormFactor.current,
+    rows: @Composable ColumnScope.() -> Unit
+) {
+    val tv = formFactor.isTv
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = if (tv) androidx.compose.ui.graphics.RectangleShape
+        else RoundedCornerShape(KidGeometry.DIALOG_RADIUS.dp),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                heading?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
+                thumb?.let { url ->
+                    PosterImage(
+                        url = url,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(
+                            if (tv) Modifier else Modifier.clip(RoundedCornerShape(KidGeometry.POSTER_RADIUS.dp))
+                        )
+                    )
+                }
+                MarqueeTitle(title, focused = false, style = MaterialTheme.typography.titleSmall)
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                // The hold that opened this menu is still in flight; its
+                // release belongs to nothing here. Scrolls, so a ten-foot
+                // screen's short height never strands a row out of reach.
+                modifier = Modifier.ignoreSelectUntilRelease().verticalScroll(rememberScrollState()),
+                content = rows
+            )
+        },
+        confirmButton = {},
+        dismissButton = closeLabel?.let { label ->
+            { TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight()) { Text(label) } }
+        }
+    )
+}
+
+/**
+ * One row of a kid dialog: an icon, then what it does. [on] marks the state
+ * the row would undo (already a favourite, already watched), its icon in the
+ * action colour so a glance says which way the row goes. [primary] is the
+ * row the dialog is for — Favorites in a hold menu, "Yes" in the Done
+ * dialog — drawn as a filled tonal button, first and focused first. The
+ * rest are plain rows in the ordinary text colour: the brand teal carries no
+ * meaning, so it is not the colour of every action either.
+ */
+@Composable
+internal fun KidMenuRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    on: Boolean = false,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    formFactor: FormFactor = LocalFormFactor.current,
+    onClick: () -> Unit
+) {
+    val tint = if (on) kidTokens.action else if (primary) LocalContentColor.current
+    else MaterialTheme.colorScheme.onSurfaceVariant
+    val content: @Composable RowScope.() -> Unit = {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+    }
+    if (primary) {
+        val tv = formFactor.isTv
+        FilledTonalButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = if (tv) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(12.dp),
+            modifier = modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .tvFocusHighlight(cornerRadius = if (tv) 0.dp else 12.dp),
+            content = content
+        )
+    } else {
+        TextButton(
+            onClick = onClick,
+            enabled = enabled,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+            modifier = modifier.fillMaxWidth().tvFocusHighlight(),
+            content = content
+        )
+    }
+}
+
+/**
  * The hold menu behind every poster — grid tiles, feed cards, keep-watching
  * alike: one gesture on every form factor (touch long-press or held OK on
  * the remote), every action a big labeled row. A menu is also more forgiving
  * than a silent long-press toggle: an accidental hold shows choices instead
- * of quietly unsaving a video.
+ * of quietly unsaving a video. The three lists come in KidSurface.YOU_SHELVES
+ * order, the browser's sheet's order too, and Favorites — the row the menu
+ * is mostly for — is filled and focused first.
  */
 @Composable
 internal fun VideoActionMenu(
@@ -531,105 +643,57 @@ internal fun VideoActionMenu(
 ) {
     val firstAction = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(item) { runCatching { firstAction.requestFocus() } }
-    AlertDialog(
-        onDismissRequest = { onDismiss() },
-        // Square, like every tile and card in the app: the focus ring is a
-        // hard rectangle, and a rounded container leaves it cutting the
-        // corner of the top row.
-        shape = androidx.compose.ui.graphics.RectangleShape,
-        title = { MarqueeTitle(item.video.title, focused = false) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                // The hold that opened this menu is still in flight; its
-                // release belongs to nothing here.
-                modifier = Modifier.ignoreSelectUntilRelease()
-            ) {
-                MenuRow(
-                    if (item.video.url in queued) "Remove from Up next" else "Add to Up next",
-                    YosemiteIcons.UpNext,
-                    on = item.video.url in queued,
-                    modifier = Modifier.focusRequester(firstAction)
-                ) { onToggleQueue?.invoke(item); onDismiss() }
-                MenuRow(
-                    if (item.video.url in watchlisted) "Remove from Favorites" else "Add to Favorites",
-                    if (item.video.url in watchlisted) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    on = item.video.url in watchlisted
-                ) { onToggleWatchlist?.invoke(item); onDismiss() }
-                MenuRow(
-                    if (item.video.url in watchLater) "Remove from Watch later" else "Add to Watch later",
-                    YosemiteIcons.WatchLater,
-                    on = item.video.url in watchLater
-                ) { onToggleWatchLater?.invoke(item); onDismiss() }
-                if (onToggleWatched != null) {
-                    // Two jobs, one row: retire a video the kid is done
-                    // with (it leaves the grid for the Watched shelf), and
-                    // undo a stray mark or a video the app called finished
-                    // because it was left running.
-                    val seen = item.isFinished()
-                    MenuRow(
-                        if (seen) "Move back to not watched" else "Mark as watched",
-                        if (seen) YosemiteIcons.History else Icons.Filled.Check,
-                        on = seen
-                    ) { onToggleWatched(item); onDismiss() }
-                }
-                // The parent browsing on their own phone: send it to the
-                // TV (or the kid's tablet) and it starts playing there.
-                castTargets.forEach { device ->
-                    MenuRow("Play on ${device.name}", YosemiteIcons.Channels) {
-                        onCast(item, device); onDismiss()
-                    }
-                }
-                if (onToggleDownload != null) {
-                    val url = item.video.url
-                    MenuRow(
-                        when {
-                            url in downloaded -> "Downloaded"
-                            url in downloadPending -> "Cancel download request"
-                            else -> "Ask to download"
-                        },
-                        YosemiteIcons.Download,
-                        on = url in downloaded,
-                        // Deleting a finished download is the parent's job
-                        // in settings — the row goes inert, not hidden, so
-                        // the state is still readable here.
-                        enabled = url !in downloaded
-                    ) { onToggleDownload(item); onDismiss() }
-                }
+    KidDialog(title = item.video.title, onDismiss = onDismiss, thumb = item.video.thumbnailUrl) {
+        KidMenuRow(
+            if (item.video.url in watchlisted) "Remove from Favorites" else "Add to Favorites",
+            if (item.video.url in watchlisted) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            on = item.video.url in watchlisted,
+            primary = true,
+            modifier = Modifier.focusRequester(firstAction)
+        ) { onToggleWatchlist?.invoke(item); onDismiss() }
+        KidMenuRow(
+            if (item.video.url in watchLater) "Remove from Watch later" else "Add to Watch later",
+            YosemiteIcons.WatchLater,
+            on = item.video.url in watchLater
+        ) { onToggleWatchLater?.invoke(item); onDismiss() }
+        KidMenuRow(
+            if (item.video.url in queued) "Remove from Up next" else "Add to Up next",
+            YosemiteIcons.UpNext,
+            on = item.video.url in queued
+        ) { onToggleQueue?.invoke(item); onDismiss() }
+        if (onToggleWatched != null) {
+            // Two jobs, one row: retire a video the kid is done with (it
+            // leaves the grid for the Watched shelf), and undo a stray mark
+            // or a video the app called finished because it was left running.
+            val seen = item.isFinished()
+            KidMenuRow(
+                if (seen) "Move back to not watched" else "Mark as watched",
+                if (seen) YosemiteIcons.History else Icons.Filled.Check,
+                on = seen
+            ) { onToggleWatched(item); onDismiss() }
+        }
+        // The parent browsing on their own phone: send it to the TV (or the
+        // kid's tablet) and it starts playing there.
+        castTargets.forEach { device ->
+            KidMenuRow("Play on ${device.name}", YosemiteIcons.Channels) {
+                onCast(item, device); onDismiss()
             }
-        },
-        confirmButton = {}
-    )
-}
-
-/**
- * One row of the hold menu: an icon, then what it does. [on] marks the
- * state the row would undo (already a favourite, already watched), tinted
- * so a glance says which way the row goes.
- */
-@Composable
-private fun MenuRow(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    on: Boolean = false,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.fillMaxWidth().tvFocusHighlight()
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (on) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(14.dp))
-            Text(label, style = MaterialTheme.typography.titleSmall)
+        }
+        if (onToggleDownload != null) {
+            val url = item.video.url
+            KidMenuRow(
+                when {
+                    url in downloaded -> "Downloaded"
+                    url in downloadPending -> "Cancel download request"
+                    else -> "Ask to download"
+                },
+                YosemiteIcons.Download,
+                on = url in downloaded,
+                // Deleting a finished download is the parent's job in
+                // settings — the row goes inert, not hidden, so the state is
+                // still readable here.
+                enabled = url !in downloaded
+            ) { onToggleDownload(item); onDismiss() }
         }
     }
 }
@@ -650,24 +714,13 @@ internal fun ChannelActionMenu(
 ) {
     val firstAction = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(source) { runCatching { firstAction.requestFocus() } }
-    AlertDialog(
-        onDismissRequest = { onDismiss() },
-        shape = androidx.compose.ui.graphics.RectangleShape,
-        title = { MarqueeTitle(source.name, focused = false) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.ignoreSelectUntilRelease()
-            ) {
-                MenuRow(
-                    if (isFavourite) "Remove from favourite channels" else "Add to favourite channels",
-                    if (isFavourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    on = isFavourite,
-                    modifier = Modifier.focusRequester(firstAction)
-                ) { onToggleFavourite(source); onDismiss() }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
-    )
+    KidDialog(title = source.name, onDismiss = onDismiss, closeLabel = "Close") {
+        KidMenuRow(
+            if (isFavourite) "Remove from favourite channels" else "Add to favourite channels",
+            if (isFavourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            on = isFavourite,
+            primary = true,
+            modifier = Modifier.focusRequester(firstAction)
+        ) { onToggleFavourite(source); onDismiss() }
+    }
 }

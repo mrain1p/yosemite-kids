@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,29 +63,22 @@ internal fun KeepWatchingRow(
     confirm?.let { item ->
         val firstAction = remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(item) { runCatching { firstAction.requestFocus() } }
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            shape = androidx.compose.ui.graphics.RectangleShape,
-            title = { Text("Done with this one?") },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.ignoreSelectUntilRelease()
-                ) {
-                    MarqueeTitle(item.video.title, focused = false)
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(
-                        onClick = { onDismiss?.invoke(item); confirm = null },
-                        modifier = Modifier.fillMaxWidth().focusRequester(firstAction).tvFocusHighlight()
-                    ) { Text("✔️  Yes, take it off Keep watching") }
-                    TextButton(
-                        onClick = { confirm = null },
-                        modifier = Modifier.fillMaxWidth().tvFocusHighlight()
-                    ) { Text("↩️  No, keep it") }
-                }
-            },
-            confirmButton = {}
-        )
+        // The hold menus' furniture (KidDialog): the poster says which video,
+        // and the answer the hold was for is filled and focused first.
+        KidDialog(
+            title = item.video.title,
+            onDismiss = { confirm = null },
+            heading = "Done with this one?",
+            thumb = item.video.thumbnailUrl
+        ) {
+            KidMenuRow(
+                "Yes, take it off Keep watching",
+                Icons.Filled.Check,
+                primary = true,
+                modifier = Modifier.focusRequester(firstAction)
+            ) { onDismiss?.invoke(item); confirm = null }
+            KidMenuRow("No, keep it", Icons.Filled.Close) { confirm = null }
+        }
     }
     androidx.compose.foundation.lazy.LazyRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),

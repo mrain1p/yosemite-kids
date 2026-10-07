@@ -440,3 +440,17 @@ internal fun BusyRing() {
         )
     }
 }
+
+/**
+ * A screen that must not have a video floating over it ends a live
+ * picture-in-picture window as it opens: the parent settings (a PIN pad
+ * under a corner video is a PIN pad a child is watching over), the
+ * who's-watching picker and the profile hub (both hand the device to a
+ * child, perhaps another one, whose time the window would go on spending).
+ * Kid dialogs deliberately do not call it: a child keeps watching small
+ * while they open a hold menu. Guard 97 names the callers.
+ */
+@Composable
+internal fun YieldPip() {
+    androidx.compose.runtime.LaunchedEffect(Unit) { PlayerActivity.finishLivePip() }
+}

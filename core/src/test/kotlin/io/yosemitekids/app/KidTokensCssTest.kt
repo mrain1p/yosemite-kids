@@ -3,6 +3,7 @@ package io.yosemitekids.app
 import io.yosemitekids.app.ui.Argb
 import io.yosemitekids.app.ui.KID_DARK
 import io.yosemitekids.app.ui.KID_LIGHT
+import io.yosemitekids.app.ui.KidGeometry
 import io.yosemitekids.app.ui.KidType
 import io.yosemitekids.app.ui.kidTokenRoles
 import io.yosemitekids.app.ui.kidTokensCss
@@ -84,6 +85,16 @@ class KidTokensCssTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `every shared number reaches the browser in px`() {
+        for ((name, value) in KidGeometry.roles()) {
+            assertTrue("--yk-$name is missing or not ${value}px", "--yk-$name: ${value}px;" in css)
+        }
+        // The hold sheet reads its corner from here; the phone's KidDialog
+        // reads the same constant.
+        assertTrue("--yk-dialog-radius: ${KidGeometry.DIALOG_RADIUS}px;" in css)
     }
 
     @Test

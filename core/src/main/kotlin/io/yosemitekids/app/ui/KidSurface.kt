@@ -307,7 +307,12 @@ object KidSurface {
                 "(KidHome.channelAfter), never from a parent's playlist, behind the same countdown card " +
                 "in KidWords' words. Up next is a recorded difference: the browser plays its head after " +
                 "any video (HubKidHome.nextAfter), the phone and the television only within a lineup " +
-                "started from Up next.",
+                "started from Up next. The phone's picture-in-picture window, which no other face has, " +
+                "keeps its own rule (PlayerPip): nobody may be watching a corner, so nothing new is lined " +
+                "up there - the channel's autoplay waits for full screen, only the child's own Up next " +
+                "steps on, and the end of it closes the window. The window carries pause and close; " +
+                "settings, the who's-watching picker and the profile hub end it as they open (YieldPip), " +
+                "and a hold menu does not, so a child keeps watching small while choosing.",
             tvWhy = "The stage only: no portrait scaffold, no picture-in-picture, no gestures, and " +
                 "the transport is the remote's keys (PlayerActivity.onKeyDown) with a state glyph " +
                 "in place of the phone's overlay. The end card, the countdown and every refusal " +
@@ -399,8 +404,14 @@ object KidSurface {
             kind = SurfaceKind.DIALOG,
             route = "/list",
             webReady = true,
+            why = "The three lists come in YOU_SHELVES order on every face - Favorites, Watch later, " +
+                "Up next - and Favorites is the primary row, filled; the video's poster sits above " +
+                "its title. The phone draws KidDialog at KidGeometry.DIALOG_RADIUS and the browser's " +
+                "sheet rounds its top corners by the same number.",
             tvWhy = "Opened by holding OK on the remote (FocusHighlight's hold helper) where a " +
-                "finger long-presses; the rows and their words are the same."
+                "finger long-presses; the rows and their words are the same. Square on the " +
+                "television (KidDialog): its focus ring is a hard rectangle, and a rounded " +
+                "container leaves the ring cutting the corner of the top row."
         ),
         KidSurfaceDef(
             id = "channel-hold-menu",

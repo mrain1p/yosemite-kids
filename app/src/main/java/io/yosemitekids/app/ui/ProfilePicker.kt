@@ -125,6 +125,9 @@ fun WhosWatchingScreen(
     onOpenSettings: () -> Unit,
     onPicked: (Profile) -> Unit
 ) {
+    // The device is being handed to a child, perhaps another one: a video
+    // still floating in its corner window ends here.
+    YieldPip()
     var pinFor by remember { mutableStateOf<Profile?>(null) }
     // The kid's own password - the one the browser takes - as a second way
     // past the lock, typed. Offered beside the PIN, never instead of it:

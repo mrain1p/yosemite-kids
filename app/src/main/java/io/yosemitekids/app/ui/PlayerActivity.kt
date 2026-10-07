@@ -149,9 +149,10 @@ class PlayerActivity : ComponentActivity() {
          */
         const val EXTRA_PROFILE_ID = "profile_id"
 
-        /** The PiP window's play/pause button talks back through this broadcast. */
+        /** The PiP window's play/pause and close buttons talk back through this broadcast. */
         private const val PIP_ACTION = "io.yosemitekids.app.PIP_CONTROL"
         private const val PIP_EXTRA_PLAY = "play"
+        private const val PIP_EXTRA_CLOSE = "close"
         /**
          * The one player that is up. A second launch — a tap on the shelf while
          * the first floats in its picture-in-picture window, or a LAN /play —
@@ -159,6 +160,26 @@ class PlayerActivity : ComponentActivity() {
          * here must never keep a finished activity alive.
          */
         private var live: java.lang.ref.WeakReference<PlayerActivity>? = null
+
+        /**
+         * End a player that is floating in its picture-in-picture window.
+         * Settings, the who's-watching picker and the profile hub call it
+         * through YieldPip as they open: a corner window must not ride over a
+         * parent's PIN pad, or play on behind the screen that hands the device
+         * to another child. A full-screen player is left alone. Main thread.
+         */
+        fun finishLivePip() {
+            live?.get()?.takeIf { !it.isFinishing && it.inPip.value }?.finish()
+        }
+
+        /**
+         * Whether a player is up and not on its way out. The home asks it at
+         * ON_START, where the only player that can still be up is one in its
+         * corner window (or entering it): that video is the sitting going on,
+         * not a gap, so the home must not re-ask who's watching under it —
+         * the picker would end the window (YieldPip) a child just shrank.
+         */
+        fun isFloating(): Boolean = live?.get()?.isFinishing == false
     }
 
     private var player: ExoPlayer? = null
@@ -753,6 +774,9 @@ class PlayerActivity : ComponentActivity() {
             val receiver = object : android.content.BroadcastReceiver() {
                 override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
                     if (intent.action != PIP_ACTION) return
+                    // The window's ✕ action: leave the way Back leaves, so the
+                    // exit position is saved and the shelf is what's left.
+                    if (intent.getBooleanExtra(PIP_EXTRA_CLOSE, false)) { finish(); return }
                     val exo = player ?: return
                     if (intent.getBooleanExtra(PIP_EXTRA_PLAY, true)) exo.play() else exo.pause()
                 }
@@ -1822,6 +1846,16 @@ class PlayerActivity : ComponentActivity() {
     private fun showEndCard() {
         hideControls()
         endCardJob?.cancel()
+        // The corner window is asked first, before anything is lined up
+        // (guard 97): there only the child's own Up next steps on, and the end
+        // of it closes the window. A card is a postage stamp nobody can read
+        // or press, and autoplay there spent a sitting with nobody watching.
+        val chosenNext = queueStore != null && indexState.intValue < queue.lastIndex && !stopAfterThis.value
+        when (PlayerPip.atVideoEnd(inPip.value, chosenNext)) {
+            PlayerPip.EndStep.FINISH -> { finish(); return }
+            PlayerPip.EndStep.NEXT -> { stepQueue(+1); return }
+            PlayerPip.EndStep.CARD -> Unit
+        }
         endCardJob = lifecycleScope.launch {
             val i = indexState.intValue
             // Same-channel autoplay: nothing lined up, the parent's switch is
@@ -1831,7 +1865,9 @@ class PlayerActivity : ComponentActivity() {
             var more: List<io.yosemitekids.app.data.Video> = emptyList()
             if (i >= queue.lastIndex && !stopAfterThis.value) {
                 val candidates = kotlinx.coroutines.withContext(Dispatchers.IO) { channelCandidates() }
-                if (autoplayOn && candidates.isNotEmpty()) {
+                // The window can open while that read runs (Home in the same
+                // instant): then the channel appends nothing.
+                if (autoplayOn && candidates.isNotEmpty() && PlayerPip.mayAutoplay(inPip.value)) {
                     appendToQueue(candidates.first())
                     more = candidates.drop(1).take(3)
                 } else {
@@ -1839,13 +1875,9 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             val hasNext = i < queue.lastIndex && !stopAfterThis.value
-            // In the PiP window a card is a postage stamp nobody can read or
-            // press: move straight on, or close the window when the lineup
-            // is done.
-            if (inPip.value) {
-                if (hasNext) stepQueue(+1) else finish()
-                return@launch
-            }
+            // ...and the window that opened during the read closes at its end,
+            // the rule above asked again.
+            if (inPip.value) { finish(); return@launch }
             endCardCursor.intValue = 0
             val seconds = if (hasNext) io.yosemitekids.app.data.KidHome.UP_NEXT_SECONDS else END_CARD_SECONDS
             endCard.value = EndCard(
@@ -2795,25 +2827,49 @@ class PlayerActivity : ComponentActivity() {
         // The system refuses anything outside 1:2.39 .. 2.39:1.
         val clamped = ratio.coerceIn(1f / 2.39f, 2.39f)
         val playing = wantsPlay.value
-        val toggle = android.app.PendingIntent.getBroadcast(
-            this, if (playing) 1 else 2,
-            android.content.Intent(PIP_ACTION).setPackage(packageName)
-                .putExtra(PIP_EXTRA_PLAY, !playing),
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-        )
-        val action = android.app.RemoteAction(
-            android.graphics.drawable.Icon.createWithResource(
-                this,
-                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-            ),
-            if (playing) "Pause" else "Play",
-            if (playing) "Pause the video" else "Play the video",
-            toggle
-        )
+        val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        // Pause/play, then close: a child who shrank the video can end it
+        // without expanding it first (PlayerPip.actions holds the order).
+        val actions = PlayerPip.actions(playing).map { a ->
+            when (a) {
+                PlayerPip.Action.PAUSE, PlayerPip.Action.PLAY -> android.app.RemoteAction(
+                    android.graphics.drawable.Icon.createWithResource(
+                        this,
+                        if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                    ),
+                    if (playing) "Pause" else "Play",
+                    if (playing) "Pause the video" else "Play the video",
+                    android.app.PendingIntent.getBroadcast(
+                        this, if (playing) 1 else 2,
+                        android.content.Intent(PIP_ACTION).setPackage(packageName)
+                            .putExtra(PIP_EXTRA_PLAY, !playing),
+                        flags
+                    )
+                )
+                PlayerPip.Action.CLOSE -> android.app.RemoteAction(
+                    android.graphics.drawable.Icon.createWithResource(
+                        this, android.R.drawable.ic_menu_close_clear_cancel
+                    ),
+                    "Close",
+                    "Close the video",
+                    android.app.PendingIntent.getBroadcast(
+                        this, 3,
+                        android.content.Intent(PIP_ACTION).setPackage(packageName)
+                            .putExtra(PIP_EXTRA_CLOSE, true),
+                        flags
+                    )
+                )
+            }
+        }
         val builder = android.app.PictureInPictureParams.Builder()
             .setAspectRatio(android.util.Rational((clamped * 10_000).toInt(), 10_000))
-            .setActions(listOf(action))
+            .setActions(actions)
         videoBounds?.takeIf { !it.isEmpty }?.let { builder.setSourceRectHint(it) }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            // What the window's own menu names, so a grown-up glancing at a
+            // corner window sees which video it is.
+            builder.setTitle(currentTitle).setSubtitle(currentChannel)
+        }
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             // The home gesture shrinks the video on its own (a smooth
             // animation instead of the app vanishing and a window popping

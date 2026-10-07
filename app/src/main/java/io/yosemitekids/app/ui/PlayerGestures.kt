@@ -71,3 +71,56 @@ internal object PlayerDismiss {
         (dragDp >= THRESHOLD_DP && velocityDpPerSecond >= 0f) ||
             (dragDp >= FLICK_MIN_DP && velocityDpPerSecond >= FLICK_DP_PER_SECOND)
 }
+
+// ---------------------------------------------------------------------------
+// THE CORNER WINDOW — what picture-in-picture may do with nobody looking.
+//
+// The window used to play on through a channel: at each video's end the
+// channel's autoplay appended the next one and the corner moved straight on,
+// so a whole sitting could be spent in a postage stamp floating over another
+// app — or over a parent's PIN pad. The decisions live here, beside the
+// gesture that opens the window, so a JVM test can state them and guard 97
+// can find them by name.
+// ---------------------------------------------------------------------------
+
+/**
+ * What the picture-in-picture window does on its own.
+ *
+ * Full screen, a video's end is the card, and the parent's autoplay may line
+ * up the channel's next video behind its countdown. In the corner nobody may
+ * be watching, so nothing new is ever lined up there: only a lineup the child
+ * built themselves (their Up next) steps on, and the end of it closes the
+ * window and leaves the shelf. The window always offers close beside
+ * pause/play, so a child who shrank a video can end it without expanding it.
+ */
+internal object PlayerPip {
+
+    enum class EndStep {
+        /** Full screen: the Up next or "that's the end" card, as always. */
+        CARD,
+        /** In the corner, with the child's own next video waiting: play it. */
+        NEXT,
+        /** In the corner with nothing chosen after this: close the window. */
+        FINISH
+    }
+
+    enum class Action { PLAY, PAUSE, CLOSE }
+
+    /**
+     * [chosenNext] is true only when the lineup is the child's Up next and
+     * holds a video after this one — never for a parent's playlist, which can
+     * run to hundreds, and never for what autoplay would append.
+     */
+    fun atVideoEnd(inPip: Boolean, chosenNext: Boolean): EndStep = when {
+        !inPip -> EndStep.CARD
+        chosenNext -> EndStep.NEXT
+        else -> EndStep.FINISH
+    }
+
+    /** Whether the channel may append its next video: only while full screen. */
+    fun mayAutoplay(inPip: Boolean): Boolean = !inPip
+
+    /** The window's buttons, in order: the toggle for where playback is, then close. */
+    fun actions(playing: Boolean): List<Action> =
+        listOf(if (playing) Action.PAUSE else Action.PLAY, Action.CLOSE)
+}

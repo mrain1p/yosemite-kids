@@ -701,6 +701,7 @@ download no source holds stays, as a sideloaded file does.
 | Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
 | Countdown words | `KidWords.timeLeft` over the rule that binds (`bindingRemaining`): the pill and the expanded rail card stack "15 min" over "this sitting", the collapsed rail "15" over "min", the player's card says "2 min this sitting"; minutes, never hours, seconds in the last minute | the same words from the hub's `pill` (the stop's `ClockWords`, whole), drawn as the phone's two-line chip from the same `KidGeometry` numbers; hidden while a rule refuses, as on the phone |
 | A resting page (a break, bedtime, the day done, a pause) | `KidState` from `SessionGuard.kidState` (`KidState.of` over the refusal code): `RestBanner`, a neutral card with the state's icon from `IconSet`; video cards dimmed to `WATCHED_DIM_PERCENT` (`cardDim`); the hero's and the channel row's ▶ hidden; channel tiles and the hero lit; the view model wakes the page when it lifts | the same state from the hub (`KidState.of` in `HubKidHome.clockJson`) as `block` with `icon` and `untilSeconds`: the same card from the same `KidGeometry` numbers, the icon as a `--yk-icon-*` mask, `main.rest` dimming the videos, a timer that wakes the page when it lifts |
+| Hold menus | `KidDialog`: rounded at `KidGeometry.DIALOG_RADIUS` on a phone, square on the TV (its focus ring is a hard rectangle); the poster above the title; Favorites, Watch later, Up next in `YOU_SHELVES` order, Favorites the filled primary row | the hold sheet, its top corners `--yk-dialog-radius`, the poster above the title, the same order, Favorites filled |
 | Favorites / Watch later | synced between devices (`WatchSync`) | hub-local; never meet the devices' |
 | Downloads, PiP, listen-only windows | yes | no, by design |
 | Search | on submit | as you type |
@@ -766,6 +767,17 @@ state it decides over.
   wakes the page when a break or a window lifts. A page
   cached from before that ignores `block` plays what is buffered until the
   next chunk is refused.
+- **A phone's corner window: `PlayerPip`.** A picture-in-picture window
+  spends a sitting like any player, so it may not spend it unseen: at a
+  video's end it asks `PlayerPip.atVideoEnd` before anything is lined up —
+  only the child's own Up next steps on, the channel's autoplay waits for
+  full screen (`mayAutoplay`), and otherwise the window closes and the shelf
+  is what's left. The window carries pause and close. Settings, the
+  who's-watching picker and the profile hub end a live window as they open
+  (`YieldPip` → `PlayerActivity.finishLivePip`); a hold menu does not, so a
+  child keeps watching small while choosing, and the home does not re-ask
+  who's watching under a floating video (`PlayerActivity.isFloating`).
+  Guard 97.
 
 Shared arithmetic lives in `:core`: `Budget.dayMs` = min(sittings × length,
 daily cap) + bonus (guard 50); `Whitelist.limitsFor(kid, device)` resolves the
@@ -834,6 +846,7 @@ this is the table nobody had.
 | An index row with no verdict, in the browser | **closed** (hidden), and counted on the console | not yet proven safe; the count is what tells a parent nobody is screening | `Screening.isVisible`, `HubCatalogue.summary` |
 | A phone screening the hub's catalogue | **off** unless a parent turned it on, on that phone; at most one call a quarter hour | it spends the parent's API balance | `CatalogueSweep.before` (guard 91) |
 | A deep check that cannot finish at play time | **open** (plays once, caches nothing) unless `reviewIncompleteChecks` | the child is not punished for an outage | `DeepCheck` |
+| A phone's picture-in-picture window at a video's end | **closed**: the window closes, unless the child's own Up next holds the next video; the channel never appends in the corner | nobody may be watching a corner, and the sitting it spends is the child's | `PlayerPip.atVideoEnd` / `mayAutoplay` in `PlayerActivity.showEndCard` (guard 97) |
 | Autoplay, "More from" and Similar in the player | **closed**, as on every shelf | the rows run `KidFilter` over this kid's channels only; the deep check still runs at the press, and only that fails open. The browser's autoplay draws from `catalogueFor`, the same filter | `KidFilter`, `PlayerActivity.channelCandidates` / `loadSimilar`, `HubKidHome.nextAfter` |
 | A parent-added home row whose source this kid cannot see, or a playlist none of their channels is known to own | **closed**, on every face: not drawn, not fetched, and its id not sent to the browser | a row is the parent's arrangement, never a way round who a channel is for | `HomeRows.rowSource`, `MainViewModel.customRows`, `HubKidHome.customRowsJson` |
 | An enrolment `kind` an old or new build does not recognise | **DEVICE** (no API key) | failing open hands a credential to a television | `HubTokens` |
@@ -985,10 +998,10 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   renames. → §10.4, which is done and names these as what it left
 - The hub's catalogue is screened only by a parent's Android phone that opted
   in; a household with none has nothing to screen it with. → §10.5
-- A child meets a ▶ that opens a list and a corner window that autoplays
-  through a channel on the day's budget; the clock is one vocabulary now,
-  named on every face, and a refusal rests the whole page in one neutral
-  state on every face. → §10.6
+- A child meets a ▶ that opens a list; the clock is one vocabulary now,
+  named on every face, a refusal rests the whole page in one neutral state
+  on every face, and a corner window no longer plays on through a channel.
+  → §10.6
 - "Fifteen minutes" is spelled four times; eleven atomic writes; two config
   stores; four hand-rolled throttles (the per-kid one is `GuessLock` now);
   two code state machines. → §10.8

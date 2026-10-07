@@ -62,6 +62,9 @@ internal fun ProfileHubDialog(
     /** Something is already in flight, so the row says so instead of inviting a second tap. */
     busy: Boolean = false
 ) {
+    // Its rows switch the child and open the parent settings: a corner
+    // window ends as the hub opens (YieldPip), on both form factors.
+    YieldPip()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -101,6 +104,7 @@ internal fun ProfileHubSheet(
     /** Something is already in flight, so the row says so instead of inviting a second tap. */
     busy: Boolean = false
 ) {
+    YieldPip()
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
@@ -254,6 +258,7 @@ internal fun LookDialog(
     onDone: (avatar: String, colorArgb: Long) -> Unit,
     onDismiss: () -> Unit
 ) {
+    YieldPip()
     var color by remember { mutableStateOf(profile.colorArgb) }
     var avatar by remember { mutableStateOf(profile.avatar) }
     AlertDialog(

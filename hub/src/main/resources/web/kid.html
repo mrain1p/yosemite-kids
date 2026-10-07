@@ -468,9 +468,11 @@
 
   /* --- the hold menu --------------------------------------------------- */
 
-  /* Square-cornered and full-width at the bottom: a sheet, not a dialog. It is
-     reached by holding a card, so it has to arrive under the thumb that is
-     already down rather than in the middle of the screen. */
+  /* Full-width at the bottom: a sheet, not a dialog. It is reached by holding
+     a card, so it has to arrive under the thumb that is already down rather
+     than in the middle of the screen. Its top corners are the app's dialog
+     corner (KidGeometry.DIALOG_RADIUS), so the hold menu is one rounded
+     object on the phone and here. */
   dialog.sheet {
     border: 0;
     padding: 0;
@@ -479,7 +481,7 @@
     margin: auto auto 0;
     background: var(--yk-surface-container-high);
     color: var(--yk-on-surface);
-    border-radius: 18px 18px 0 0;
+    border-radius: var(--yk-dialog-radius) var(--yk-dialog-radius) 0 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
   dialog.sheet::backdrop { background: var(--yk-artwork-scrim); }
@@ -500,6 +502,24 @@
   }
   .sheet button .glyph { font-size: 22px; line-height: 1; width: 26px; text-align: center; }
   .sheet .close { color: var(--yk-on-surface-variant); }
+  /* The poster above the title, as the app's KidDialog draws it: which video
+     the menu is about, before a word is read. Capped at two rail cards wide
+     so a desktop's full-width sheet does not become a billboard. */
+  .sheet .sheet-poster {
+    display: block;
+    width: min(calc(100% - 2 * var(--yk-page-gutter)), calc(2 * var(--yk-rail-card-width)));
+    margin: var(--yk-page-gutter) var(--yk-page-gutter) 0;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: var(--yk-poster-radius);
+    background: var(--yk-surface-variant);
+  }
+  /* The row the menu is for (Favorites), filled the way the app's primary
+     row is; the others stay plain rows in the ordinary text colour. */
+  .sheet button.primary {
+    background: var(--yk-secondary-container);
+    color: var(--yk-on-secondary-container);
+  }
 
   /* --- the bottom tabs ------------------------------------------------- */
 
@@ -670,6 +690,7 @@
        hub sends: the phone and this page must not describe the same action
        differently. -->
   <dialog class="sheet" id="hold-menu">
+    <div id="holdPoster"></div>
     <h3 id="holdTitle"></h3>
     <div id="holdRows"></div>
     <button class="close" id="holdClose"><span class="glyph">✕</span>Close</button>
@@ -822,6 +843,14 @@
     var dlg = document.getElementById("hold-menu");
     // One dialog draws two surfaces; it says which it is drawing now.
     dlg.setAttribute("data-surface", "hold-menu");
+    var poster = document.getElementById("holdPoster");
+    clear(poster);
+    if (video.thumb) {
+      var img = el("img", "sheet-poster");
+      img.src = thumbSrc(video.thumb);
+      img.alt = "";
+      poster.appendChild(img);
+    }
     document.getElementById("holdTitle").textContent = video.title || "";
     var rows = document.getElementById("holdRows");
     clear(rows);
@@ -833,6 +862,8 @@
     ].forEach(function (row) {
       var b = el("button");
       b.type = "button";
+      // Favorites is the row the menu is for, as on the phone.
+      if (row.list === "favorites") b.classList.add("primary");
       b.appendChild(el("span", "glyph", row.glyph));
       b.appendChild(el("span", null, row.on ? row.off : row.add));
       b.onclick = function () {
@@ -863,6 +894,7 @@
   function openChannelHold(channel) {
     var dlg = document.getElementById("hold-menu");
     dlg.setAttribute("data-surface", "channel-hold-menu");
+    clear(document.getElementById("holdPoster"));
     document.getElementById("holdTitle").textContent = channel.name || "";
     var rows = document.getElementById("holdRows");
     clear(rows);

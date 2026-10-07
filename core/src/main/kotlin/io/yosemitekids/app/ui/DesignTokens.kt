@@ -560,6 +560,16 @@ object KidGeometry {
     const val REST_GAP = 12
 
     /**
+     * A kid dialog's corner on a phone — the hold menus and "Done with this
+     * one?" — and the top corners of the browser's hold sheet, so the menu a
+     * child holds a card to get is one rounded object on both. The television
+     * keeps its dialogs square, deliberately: its focus ring is a hard
+     * rectangle, and a rounded container leaves the ring cutting the corner
+     * of the top row (KidDialog records it).
+     */
+    const val DIALOG_RADIUS = 16
+
+    /**
      * Every one of them, named the way the stylesheet names them, so the
      * generator has no table of its own to keep in step — the same contract
      * [kidTokenRoles] has for colour.
@@ -598,7 +608,8 @@ object KidGeometry {
         "pill-clock-max" to PILL_CLOCK_MAX,
         "rest-radius" to REST_RADIUS,
         "rest-icon" to REST_ICON,
-        "rest-gap" to REST_GAP
+        "rest-gap" to REST_GAP,
+        "dialog-radius" to DIALOG_RADIUS
     )
 }
 

@@ -247,8 +247,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 // sitting". With the rule off, the who's-watching ask
                                 // happens once per launch (resolveActive) instead of
                                 // ever re-asking mid-session.
+                                // A video floating in its corner window is the
+                                // same sitting, however long ago the home was left.
                                 val breakMin = family.limitsHere(appContext, activeProfileId).breakMinutes
-                                if (family.profiles.size >= 2 && assignedId(family) == null &&
+                                if (!PlayerActivity.isFloating() &&
+                                    family.profiles.size >= 2 && assignedId(family) == null &&
                                     breakMin != null && activeProfiles.needsReask(breakMin)
                                 ) activeProfileId = null
                             }
@@ -523,6 +526,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 // settings stack mid-edit.
                 var showSettings by rememberSaveable { mutableStateOf(false) }
                 if (showSettings) {
+                    // A PIN pad under a floating corner video is a PIN pad a
+                    // child is watching over: the window ends as settings open.
+                    YieldPip()
                     // A device another parent phone manages gets the pairing QR,
                     // not the admin editor — there's nothing to administer here.
                     // Two ways in: an admin already paired to it, or the parent

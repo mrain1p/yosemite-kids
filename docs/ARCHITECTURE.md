@@ -165,7 +165,8 @@ app/src/main/java/io/yosemitekids/app/
     ├── PlayerCountdown.kt    PlayClock and the last-five-minutes ring: when the
     │                         countdown shows, and how full it is
     ├── PlayerGestures.kt     How a downward drag becomes "put it in the little
-    │                         window" — travel and velocity in dp
+    │                         window" — travel and velocity in dp — and what
+    │                         that window may do on its own (PlayerPip, guard 97)
     ├── ListenService.kt      Foreground service for screen-off audio
     ├── LanService.kt         Televisions only: a foreground service that keeps the
     │                         process, and the LAN server in it, alive after the app
@@ -505,9 +506,12 @@ PlayerActivity.onCreate
   │     full-screen stage; PlayerStage is movableContentOf so a turn keeps
   │     the SurfaceView. ⛶ = forceOrientation(); TV: stage only.
   ├─ Picture-in-picture (phones): Back / minimise / Home → enterPip()
-  │     (pipEligible: playing, no card); inPip hides every overlay; the end
-  │     card is skipped (advance or finish); ✕ finishes; a second launch
-  │     finishes the PiP one (companion `live`)
+  │     (pipEligible: playing, no card); inPip hides every overlay; at a
+  │     video's end PlayerPip.atVideoEnd: only the child's own Up next steps
+  │     on, the channel appends nothing, otherwise the window finishes; the
+  │     window's actions are pause/play and close; ✕ finishes; a second
+  │     launch finishes the PiP one (companion `live`); settings, the picker
+  │     and the profile hub end it through YieldPip → finishLivePip
   └─ Overlay: PlayerControlsOverlay (phone: avatar→channel, heart→Favorites,
         moon = stop after this, transport + scrubber, PiP + ⛶ buttons;
         compact = the portrait slot; TV: state glyph)
@@ -669,7 +673,8 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what rows sit above a channel's grid | `PlaylistShelves.kt` (`playlistShelves`, `newForYouRow`, `playlistRow`), assembled in `YosemiteScreen` (`header`); the data is `MainViewModel.loadPlaylistShelves` / `loadPlaylistRow` |
 | Let the parent pick a channel's playlists | `SettingsChannels.kt` (`PinnedPlaylistsDialog`, from the source's own page) → `WhitelistEntry.playlistIds` |
 | Change what a channel page says about its hidden videos | `KidFilter.tally` / `KidFilter.forParent` in `:crawl` (`KidFilterTest`) count; `SettingsSurface.screeningLine` words. Phone: `sourceTally` in `SettingsChannels.kt`, the source page's Screening line. Console: `HubCatalogue.bySource` → `HubWeb.channelScreening` → `GET /api/channel-screening`, read by `screeningLineFor` in index.html (`HubChannelScreeningTest`) |
-| Change when the phone shrinks to PiP, or what the window does | `PlayerActivity.pipEligible` / `enterPip` / `onPictureInPictureModeChanged` |
+| Change when the phone shrinks to PiP, or what the window does | `PlayerActivity.pipEligible` / `enterPip` / `onPictureInPictureModeChanged`; what the window does at a video's end and which buttons it carries is `PlayerPip` in `PlayerGestures.kt` (`PlayerPipTest`), asked by `showEndCard` and `pipParams`; which screens end a live window is `YieldPip` in `Components.kt` → `PlayerActivity.finishLivePip` (guard 97) |
+| Change a kid dialog (a hold menu, "Done with this one?") | `KidDialog` and `KidMenuRow` in `VideoGrid.kt`: the corner (`KidGeometry.DIALOG_RADIUS` on a phone, square on the TV), the poster, the primary row. The browser's hold sheet is `openHold` in kid.html, its corner `--yk-dialog-radius`. Guard 97 keeps every kid dialog a `KidDialog` |
 | Add a screen-time rule | `Whitelist.Limits` + `ConfigJson` (de)serializers + `ScreenTime` (both faces decide there, guard 84) + settings section |
 | Change what a resting page does (a break, bedtime, the day done, a pause) | `KidState` in `:core` (`of`, `say`, `icon`; `KidStateTest`), built by `SessionGuard.kidState` on a device and `HubKidHome.clockJson` on the hub (guard 96). The phone and TV draw `RestBanner` (Tiles.kt), sit video cards back through `cardDim` under `LocalResting` (provided in `YosemiteScreen`), hide the hero's and the channel row's ▶, and wake when it lifts (`MainViewModel.armRestWake`); the player's `BlockedCard` takes the state's icon. The browser reads `/kid/home`'s `block` (`say`, `icon`, `untilSeconds`): `rest()` in kid.html toggles `main.rest` and wakes the page |
 | Change how time left is said, or which clock it names | `KidWords.timeLeft` in `:core` (the words, as `ClockWords`: figure, unit, clock, sentence, spoken) and `bindingRemaining` / `interpolateRemaining` in `ScreenTime.kt` (which rule binds, aged between reads). Drawn by `TimeChip` (Tiles.kt), the rail's `RailTimeCard`, the player's `DailyCountdownChip`, `pickerTimeLabel` and `KidNotices`; for the browser `HubKidHome.clockWordsJson` sends `pill` and `stop` and kid.html's `showTime` draws them. Guard 51(c) fails a kid face that spells time left itself |

@@ -4114,6 +4114,66 @@ if (-not ((Get-Content app/src/main/java/io/yosemitekids/app/ui/Tiles.kt -Raw -E
 if (-not ((Get-Content hub/src/main/resources/web/kid.html -Raw -Encoding UTF8).Contains('classList.toggle("rest"'))) { Fail-Guard "the kid page no longer rests its home from the hub's block; a tablet on a break would stay fully lit." }
 if (-not ((Get-Content core/src/main/kotlin/io/yosemitekids/app/ui/KidTokensCss.kt -Raw -Encoding UTF8).Contains("IconSet.cssUrl("))) { Fail-Guard "kid-tokens.css no longer carries the icon set (IconSet.cssUrl in KidTokensCss.kt); the browser's banner would draw an empty square where the other faces draw the icon." }
 
+# 97. A picture-in-picture window cannot spend a child's day unseen.
+#     The corner window played on through a channel with nobody watching: at
+#     each video's end the channel's autoplay appended the next and the window
+#     moved straight on, a sitting gone in a postage stamp floating over
+#     another app, or over a parent's PIN pad. showEndCard now asks
+#     PlayerPip.atVideoEnd before anything is lined up - in the corner only
+#     the child's own Up next steps on and the end of it closes the window -
+#     and asks PlayerPip.mayAutoplay before the channel appends. The window
+#     carries pause and close. Settings, the who's-watching picker and the
+#     profile hub end a live window as they open (YieldPip). Kid dialogs do
+#     not, deliberately - a child keeps watching small while opening a hold
+#     menu - but every one is a KidDialog, so the shape, the poster and the
+#     primary row cannot drift between them. A new kid file with a dialog
+#     joins the list below.
+$pl97 = "app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt"
+$ui97 = "app/src/main/java/io/yosemitekids/app/ui"
+if (-not (Test-Path $pl97)) { Fail-Guard "$pl97 is gone; guard 97 is blind." }
+$pl97Lines = @(Get-Content $pl97 -Encoding UTF8)
+# The body from the signature to the first line that closes at four spaces,
+# as check.sh's awk takes it.
+function Get-Body97([string]$sig) {
+    $out = @()
+    $on = $false
+    foreach ($line in $pl97Lines) {
+        if (-not $on -and $line.Contains($sig)) { $on = $true }
+        if ($on) {
+            $out += $line
+            if ($line -match '^    }') { break }
+        }
+    }
+    return ,$out
+}
+$end97 = Get-Body97 "private fun showEndCard()"
+if ($end97.Count -eq 0) { Fail-Guard "showEndCard is gone from $pl97; guard 97 is blind." }
+$ask97 = -1; $step97 = -1
+for ($k = 0; $k -lt $end97.Count; $k++) {
+    if ($ask97 -lt 0 -and $end97[$k].Contains("PlayerPip.atVideoEnd(inPip.value")) { $ask97 = $k }
+    if ($step97 -lt 0 -and $end97[$k] -cmatch 'appendToQueue\(|channelCandidates\(|stepQueue\(') { $step97 = $k }
+}
+if ($ask97 -lt 0 -or ($step97 -ge 0 -and $ask97 -gt $step97)) { Fail-Guard "showEndCard no longer asks PlayerPip.atVideoEnd(inPip.value) before it lines up the next video. A window in the corner would move on through the channel with nobody watching." }
+if (-not (($end97 -join "`n").Contains("PlayerPip.mayAutoplay(inPip.value)"))) { Fail-Guard "showEndCard no longer asks PlayerPip.mayAutoplay(inPip.value) before the channel appends its next video. A window that opens during the read would be handed one more." }
+$pip97 = (Get-Body97 "private fun pipParams()") -join "`n"
+if (-not $pip97.Contains("PlayerPip.actions(")) { Fail-Guard "pipParams no longer builds its actions from PlayerPip.actions: the window loses its pause or its close." }
+$pl97Text = $pl97Lines -join "`n"
+if (-not $pl97Text.Contains("PIP_EXTRA_CLOSE")) { Fail-Guard "the picture-in-picture window's close action is gone from $pl97." }
+if (-not $pl97Text.Contains("fun finishLivePip(")) { Fail-Guard "PlayerActivity.finishLivePip is gone; nothing ends a live window when settings, the picker or the profile hub opens." }
+if (-not ((Get-Content "$ui97/Components.kt" -Raw -Encoding UTF8).Contains("PlayerActivity.finishLivePip()"))) { Fail-Guard "YieldPip in Components.kt no longer calls PlayerActivity.finishLivePip(); every screen that yields would yield nothing." }
+foreach ($f in @("ProfilePicker", "ProfileHub", "MainActivity")) {
+    $code97 = @(Get-Content "$ui97/$f.kt" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+    if (-not $code97.Contains("YieldPip()")) { Fail-Guard "$f.kt no longer calls YieldPip(): a corner window would ride over it and play on behind it." }
+}
+foreach ($f in @("HomeScreens", "ChannelShelves", "HomeShelves", "YouScreen", "Tiles", "YosemiteScreen", "PlaylistShelves")) {
+    $raw97 = @(Select-String -Path "$ui97/$f.kt" -Encoding UTF8 -CaseSensitive -Pattern '(AlertDialog|ModalBottomSheet)\(' |
+        Where-Object { $_.Line -notmatch '^\s*(//|\*)' } |
+        ForEach-Object { "$($_.LineNumber):$($_.Line)" })
+    if ($raw97.Count -gt 0) { Fail-Guard "$f.kt opens a dialog that is not a KidDialog:`n$($raw97 -join "`n")`nKidDialog carries the shape, the poster and the primary row; a bare AlertDialog has none of them." }
+}
+$grid97 = @(Get-Content "$ui97/VideoGrid.kt" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*)' -and $_ -cmatch 'AlertDialog\(' }).Count
+if ($grid97 -ne 1) { Fail-Guard "VideoGrid.kt has $grid97 AlertDialog calls; only KidDialog's own may remain." }
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 
