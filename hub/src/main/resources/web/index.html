@@ -3768,10 +3768,12 @@
           return;
         }
         // The hub cannot read its file and has no earlier version that
-        // reads. A restore is the way out, and it is just below.
+        // reads. A restore is the way out, and it is in this card. Named
+        // rather than pointed at: this line is drawn under the file picker.
         if (r.status === 503) {
           err.textContent = "This hub cannot read its settings file and has no earlier version " +
-            "it can read, so there is nothing to download. Restore a backup from a phone below to repair it.";
+            "it can read, so there is nothing to download. Restore a backup from a phone with " +
+            "Restore from a file to repair it.";
           return;
         }
         if (!r.ok) { err.textContent = "The hub said no (HTTP " + r.status + ")."; return; }
