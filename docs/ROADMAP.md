@@ -1576,6 +1576,21 @@ the secret buttons on the remote" on a phone, and the parent keypad shows
   on the TV, record the reason in `KidSurface`), show the video's thumbnail,
   and give the common verb primary weight.
 
+**Landed so far.** One clock vocabulary (53f46c1): `KidWords.timeLeft`
+returns `ClockWords` and names its clock ("15 min this sitting", "20 min
+till bedtime"), minutes never hours; `bindingRemaining` in `:core` picks
+the clock on every face; the phone's pill and the open TV rail card stack
+the amount over the clock, the collapsed rail the figure over its unit; the
+browser draws the hub's `pill` as the same chip; guard 51(c). The resting
+page (aabddb3): `KidState` in `:core`, built by `KidState.of` on the device
+and on the hub (guard 96); a neutral banner with the state's icon from the
+new `IconSet` (lock, break, moon, star, play), which the browser draws from
+`--yk-icon-*` masks; video cards dimmed and every ▶ hidden while the hero
+and the channel tiles stay lit; the page wakes when a break or a window
+lifts; the You card is the schedule ("Videos off", both ends of every
+window). Left for the next steps: PiP, ▶ plays, the settled count, words
+that know the face, dialogs that belong.
+
 **Proof.** Emulator shots against the same seed, side by side with
 `ux-07`, `ux-15`, `ux-18`, `ux-25`, `ux-26`, `ux-30`, `ux-31`; `KidWordsTest`
 for the sitting/day sentences; the TV walk for first focus.
@@ -1684,7 +1699,12 @@ phone removed as noise; search as a full-width field on the home where the
 phone has a page; a channel tile with no art drawn as an empty rectangle; a
 radial gradient that renders as a dark blob at 1024 px. Plus the favourites
 that never travel (move `/watchstate` off `DEVICE_ONLY`, as `KidSurface`
-already prescribes).
+already prescribes). The set to ship exists since 10.6's resting page:
+`IconSet` in `:core`, emitted as `--yk-icon-*` masks and drawn by kid.html's
+`icon(name)`; the tab glyphs join it rather than a sprite of their own. The
+kid page's header pill also sits beside the name rather than at the right
+edge: the claim screen's `.who` rule overrides the header's `margin-right:
+auto`.
 
 ### 10.12 The television
 
