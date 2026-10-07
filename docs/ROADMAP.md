@@ -1588,8 +1588,28 @@ new `IconSet` (lock, break, moon, star, play), which the browser draws from
 `--yk-icon-*` masks; video cards dimmed and every ▶ hidden while the hero
 and the channel tiles stay lit; the page wakes when a break or a window
 lifts; the You card is the schedule ("Videos off", both ends of every
-window). Left for the next steps: PiP, ▶ plays, the settled count, words
-that know the face, dialogs that belong.
+window). PiP and dialogs (aeb9b02): at a video's end the corner window
+asks `PlayerPip` first — only the child's own Up next steps on, the
+channel's autoplay waits for full screen, otherwise the window closes —
+and it carries pause and close; settings, the picker and the profile hub
+end a live window (`YieldPip`), hold menus deliberately do not, and the
+home no longer re-asks who's watching under a floating video; every kid
+dialog is a `KidDialog` (rounded at `DIALOG_RADIUS` on a phone, square on
+the TV, the poster above the title, Favorites first and filled, as the
+browser's sheet; guard 97). ▶ plays (9027bf7): `KidHome.newestToPlay` is
+what a channel's play button starts on every face — the phone's hero
+circle (the art opens, a hold opens the menu led by "See all of …"), the
+TV's OK on a pin, the browser's new play disc. One count, settled
+(f61dc66): no paint before the config read (it showed a sibling's tiles),
+the home's own skeleton under its real header, and `KidHome.standing` /
+`tally` on both faces — "N more loading…" until every channel has its
+first page, then the number, pinned channels included; the browser drops
+an all-ruled-out channel as the phone does. Deliberately left: a playlist
+in the corner window stops at each video like channel autoplay (only the
+child's own Up next steps on), and the skeleton keeps a hero's place only
+once the config says a pin exists, so on the very first frames the hero
+can still arrive. Left for the next steps: words that know the face, the
+player's first second, and the docs that close the item.
 
 **Proof.** Emulator shots against the same seed, side by side with
 `ux-07`, `ux-15`, `ux-18`, `ux-25`, `ux-26`, `ux-30`, `ux-31`; `KidWordsTest`
