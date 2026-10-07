@@ -44,7 +44,7 @@ class LocalLibrary(private val context: Context) {
      *  [profileIds] empty = every kid sees its videos (matches WhitelistEntry). */
     data class Tree(val uri: String, val name: String, val profileIds: Set<String> = emptySet())
 
-    private val root = File(context.filesDir, "local").apply { mkdirs() }
+    private val root = DeviceStores.LOCAL.file(context).apply { mkdirs() }
     private val index = File(root, "index.tsv")
     private val treesFile = File(root, "trees.tsv")
     private val thumbs = File(root, "thumbs").apply { mkdirs() }

@@ -22,8 +22,7 @@ object UpdateEvents {
  */
 class Updater(private val context: Context) {
 
-    private val prefs =
-        context.applicationContext.getSharedPreferences("updater", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.UPDATER.prefs(context)
 
     data class UpdateInfo(
         val versionCode: Int,

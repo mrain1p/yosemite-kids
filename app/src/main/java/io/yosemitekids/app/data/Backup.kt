@@ -46,8 +46,8 @@ object Backup {
      * failing to open the file is precisely the case a parent must not be
      * told went fine.
      *
-     * Its own prefs file, deliberately outside the Auto Backup include list:
-     * it is about this phone's copy, and a restored phone has not backed up.
+     * Its own prefs file, [DeviceStores.BACKUP_STAMP], which is never backed
+     * up: it is about this phone's copy, and a restored phone has not backed up.
      */
     fun lastExportedAt(context: Context): Long =
         stampPrefs(context).getLong(LAST_EXPORT_AT, 0L)
@@ -57,7 +57,7 @@ object Backup {
     }
 
     private fun stampPrefs(context: Context) =
-        context.applicationContext.getSharedPreferences("backup", Context.MODE_PRIVATE)
+        DeviceStores.BACKUP_STAMP.prefs(context)
 
     private const val LAST_EXPORT_AT = "last_export_at"
 

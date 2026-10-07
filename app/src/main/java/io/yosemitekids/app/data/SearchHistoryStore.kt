@@ -10,8 +10,7 @@ import org.json.JSONArray
  */
 class SearchHistoryStore(context: Context, profileSuffix: String = "") {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("search_history$profileSuffix", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.SEARCH_HISTORY.prefs(context, profileSuffix)
 
     fun recent(): List<String> = runCatching {
         val arr = JSONArray(prefs.getString("recent", "[]"))

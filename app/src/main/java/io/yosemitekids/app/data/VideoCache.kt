@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class VideoCache(context: Context) {
 
-    private val dir = File(context.filesDir, "video_cache").apply { mkdirs() }
+    private val dir = DeviceStores.VIDEO_CACHE.file(context).apply { mkdirs() }
 
     private fun fileFor(sourceId: String) = File(dir, "$sourceId.tsv")
 

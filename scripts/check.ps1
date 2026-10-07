@@ -406,40 +406,96 @@ if (Test-Path "docs/ROADMAP.md") {
         }
     }
 }
-# 9. The AI API key must never reach cloud backup.
+# 9. Every store the app opens is a DeviceStores row, and the AI API key never reaches a backup.
 #    Both XMLs are include-mode, so the key stays on the device only because
-#    its store is unlisted. Three comments say "Don't add it" and nothing
-#    enforced it. The failure is a real credential with a balance riding to
-#    Google from one plausible-looking line added by someone who never read
-#    the comment. Note secrets_plain is the Keystore-failure fallback and is
-#    NOT encrypted — it is the worse of the two to ship.
+#    no rule names its store. Three comments said "Don't add it" and nothing
+#    enforced it; the failure is a real credential with a balance riding to
+#    Google from one plausible-looking line. secrets_plain is the
+#    Keystore-failure fallback and is NOT encrypted, the worse of the two to
+#    ship. And the rules were the only record of what a backup carries: ten
+#    paths, while the app opened about forty stores, with nothing to say
+#    whether one left out was left out on purpose.
+#
+#    DeviceStores.kt is that record now, one row per store with its three
+#    decisions, and it is the only door. (a) Every row is written in one shape
+#    so its decisions can be read from its first line, no store is named
+#    twice, and there are enough rows for this to be the registry rather than
+#    a blind read. (b) secrets and secrets_plain are rows that are never
+#    backed up and never travel. (c) SecretStore opens exactly those two rows,
+#    or (b) guards names nobody uses. (d) No rule includes either file, with
+#    or without the .xml the sharedpref domain actually needs. (e) Nothing
+#    outside DeviceStores.kt opens a prefs file or a path under filesDir: a
+#    store opened anywhere else is one nobody decided about. (f) The three
+#    rule blocks list the same files; DeviceStoresTest holds them to the
+#    rows, store by store. Case-sensitive throughout, as grep is.
+$storesPath = "app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt"
 $backupXml = "app/src/main/res/xml/backup_rules.xml"
 $extractXml = "app/src/main/res/xml/data_extraction_rules.xml"
-$secretStoreSrc = Get-Content "app/src/main/java/io/yosemitekids/app/data/SecretStore.kt" -Raw
-# Guard the guard: it hardcodes the store names, so a rename must fail here
-# rather than silently disarming the check below.
-if ($secretStoreSrc -notmatch 'FILE = "secrets"') {
-    Fail-Guard "SecretStore.FILE is no longer ""secrets"" - update guard 9 in check.ps1 and check.sh to match, or the backup check stops covering anything."
+$secretStorePath = "app/src/main/java/io/yosemitekids/app/data/SecretStore.kt"
+if (-not (Test-Path $storesPath)) {
+    Fail-Guard "$storesPath is gone. It is the registry of every store this device keeps and what a backup does with each; guard 9 reads its rows."
 }
-if ($secretStoreSrc -notmatch 'FALLBACK_FILE = "secrets_plain"') {
-    Fail-Guard "SecretStore.FALLBACK_FILE is no longer ""secrets_plain"" - update guard 9 in check.ps1 and check.sh to match."
+$rowRe = '^ *val [A-Z_]+ = store\("([^"]+)", Domain\.(PREFS|FILE|DIR), perKid = (true|false), backedUp = (true|false), travels = (true|false),'
+$storeLines = @(Get-Content $storesPath)
+$storeRows = @($storeLines | ForEach-Object {
+    if ($_ -cmatch $rowRe) { "$($Matches[1])|$($Matches[2])|$($Matches[3])|$($Matches[4])|$($Matches[5])" }
+})
+$storeCalls = @($storeLines | Where-Object { $_ -cmatch '= store\(' }).Count
+if ($storeRows.Count -lt 20) {
+    Fail-Guard "guard 9 read only $($storeRows.Count) DeviceStores rows, so it is blind: every prefs file and filesDir path the app opens is a row there."
+}
+if ($storeRows.Count -ne $storeCalls) {
+    Fail-Guard "a DeviceStores row is not written on one line in the row shape (name, Domain, perKid, backedUp, travels, then why), so guard 9 cannot read its decisions: $($storeRows.Count) rows read, $storeCalls store( calls."
+}
+$storeDup = @($storeRows | ForEach-Object { (($_ -split '\|')[0..1]) -join '|' } |
+    Group-Object -CaseSensitive | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+if ($storeDup.Count) {
+    Fail-Guard "DeviceStores names a store twice: $($storeDup -join ' '). Two rows for one file are two backup decisions for one file."
+}
+foreach ($c in @('secrets', 'secrets_plain')) {
+    if ($storeRows -cnotcontains "$c|PREFS|false|false|false") {
+        Fail-Guard "DeviceStores must hold ""$c"" as a prefs store, one per device, that is neither backed up nor carried by a transfer. It holds the AI API key, a credential with a balance, and it stays on the install it was typed into."
+    }
+}
+# Code lines only: the KDoc names both rows, and would keep this green after
+# the code stopped opening them.
+$secretStoreSrc = (Get-Content $secretStorePath | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (($secretStoreSrc -cnotmatch 'DeviceStores\.SECRETS[^_]') -or ($secretStoreSrc -cnotmatch 'DeviceStores\.SECRETS_PLAIN')) {
+    Fail-Guard "SecretStore no longer opens DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN, so guard 9's credential rows guard names the AI key is not kept under. Open the key's store through those rows."
 }
 foreach ($f in @($backupXml, $extractXml)) {
-    if ((Get-Content $f -Raw) -match 'path="secrets(_plain)?"') {
+    if ((Get-Content $f -Raw) -cmatch '<include[^>]*path="secrets(_plain)?(\.xml)?"') {
         Fail-Guard "$f backs up the AI API key store. Include-mode is the only thing keeping that credential on the device - remove the line."
     }
 }
+$storeDoor = @(Get-ChildItem app/src/main -Recurse -Filter *.kt | Where-Object { $_.Name -ne 'DeviceStores.kt' } |
+    Select-String -CaseSensitive -Pattern 'getSharedPreferences\(|EncryptedSharedPreferences\.create\(|\bfilesDir\b|openFileOutput\(' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } |
+    ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" })
+if ($storeDoor.Count) {
+    Fail-Guard "a store is opened outside DeviceStores. Every prefs file and every path under filesDir is a row there, with its backup decision; open it through the row (or add one): $($storeDoor -join '; ')"
+}
+if (-not (Select-String -Path $storesPath -CaseSensitive -SimpleMatch -Pattern 'getSharedPreferences(' -Quiet)) {
+    Fail-Guard "DeviceStores.kt no longer calls getSharedPreferences itself, so guard 9's door check is blind: it cannot tell the one door from no door."
+}
 # The two files say "keep the two files in lockstep" and nothing checked that
-# either. A rule added to one and not the other is backed up on some Android
-# versions and not others, which is the hardest kind of bug to notice.
+# either, and <device-transfer> was compared with nothing at all. A rule added
+# to one block and not another is backed up on some Android versions and not
+# others, which is the hardest kind of bug to notice.
 $bSet = ([regex]::Matches((Get-Content $backupXml -Raw), 'path="([^"]+)"') |
-    ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ","
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -CaseSensitive) -join ","
 $extractRaw = Get-Content $extractXml -Raw
 $cloudBlock = [regex]::Match($extractRaw, '(?s)<cloud-backup>(.*?)</cloud-backup>').Groups[1].Value
 $cSet = ([regex]::Matches($cloudBlock, 'path="([^"]+)"') |
-    ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ","
-if ($bSet -ne $cSet) {
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -CaseSensitive) -join ","
+$transferBlock = [regex]::Match($extractRaw, '(?s)<device-transfer>(.*?)</device-transfer>').Groups[1].Value
+$tSet = ([regex]::Matches($transferBlock, 'path="([^"]+)"') |
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -CaseSensitive) -join ","
+if ($bSet -cne $cSet) {
     Fail-Guard "backup_rules.xml and data_extraction_rules.xml <cloud-backup> list different files. They are the API<=30 and API31+ twins of one rule and must match."
+}
+if ($cSet -cne $tSet) {
+    Fail-Guard "data_extraction_rules.xml <device-transfer> lists different files from <cloud-backup>. No DeviceStores row decides a transfer differently from a backup today; change the row first, and DeviceStoresTest says which block must follow."
 }
 # 10. The two gate scripts must declare the same guards.
 #     They are mirrors by convention and nothing checked it, so they had

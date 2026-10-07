@@ -150,7 +150,11 @@ app/src/main/java/io/yosemitekids/app/
 │   ├── Http.kt               The shared internet OkHttpClient (resilient DNS)
 │   ├── Updater.kt            Self-update from version.json + GitHub releases
 │   ├── Directory.kt / DirectorySubmitter.kt   Community channel directory
-│   ├── SecretStore.kt        Keystore-encrypted AI API key
+│   ├── SecretStore.kt        Keystore-encrypted AI API key, in DeviceStores.SECRETS:
+│   │                         never backed up, never carried by a transfer (guard 9)
+│   ├── DeviceStores.kt       Every store this device keeps and three decisions about
+│   │                         each (per kid, backed up, travels). The only door to a
+│   │                         prefs file or filesDir (guard 9)
 │   └── TimeWindows.kt / Tsv.kt   Pure helpers
 └── ui/
     ├── MainActivity.kt       Host: config preload, LanServer start, profile
@@ -652,16 +656,21 @@ The sync has four triggers, and the in-app one is not role-gated:
 | `prefs: diag` | The diagnostics ring the next hub contact drains (`Diag`) | no |
 | `prefs: backup` | When a backup was last exported | no |
 | `prefs: player` | Subtitles on or off | no |
+| `prefs: androidx.work.util.preferences`, `androidx.work.util.id` | WorkManager's own, opened only while its database migrates; listed because the registry is the whole of `shared_prefs/` | no |
 | `EncryptedSharedPreferences: secrets` (`secrets_plain` when the Keystore is unusable) | AI API key (never backed up) | no |
 
 `{sfx}` is `""` for the first kid a device ever registered (it inherits the
 pre-profile stores) and `"_<profileId>"` for the rest — see `ProfileNamespace`.
 
-Cloud backup and device-to-device transfer carry ten of these, the first
-kid's only: `config.json`, `screening.json`, `watchlist.tsv` and its
+Which of these ride Google backup and device-to-device transfer is decided
+once, store by store, in `DeviceStores.kt`: every row above is a row there
+with its decisions and why, and nothing else in the app opens a prefs file or
+a path under `filesDir` (guard 9). `DeviceStoresTest` holds
+`backup_rules.xml` and both blocks of `data_extraction_rules.xml` to the
+rows. The rules are include-mode and today name ten paths, the first kid's
+only: `config.json`, `screening.json`, `watchlist.tsv` and its
 `_removed` twin, and the `pairing`, `settings`, `watch_history`, `usage`,
-`channel_usage` and `limits` prefs (`backup_rules.xml`,
-`data_extraction_rules.xml`), never `secrets`. `cacheDir` holds only what can
+`channel_usage` and `limits` prefs; never `secrets`. `cacheDir` holds only what can
 be thrown away: Coil's thumbnails and `updates/`, the APK being downloaded.
 The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 

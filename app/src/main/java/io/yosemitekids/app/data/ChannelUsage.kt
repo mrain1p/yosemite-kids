@@ -5,8 +5,7 @@ import android.content.Context
 /** Watch minutes attributed per channel name — "where does the time actually go". */
 class ChannelUsage(context: Context, profileSuffix: String = "") {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("channel_usage$profileSuffix", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.CHANNEL_USAGE.prefs(context, profileSuffix)
 
     fun addSeconds(channelName: String, seconds: Long) {
         if (channelName.isBlank() || seconds <= 0) return

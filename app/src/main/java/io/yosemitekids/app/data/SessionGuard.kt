@@ -50,8 +50,7 @@ internal fun Whitelist.limitsHere(context: Context, profileId: String?): Limits 
 class SessionGuard(context: Context, private val profileSuffix: String = "") {
 
     private val appContext = context.applicationContext
-    private val prefs = appContext
-        .getSharedPreferences("limits$profileSuffix", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.LIMITS.prefs(appContext, profileSuffix)
 
     companion object {
         /**

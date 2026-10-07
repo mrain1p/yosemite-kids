@@ -41,9 +41,9 @@ class DownloadStore(context: Context) {
         val error: String? = null
     )
 
-    private val root = File(context.filesDir, "downloads").apply { mkdirs() }
+    private val root = DeviceStores.DOWNLOADS.file(context).apply { mkdirs() }
     private val index = File(root, "index.tsv")
-    private val prefs = context.getSharedPreferences("downloads", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.DOWNLOAD_QUALITY.prefs(context)
 
     /** Parent-set quality cap for downloads (matches playback height targets). */
     var maxHeight: Int

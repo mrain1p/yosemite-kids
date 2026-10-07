@@ -24,9 +24,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * once, travel to televisions the route refuses, and need a merge unit, a
  * stamp and a change-log line for something no other device acts on. So it
  * lives in `hub_catalogue` prefs, beside when the last batch went, the last
- * week's spend and a batch whose push failed. Not backed up
- * (`backup_rules.xml` is include-mode and does not name the file): a
- * restored phone is turned on again, and the console's card, which names the
+ * week's spend and a batch whose push failed. Never backed up
+ * ([DeviceStores.HUB_CATALOGUE] says why): a restored phone is turned on
+ * again, and the console's card, which names the
  * phone that last asked, shows when nobody is screening.
  *
  * ### The cost ceiling
@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class CatalogueSweep(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.HUB_CATALOGUE.prefs(context)
 
     /** A parent turned this on, on this phone. Prefs: read it off the main thread. */
     var optedIn: Boolean
@@ -80,7 +80,6 @@ class CatalogueSweep(context: Context) {
     }
 
     companion object {
-        const val FILE = "hub_catalogue"
         private const val KEY_ON = "on"
         private const val KEY_LAST = "last_batch_at"
         private const val KEY_SPEND = "spend"

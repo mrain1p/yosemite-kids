@@ -5,11 +5,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
 
-/** Both roles: the TV's own pairing token, and the phone's list of paired devices. */
+/**
+ * Both roles: the TV's own pairing token, and the phone's list of paired devices.
+ *
+ * Rides Google backup and a device-to-device transfer, credentials and all,
+ * so a restored phone keeps its TVs and its hub. What that costs when two live
+ * phones are restored from one backup is written on [DeviceStores.PAIRING],
+ * and it is the owner's open decision (ROADMAP 10.13).
+ */
 class PairingStore(context: Context) {
 
-    private val prefs =
-        context.applicationContext.getSharedPreferences("pairing", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.PAIRING.prefs(context)
 
     /**
      * What this device IS in the family: a parent administers kid devices, a

@@ -8,8 +8,7 @@ import android.content.Context
  */
 class SourceCache(context: Context) {
 
-    private val prefs =
-        context.applicationContext.getSharedPreferences("source_cache", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.SOURCE_CACHE.prefs(context)
 
     fun load(): List<Source> =
         prefs.getString("sources", null)

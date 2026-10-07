@@ -15,7 +15,7 @@ import java.io.File
  */
 class ChannelPlaylistsCache(context: Context) {
 
-    private val dir = File(context.filesDir, "playlist_cache").apply { mkdirs() }
+    private val dir = DeviceStores.PLAYLIST_CACHE.file(context).apply { mkdirs() }
 
     // Source ids can be "user/<name>" or "c/<name>" — a slash would be a
     // directory, and the write would silently fail every visit.

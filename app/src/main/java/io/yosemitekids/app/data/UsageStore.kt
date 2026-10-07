@@ -5,8 +5,7 @@ import android.content.Context
 /** Counts how often each source is opened — drives the popularity-ordered home grid. */
 class UsageStore(context: Context, profileSuffix: String = "") {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("usage$profileSuffix", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.USAGE.prefs(context, profileSuffix)
 
     fun opens(sourceId: String): Int = prefs.getInt("opens_$sourceId", 0)
 

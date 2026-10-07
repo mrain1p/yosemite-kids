@@ -31,7 +31,6 @@ import org.json.JSONObject
 object Diag {
 
     private const val TAG = "YosemiteKids"
-    private const val FILE = "diag"
     private const val KEY = "entries"
 
     /** Entries kept on disk; older ones are forgotten. */
@@ -46,7 +45,7 @@ object Diag {
 
     /** Wire up the ring and the crash handler. Once, from the Application. */
     fun install(context: Context) {
-        val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val p = DeviceStores.DIAG.prefs(context)
         prefs = p
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->

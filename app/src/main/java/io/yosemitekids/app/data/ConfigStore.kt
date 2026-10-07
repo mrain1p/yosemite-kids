@@ -25,7 +25,7 @@ class ConfigStore internal constructor(
 ) {
 
     constructor(context: Context) : this(
-        File(context.applicationContext.filesDir, "config.json"),
+        DeviceStores.CONFIG.file(context),
         context.applicationContext
     )
 

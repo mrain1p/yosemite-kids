@@ -284,6 +284,12 @@ HUBTOKENS=hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt
 # file that exists only for the length of one canary run.
 HTTP=crawl/src/main/kotlin/io/yosemitekids/app/data/Http.kt
 BACKUP=app/src/main/res/xml/backup_rules.xml
+EXTRACT=app/src/main/res/xml/data_extraction_rules.xml
+# The registry of every store a device keeps, the AI key's store, and one
+# ordinary store, for guard 9's door.
+STORES=app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt
+SECRETSTORE=app/src/main/java/io/yosemitekids/app/data/SecretStore.kt
+NOTICES=app/src/main/java/io/yosemitekids/app/data/SyncNotices.kt
 CONFIGSYNC=app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt
 GUARD=app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt
 VM=app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt
@@ -342,6 +348,43 @@ canary 9 "$BACKUP" \
   "the AI API key included in a cloud backup" \
   "backs up the AI API key store" \
   'sed -i "/<full-backup-content>/a\    <include domain=\"sharedpref\" path=\"secrets\" \/>" "$BACKUP"'
+
+# 9(d) with the file name the sharedpref domain really takes (the old check
+# matched only the bare name), in the API 31+ file's transfer block.
+canary 9 "$EXTRACT" \
+  "the AI API key's store included, as secrets_plain.xml, in a device-to-device transfer" \
+  "backs up the AI API key store" \
+  'sed -i "/<device-transfer>/a\        <include domain=\"sharedpref\" path=\"secrets_plain.xml\" \/>" "$EXTRACT"'
+
+# 9(b): the plain fallback of the key decided as riding along.
+canary 9 "$STORES" \
+  "the AI key's plain fallback store marked as backed up" \
+  "that is neither backed up nor carried by a transfer" \
+  'sed -i "/val SECRETS_PLAIN = store(/s/backedUp = false, travels = false/backedUp = true, travels = true/" "$STORES"'
+
+# 9(a): a row whose name is not on its first line, which the guard cannot read.
+canary 9 "$STORES" \
+  "a DeviceStores row the guard cannot read its decisions from" \
+  "is not written on one line in the row shape" \
+  'sed -i "s/store(\"diag\", Domain/store(DIAG_FILE, Domain/" "$STORES"'
+
+# 9(c): the key kept under some other row, so the credential rows guard nothing.
+canary 9 "$SECRETSTORE" \
+  "the AI key's fallback opened through a row that rides" \
+  "SecretStore no longer opens DeviceStores.SECRETS" \
+  'sed -i "s/DeviceStores.SECRETS_PLAIN.prefs(appContext)/DeviceStores.SETTINGS.prefs(appContext)/" "$SECRETSTORE"'
+
+# 9(e): the door. A store opened the old way is a store nobody decided about.
+canary 9 "$NOTICES" \
+  "a prefs file opened outside DeviceStores" \
+  "is opened outside DeviceStores" \
+  'sed -i "s/DeviceStores.SYNC_NOTICES.prefs(context)/context.applicationContext.getSharedPreferences(\"sync_notices\", Context.MODE_PRIVATE)/" "$NOTICES"'
+
+# 9(f): the transfer block drifting from the backup one.
+canary 9 "$EXTRACT" \
+  "a store carried by a backup and dropped from a device-to-device transfer" \
+  "<device-transfer> lists different files from <cloud-backup>" \
+  'sed -i "/<device-transfer>/,/<\/device-transfer>/{/path=\"usage.xml\"/d}" "$EXTRACT"'
 
 # A device route the LAN-API table does not have. Proves guard 14 reads
 # LanServer.kt's routes at all: its bash loop passed over nothing, silently,

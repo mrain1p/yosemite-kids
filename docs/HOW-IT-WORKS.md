@@ -272,9 +272,13 @@ What still does not unmake:
 Also worth knowing: `pairing.xml` and `settings.xml` ride Google cloud backup
 and device-to-device transfer (`backup_rules.xml`). The AI key is excluded
 three times over; the pairing tokens are not. A restored phone keeps its device
-token and every peer's bearer token; a transfer to a new phone produces two
+token and every peer's bearer token, so it keeps its TVs and its hub without
+pairing again; a transfer to a new phone produces two
 phones with one identity, which the hub shows as `idConflict` and a hubless
-family never sees.
+family never sees. That trade, and what it costs (both phones claim the master
+slot and share one set of device rules and pause), is written on the
+`DeviceStores.PAIRING` row, beside the AI key's rows that never ride, and it
+is the owner's open decision (ROADMAP 10.13).
 
 ---
 
@@ -894,9 +898,14 @@ minutes), `channel_usage{sfx}`, `kid_prefs{sfx}`, `search_history{sfx}`,
 guesses — device-local, not backed up), `hub_catalogue` (a parent's phone's
 opt-in to screening the hub's catalogue, its last batch and spend — not
 backed up), and `secrets` / `secrets_plain` (the
-key; excluded from backup, guard 9). Three different things are called "usage". Cloud backup includes ten
+key; excluded from backup, guard 9) · WorkManager's own
+`androidx.work.util.*` prefs. Three different things are called "usage".
+Every one of these is a row in `DeviceStores.kt` with its three decisions
+(per kid, backed up, travels) and why, and nothing else in the app opens a
+prefs file or a path under `filesDir` (guard 9). Cloud backup includes ten
 paths: it misses every sibling's suffixed stores and the watch-later and
-channels lists for everyone.
+channels lists for everyone, and the rows now say so store by store
+(`DeviceStoresTest` holds both XML files to them).
 
 **The hub's `/data`:** `config.json` · `devices.json` (self token, recovery
 token, password record, every enrolment — four credentials in one file, the

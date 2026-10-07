@@ -1,7 +1,6 @@
 package io.yosemitekids.app.data
 
 import android.content.Context
-import java.io.File
 
 /**
  * This device's copy of the family's watch ledger.
@@ -28,7 +27,7 @@ import java.io.File
  */
 class WatchLedgerStore(context: Context) {
 
-    private val file = File(context.applicationContext.filesDir, "usage.json")
+    private val file = DeviceStores.LEDGER.file(context)
     private val deviceId = PairingStore(context.applicationContext).deviceToken().value
 
     /**
@@ -38,7 +37,7 @@ class WatchLedgerStore(context: Context) {
      * backwards would otherwise start writing under yesterday and read today's
      * aggregate as empty.
      */
-    private val dayFile = File(context.applicationContext.filesDir, "usage-day.txt")
+    private val dayFile = DeviceStores.LEDGER_DAY.file(context)
 
     companion object {
         /**

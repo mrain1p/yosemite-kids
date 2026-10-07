@@ -25,7 +25,7 @@ can still fail (guard 65 requires one from 56 upward).
 | 7 | The hub may reach exactly two things: YouTube, for the crawl, and the devices' /sync-now, for the nudge. | `hub/src`, `hub/src/main/kotlin`, `hub/src/main/kotlin/io/yosemitekids/hub/HubNudge.kt`, `crawl/src/main/kotlin`, `hub/src/main/kotlin/io/yosemitekids/hub/Main.kt`, `crawl/src/main/kotlin/io/yosemitekids/app/data/Http.kt` | yes |
 | 6 | A worker that nothing schedules is dead code that reads as shipped. | `app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt` | - |
 | 8 | The roadmap must not outlive the code it points at. | `docs/ROADMAP.md`, `app/src`, `core/src`, `crawl/src`, `hub/src` | - |
-| 9 | The AI API key must never reach cloud backup. | `app/src/main/res/xml/backup_rules.xml`, `app/src/main/res/xml/data_extraction_rules.xml`, `app/src/main/java/io/yosemitekids/app/data/SecretStore.kt` | yes |
+| 9 | Every store the app opens is a DeviceStores row, and the AI API key never reaches a backup. | `app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt`, `app/src/main/res/xml/backup_rules.xml`, `app/src/main/res/xml/data_extraction_rules.xml`, `app/src/main/java/io/yosemitekids/app/data/SecretStore.kt`, `app/src/main` | yes |
 | 10 | The two gate scripts must declare the same guards. | `scripts/check.sh`, `scripts/check.ps1` | - |
 | 11 | Every page the hub serves must have something to render. | `hub/src/main/resources/web/index.html`, `app/src/test/java/io/yosemitekids/app`, `core/src/test/kotlin/io/yosemitekids/app`, `crawl/src/test/kotlin/io/yosemitekids/app` | - |
 | 12 | MainViewModel's working init block sits below every property. | `app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt` | - |

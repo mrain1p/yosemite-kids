@@ -79,6 +79,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import io.yosemitekids.app.data.AiScreener
+import io.yosemitekids.app.data.DeviceStores
 import io.yosemitekids.app.data.KidFilter
 import io.yosemitekids.app.data.KidReach
 import io.yosemitekids.app.data.NowPlaying
@@ -609,7 +610,7 @@ class PlayerActivity : ComponentActivity() {
             listenOnlyMessage.value = reason
         }
 
-        captionsOn = getSharedPreferences("player", MODE_PRIVATE).getBoolean("captions", false)
+        captionsOn = DeviceStores.PLAYER.prefs(this).getBoolean("captions", false)
 
         // The family config, once, off-main (file read + JSON parse): the
         // autoplay switch, and on phones the listening rate. Racing the first
@@ -2599,7 +2600,7 @@ class PlayerActivity : ComponentActivity() {
                 val chosen = trackCursor.intValue - 1
                 selectedSubtitleTrack.intValue = chosen
                 captionsOn = chosen >= 0
-                getSharedPreferences("player", MODE_PRIVATE)
+                DeviceStores.PLAYER.prefs(this)
                     .edit().putBoolean("captions", captionsOn).apply()
                 applyCaptionsPreference()
                 notice.value = Notice(
@@ -2664,7 +2665,7 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         captionsOn = !captionsOn
-        getSharedPreferences("player", MODE_PRIVATE)
+        DeviceStores.PLAYER.prefs(this)
             .edit().putBoolean("captions", captionsOn).apply()
         applyCaptionsPreference()
         notice.value = Notice(if (captionsOn) "Subtitles on 💬" else "Subtitles off")
