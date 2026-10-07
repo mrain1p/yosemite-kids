@@ -2097,9 +2097,14 @@ done
 #         all, and spelled the same four shelves, their glyphs and their order
 #         out by hand. A file nobody reads holds nothing: a shelf renamed in
 #         :core would have kept its old name on the phone, and only there.
-app_reads_manifest=$(grep -rl "KidSurface" app/src/main --include=*.kt || true)
+#         It asks for that read by name, on a code line. Any file that so much
+#         as mentioned KidSurface used to satisfy it - a comment included -
+#         and since 10.6 the You tab's schedule card reads the manifest for its
+#         heading too, so the You tab could have gone back to spelling its own
+#         shelves with this clause still green.
+app_reads_manifest=$(grep -rnF "KidSurface.YOU_SHELVES" app/src/main --include=*.kt | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)" || true)
 [ -n "$app_reads_manifest" ] ||
-  guard_fail "nothing in app/src/main reads KidSurface. The manifest says which faces draw a surface and what it is called; a face that does not read it is a face free to disagree with it, silently. HubKidHome builds the You tab from KidSurface.YOU_SHELVES - :app does the same."
+  guard_fail "nothing in app/src/main reads KidSurface.YOU_SHELVES. The manifest says which faces draw a surface and what it is called; a face that does not read it is a face free to disagree with it, silently. HubKidHome builds the You tab from KidSurface.YOU_SHELVES - :app does the same."
 
 #     (f) Named, not counted. A number tells you there is work; a list tells you
 #         WHICH child-facing thing is missing on the iPad this week.
