@@ -517,6 +517,9 @@ is the same envelope the phone's own export writes, so the file opens on a
 phone — which on the day the NAS is gone is the only thing left to open it
 with. It carries no API key: the hub strips secrets on every write, so what is
 served is what is on disk, and a test asserts that at every depth of the file.
+It carries the settings and nothing else: what a kid's browser holds
+(favorites, watch later, hearted channels, history and searches) is not in
+it, and has no copy anywhere off this box, so losing the volume loses it.
 
 Restoring either one is a **deliberate edit, never a file copy**, and the
 distinction is not cosmetic. A restored document carries the stamps it had when

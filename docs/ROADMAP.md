@@ -1732,16 +1732,33 @@ under it, on the phone too).
 
 ### 10.13 Backup that covers what it says
 
-`backup_rules.xml` includes ten paths and claims to cover "the precious,
-hand-curated state"; it misses every sibling's suffixed stores and the
-watch-later and channels lists for everyone. A `DeviceStores` registry in
-`:app` naming every prefs file and path with its three decisions (backed up?
-suffixed? travels?) gives guard 9 something to check completeness against;
-the `<device-transfer>` block joins the comparison. Decide `pairing.xml`
-(convenience versus two phones on one identity) and write the decision where
-the AI key's is written three times. On the hub, either `GET /api/backup`
-grows `kid-lists`, `kid-history.json` and `kid-searches.json`, or `HUB.md`
-says plainly that a browser's state has no backup.
+**Partly done** (17003c8, 8130ac3). A hub that cannot read its `config.json`
+hands out the newest version in its ring that still reads, marked
+`versionAt`, or a 503 with a reason, never a 500, and the console says how old
+the file is (`HubVersions.backupSource`). `DeviceStores.kt` in `:app` is the
+registry: forty rows, one per prefs file and path under `filesDir` (two of
+them WorkManager's), each with its three decisions (per kid, backed up,
+travels) and a why, and the only door to a store. Guard 9 holds the door, the
+row shape and the AI key's two rows, and compares `<device-transfer>` with the
+other two blocks now; `DeviceStoresTest` holds both XML files to the rows,
+store by store. No backup behaviour changed: the rows record today's
+include-mode rules.
+
+Still open. The rules name ten paths, the first kid's only, so every
+sibling's suffixed stores, every kid's watch later and hearted channels, and
+`profile_ns` (so the first kid listed inherits the unsuffixed stores after a
+restore) stay behind; the rows say which. The planned next step is the
+prefs domain root with named excludes (the grammar's only rule that reaches
+a sibling's prefs file), the lists in a `files/lists/` folder adopted on
+first open, and the rules derived from the rows. `pairing.xml` keeps riding
+backup and transfer, as before: a restored phone keeps its TVs and its hub,
+and two live phones restored from one backup share one identity (two
+masters, one set of device rules and pause, peers' bearer tokens in a Google
+backup). The trade is written on the `DeviceStores.PAIRING` row, the
+PairingStore KDoc and HOW-IT-WORKS §2.3, and **the owner decides** whether to
+keep it. On the hub, `GET /api/backup` still carries the config only;
+`HUB.md` now says plainly that a browser's lists, history and searches have
+no second copy, and whether the file should carry them is the open half.
 
 ### 10.14 Small, sharp, profile and hub
 
@@ -1780,7 +1797,8 @@ found, so a rename cannot take one out of its sight.
 
 Deliberately left: `GET /api/backup` on a degraded hub still answers 500,
 because it parses the damaged bytes, and what a backup should carry is
-10.13's ground; the picker and PIN-gate wiring has no JVM test, since `:app`
+10.13's ground (closed there since, 17003c8: it hands out the newest readable
+version); the picker and PIN-gate wiring has no JVM test, since `:app`
 has no Robolectric (`GuessLockTest` holds the arithmetic, guard 83 the
 wiring); an escalation is forgotten only on a right answer, never by
 time, as the hub's always was; and a restore over an unreadable file still
