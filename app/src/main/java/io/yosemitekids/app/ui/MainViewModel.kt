@@ -2604,9 +2604,11 @@ class MainViewModel(
             }
         }
         // A TV can sit on the home screen for hours — poll for whitelist edits.
+        // The period is SyncCadence's, beside the worker's backstop, because
+        // the staleness bounds in HOW-IT-WORKS §5 are built from both.
         viewModelScope.launch {
             while (true) {
-                kotlinx.coroutines.delay(5 * 60 * 1000L)
+                kotlinx.coroutines.delay(SyncCadence.IN_APP_MS)
                 // Keyed per-kid ViewModels outlive a profile switch in the
                 // activity's store; only the one on screen gets to poll.
                 if (!uiActive) continue

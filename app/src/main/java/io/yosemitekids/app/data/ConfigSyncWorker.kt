@@ -73,13 +73,14 @@ class ConfigSyncWorker(
         private const val WORK_NAME = "yosemite-kids-config-sync"
 
         /**
-         * 15 minutes is WorkManager's floor for periodic work, and Doze can
-         * stretch it further. That is the honest ceiling on how stale a
-         * sleeping device can be, and it is a backstop rather than the
-         * delivery path: a parent's own edit still goes out immediately.
+         * Every [SyncCadence.BACKSTOP_MS]: WorkManager's floor, the honest
+         * ceiling on how stale a sleeping device can be, and a backstop
+         * rather than the delivery path (its KDoc says why). Read, never
+         * restated here, so the hub's crawl and master tick that keep step
+         * with this worker cannot drift from it (guard 106).
          */
         fun schedule(context: Context) {
-            val request = PeriodicWorkRequestBuilder<ConfigSyncWorker>(15, TimeUnit.MINUTES)
+            val request = PeriodicWorkRequestBuilder<ConfigSyncWorker>(SyncCadence.BACKSTOP_MS, TimeUnit.MILLISECONDS)
                 .setConstraints(
                     Constraints.Builder()
                         // Nothing to reconcile with no network, and the sweep

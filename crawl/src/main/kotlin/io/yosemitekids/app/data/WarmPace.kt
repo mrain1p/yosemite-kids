@@ -52,11 +52,11 @@ object WarmPace {
 
     /**
      * The window when a child pulls to refresh: the extractor's own memo
-     * time, since a page asked for sooner would be answered from memory
-     * anyway. The pull still means "get me what is new", inside the cap and
-     * the pace.
+     * time, read from it rather than restated, since a page asked for sooner
+     * would be answered from memory anyway. The pull still means "get me
+     * what is new", inside the cap and the pace.
      */
-    const val PULL_FRESH_MS = 10 * 60_000L
+    const val PULL_FRESH_MS = YouTubeRepository.INFO_TTL_MS
 
     /**
      * Failures in a row that end a walk. One failure is a channel; two in a

@@ -37,7 +37,9 @@ function Fail-Guard($message) {
 # being precisely the clock this rule exists to keep out.
 # ScreenTime joins them because it decides for a device and for a container
 # with no zone of its own, so the instant and the week arrive as parameters.
-foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger", "ScreenTime")) {
+# SyncCadence joins them because every face reads its periods (guard 106):
+# it is numbers, and a clock in it would be a period that differs by machine.
+foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger", "ScreenTime", "SyncCadence")) {
     $src = Get-Content "core\src\main\kotlin\io\yosemitekids\app\data\$clockless.kt" -Raw
     if ($src -match "currentTimeMillis|Instant\.now|System\.nanoTime") {
         Fail-Guard "$clockless.kt reads a clock. Take the time as a parameter (see ConfigStamp.stamped)."
@@ -4114,6 +4116,32 @@ if ($nGate105 -ne 1 -or $gate105 -lt 0 -or $open105 -lt 0 -or $rest105 -lt 0 -or
 $routeTest105 = "app/src/test/java/io/yosemitekids/app/LanRouteTest.kt"
 if (-not (Test-Path $routeTest105) -or -not ((Get-Content $routeTest105 -Raw).Contains('Route.entries'))) {
     Fail-Guard "$routeTest105 is missing or no longer reads Route.entries. Which routes answer before the token is a value, and a test states it."
+}
+
+# 106. How often both faces check, and how long a resolved stream lives, are each written once.
+#     (Same paragraph as check.sh: SyncCadence holds fifteen and five minutes,
+#     PlaybackCache a stream's twenty, WarmPace's pull window is the extractor
+#     memo's own constant, and nothing restates them. Code lines only.)
+# Case-sensitive throughout (.Contains, -cmatch), as grep is.
+$cmt106 = '^\s*(//|[*]|/[*])'
+$cadMiss = @()
+foreach ($f106 in @("app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt", "app/src/main/java/io/yosemitekids/app/data/IndexCrawlWorker.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubMaster.kt")) {
+    $code106 = @(if (Test-Path $f106) { Get-Content $f106 | Where-Object { $_ -cnotmatch $cmt106 } })
+    if ($code106.Count -eq 0) { $cadMiss += "guard 106 cannot read $f106; it is blind" }
+    if (@($code106 | Where-Object { $_.Contains("SyncCadence.BACKSTOP_MS") }).Count -eq 0) { $cadMiss += "$f106 does not read SyncCadence.BACKSTOP_MS" }
+    $own106 = @($code106 | Where-Object { $_ -cmatch '(^|[^0-9])15L? *[*] *60|[(]15L?, *TimeUnit|toMillis[(]15[)]|(^|[^0-9_])900_?000([^0-9_]|$)' })
+    if ($own106.Count -gt 0) { $cadMiss += "$f106 spells fifteen minutes itself: $(($own106 | ForEach-Object { $_.Trim() }) -join ' | ')" }
+}
+$vm106 = @(Get-Content "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt" | Where-Object { $_ -cnotmatch $cmt106 })
+if (@($vm106 | Where-Object { $_.Contains("delay(SyncCadence.IN_APP_MS)") }).Count -eq 0) { $cadMiss += "MainViewModel.kt's in-app sweep does not wait SyncCadence.IN_APP_MS" }
+$stream106 = @(Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt" | Where-Object { $_ -cnotmatch $cmt106 })
+if (@($stream106 | Where-Object { $_.Contains("URL_TTL_MS = PlaybackCache.TTL_MS") }).Count -eq 0) { $cadMiss += "HubStream.kt restates a stream's lifetime instead of reading PlaybackCache.TTL_MS" }
+$ttl106 = @($stream106 | Where-Object { $_ -cmatch '(^|[^0-9])20L? *[*] *60' })
+if ($ttl106.Count -gt 0) { $cadMiss += "HubStream.kt restates a stream's lifetime: $(($ttl106 | ForEach-Object { $_.Trim() }) -join ' | ')" }
+$warm106 = @(Get-Content "crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt" | Where-Object { $_ -cnotmatch $cmt106 })
+if (@($warm106 | Where-Object { $_.Contains("PULL_FRESH_MS = YouTubeRepository.INFO_TTL_MS") }).Count -eq 0) { $cadMiss += "WarmPace.kt's pull window is not the extractor memo's own constant" }
+if ($cadMiss.Count -gt 0) {
+    Fail-Guard "a cadence is written twice: $($cadMiss -join '; '). SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the one five; PlaybackCache.TTL_MS is the one stream lifetime. Read them; never restate them."
 }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }

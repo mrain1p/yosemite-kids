@@ -43,7 +43,9 @@ q='"'
 # being precisely the clock this rule exists to keep out.
 # ScreenTime joins them because it decides for a device and for a container
 # with no zone of its own, so the instant and the week arrive as parameters.
-for clockless in Budget ConfigMerge MasterElection UsageLedger ScreenTime; do
+# SyncCadence joins them because every face reads its periods (guard 106):
+# it is numbers, and a clock in it would be a period that differs by machine.
+for clockless in Budget ConfigMerge MasterElection UsageLedger ScreenTime SyncCadence; do
   if grep -qE "currentTimeMillis|Instant\.now|System\.nanoTime" \
       "core/src/main/kotlin/io/yosemitekids/app/data/$clockless.kt"; then
     guard_fail "$clockless.kt reads a clock. Take the time as a parameter (see ConfigStamp.stamped)."
@@ -3680,6 +3682,49 @@ fi
 route_test105=app/src/test/java/io/yosemitekids/app/LanRouteTest.kt
 [ -f "$route_test105" ] && grep -qF "Route.entries" "$route_test105" ||
   guard_fail "$route_test105 is missing or no longer reads Route.entries. Which routes answer before the token is a value, and a test states it."
+
+# 106. How often both faces check, and how long a resolved stream lives, are each written once.
+#     Fifteen minutes is WorkManager's floor for periodic work. The device's
+#     sync worker and index crawl run at it, and the hub's crawl and master
+#     tick keep step on purpose, so a hub's footprint on YouTube is one
+#     phone's and its heartbeat is never later than a phone's. It was spelled
+#     four times, each KDoc vouching for the others, and a stream URL's twenty
+#     minutes twice the same way. SyncCadence (:core, no clock) holds fifteen
+#     and the in-app sweep's five; PlaybackCache (:crawl) holds a stream's
+#     twenty and HubStream reads it; a pull's freshness window is the
+#     extractor memo's own constant. Code lines only, in every file: a
+#     comment that names the constant is not a read of it.
+cmt106='^[[:space:]]*(//|[*]|/[*])'
+cad_miss=""
+for f106 in app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt app/src/main/java/io/yosemitekids/app/data/IndexCrawlWorker.kt hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt hub/src/main/kotlin/io/yosemitekids/hub/HubMaster.kt; do
+  code106=$(grep -vE "$cmt106" "$f106" || true)
+  [ -n "$code106" ] || cad_miss="$cad_miss
+  guard 106 cannot read $f106; it is blind"
+  grep -qF "SyncCadence.BACKSTOP_MS" <<<"$code106" ||
+    cad_miss="$cad_miss
+  $f106 does not read SyncCadence.BACKSTOP_MS"
+  own106=$(grep -E '(^|[^0-9])15L? *[*] *60|[(]15L?, *TimeUnit|toMillis[(]15[)]|(^|[^0-9_])900_?000([^0-9_]|$)' <<<"$code106" || true)
+  [ -z "$own106" ] || cad_miss="$cad_miss
+  $f106 spells fifteen minutes itself: $own106"
+done
+vm106=$(grep -vE "$cmt106" app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt || true)
+grep -qF "delay(SyncCadence.IN_APP_MS)" <<<"$vm106" ||
+  cad_miss="$cad_miss
+  MainViewModel.kt's in-app sweep does not wait SyncCadence.IN_APP_MS"
+stream106=$(grep -vE "$cmt106" hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt || true)
+grep -qF "URL_TTL_MS = PlaybackCache.TTL_MS" <<<"$stream106" ||
+  cad_miss="$cad_miss
+  HubStream.kt restates a stream's lifetime instead of reading PlaybackCache.TTL_MS"
+ttl106=$(grep -E '(^|[^0-9])20L? *[*] *60' <<<"$stream106" || true)
+[ -z "$ttl106" ] || cad_miss="$cad_miss
+  HubStream.kt restates a stream's lifetime: $ttl106"
+warm106=$(grep -vE "$cmt106" crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt || true)
+grep -qF "PULL_FRESH_MS = YouTubeRepository.INFO_TTL_MS" <<<"$warm106" ||
+  cad_miss="$cad_miss
+  WarmPace.kt's pull window is not the extractor memo's own constant"
+[ -z "$cad_miss" ] ||
+  guard_fail "a cadence is written twice:$cad_miss
+SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the one five; PlaybackCache.TTL_MS is the one stream lifetime. Read them; never restate them."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

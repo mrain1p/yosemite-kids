@@ -99,7 +99,12 @@ class YouTubeRepository {
     private val youtube = ServiceList.YouTube
 
     companion object {
-        private const val INFO_TTL_MS = 10 * 60 * 1000L
+        /**
+         * How long a channel's or playlist's info is answered from memory.
+         * Internal because `WarmPace.PULL_FRESH_MS` is this number: a pull
+         * asking sooner would be answered from here anyway (guard 106).
+         */
+        internal const val INFO_TTL_MS = 10 * 60 * 1000L
         // Shared across instances so MainActivity and PlayerActivity reuse fetches.
         private val channelInfoCache = ConcurrentHashMap<String, Pair<Long, ChannelInfo>>()
         private val playlistInfoCache = ConcurrentHashMap<String, Pair<Long, PlaylistInfo>>()

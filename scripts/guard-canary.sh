@@ -298,6 +298,8 @@ LANSERVERS=app/src/main/java/io/yosemitekids/app/ui/LanServers.kt
 HUBIMG=.github/workflows/hub-image.yml
 DOCKERFILE=hub/Dockerfile
 PLANFILE=docs/PLAN-canary
+SYNCWORKER=app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt
+HUBSTREAM=hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -939,6 +941,21 @@ canary 105 "$LANSRV" \
   "an authenticated route served before the token is checked" \
   "then check the token on one line" \
   'sed -i "s/^        if (route != null && route.open) {$/        if (route != null) {/" "$LANSRV"'
+
+# The device's sync worker spelling its own fifteen minutes again: it still
+# runs at the floor, so nothing but the guard can see it has left the
+# timetable the hub keeps step with.
+canary 106 "$SYNCWORKER" \
+  "the device's sync worker spelling fifteen minutes itself again" \
+  "spells fifteen minutes itself" \
+  'sed -i "s/SyncCadence[.]BACKSTOP_MS, TimeUnit[.]MILLISECONDS/15, TimeUnit.MINUTES/" "$SYNCWORKER"'
+
+# The hub's stream cache keeping a lifetime of its own: the same twenty
+# minutes today, a second number the day either moves.
+canary 106 "$HUBSTREAM" \
+  "the hub's stream cache keeping a lifetime of its own" \
+  "restates a stream's lifetime" \
+  'sed -i "s/URL_TTL_MS = PlaybackCache[.]TTL_MS/URL_TTL_MS = 20 * 60_000L/" "$HUBSTREAM"'
 
 echo
 if [ "$failed" -gt 0 ]; then

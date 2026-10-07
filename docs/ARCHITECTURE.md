@@ -229,6 +229,9 @@ core/src/main/kotlin/io/yosemitekids/app/data/     the pure rules: no disk, no c
 │                       level, and it reads no clock (guard, and the sync skill)
 ├── ConfigStamp.kt      What a save records: per-unit stamp, tombstone, log line
 ├── SyncDecision.kt     What the sweep does about one peer
+├── SyncCadence.kt      Every timer a sync depends on: the backstop (WorkManager's
+│                       floor; the hub's crawl and master tick keep step) and
+│                       the in-app sweep. No clock (guard 106)
 ├── SettingsSurface.kt  The settings manifest: groups, controls, words, and
 │                       which face each belongs to. Guards 1-3, 11 and 26 read it
 ├── FamilyDay.kt        One spelling of "what day is it", for everything that
@@ -386,7 +389,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       channel's tally (bySource)
 ├── HubQr.kt            The claim QR the console draws
 ├── HubSavedLists.kt    The kid's four lists, over :crawl's store
-├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump
+├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump;
+│                       held as long as PlaybackCache holds them (guard 106)
 ├── HubWatchMeter.kt    Minutes for a browser, the kid's sitting (one per kid
 │                       across their browsers, in memory, moved by
 │                       ScreenTime.afterTick), and whether anyone is watching
@@ -586,9 +590,10 @@ Settings.kt SettingsFlow
 
 The sync has four triggers, and the in-app one is not role-gated:
 
-- `syncConfigState` in `MainViewModel` every 5 minutes while the UI is up, on
-  any screen and on any device (a TV sits on its home for hours);
-  `ConfigSyncWorker` every 15 minutes whether or not the app is open; a
+- `syncConfigState` in `MainViewModel` every 5 minutes
+  (`SyncCadence.IN_APP_MS`) while the UI is up, on any screen and on any
+  device (a TV sits on its home for hours); `ConfigSyncWorker` every 15
+  minutes (`SyncCadence.BACKSTOP_MS`) whether or not the app is open; a
   parent's save, which pushes at once; and the hub's `POST /sync-now` nudge.
   All four run `ConfigSync.reconcile`: between two sectioned peers
   `syncAction` answers only "nothing" or "merge" — it pushes a whole document
@@ -695,7 +700,8 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | A channel YouTube says is gone | `IndexCrawlRun.goneReason` decides (a `ContentNotAvailableException` in the cause chain), `ChannelIndex.markGone` remembers it with YouTube's words and `GONE_RETRY_MS` says when to try again; it shows on the console's Channels row and Search index card (`state.index.gone`) and in the phone's index list. `IndexCrawlRun` finds it while a source is crawled, `RefreshRun` once it is finished. A page that arrives clears it |
 | How the hub keeps a finished channel's new uploads in the index | `RefreshRun` in `:crawl` (`REFRESH_MS`, `QUIET_MS`, `RETRY_MS`, `PER_RUN`, `due`, `absorb`, `nextAfter`), `IndexCrawler.refreshOnce`, `ChannelIndex.refreshDue` / `setRefreshDue` (`refresh.json`, hub bookkeeping like `probes.json`); run by `HubCrawl` after the index pass, out of the playlist pass's twelve. A page merges on top as `harvestPage1` does and leaves `complete` alone, except for a gap (a full page sharing nothing with the index), which sends the crawl back. `CrawlPacingTest` models the day and pins the numbers; guard 72 holds `HubCrawl` to running it |
 | How often a device asks YouTube for a channel's page 1 | `WarmPace` in `:crawl` (`DELAY_MS`, `PER_RUN`, `FRESH_MS`, `PULL_FRESH_MS`, `pick`, `walk`; `CrawlPacingTest` pins the numbers, guard 72 holds the callers to them); `ContentWarm.run` (the worker) and `MainViewModel.warmPass` / `warmCaches` / `warmNew` (the home) are the walks; only `ContentWarm.run` and `warmCaches` take `ContentWarm.walking`, and both stamp a failed unit (`VideoCache.touch`) as they stamp a gone one. One write: `VideoCache.mergePage1`, which takes the fetched page and replaces the cache when it is the whole list (`UploadsPage.whole`, decided in `YouTubeRepository.wholeFirstPage`), and `saveBrowsed` for scrolled depth. Tiles paint from `source_cache` through `ContentWarm.tileFor`; only `needsTile` ones are resolved, each at most once per `FRESH_MS` (`tileTriedAt`) |
-| Change how long the player keeps a resolved stream | `PlaybackCache` in `:crawl` (`TTL_MS`, `MAX_ENTRIES`), in front of `YouTubeRepository.resolvePlayback`; `HubStream` keeps its own for the browser with the same numbers. `PlaybackBreaker.MAX_CONSECUTIVE` is the other knob on that path |
+| Change how long the player keeps a resolved stream | `PlaybackCache` in `:crawl` (`TTL_MS`, `MAX_ENTRIES`), in front of `YouTubeRepository.resolvePlayback`; `HubStream` keeps its own cache for the browser and reads both numbers from `PlaybackCache` (guard 106). `PlaybackBreaker.MAX_CONSECUTIVE` is the other knob on that path |
+| Change how often devices sync or the hub ticks | `SyncCadence` in `:core`: `BACKSTOP_MS` (both device workers, `HubCrawl.PERIOD_MS`, `HubMaster.TICK_MS`) and `IN_APP_MS` (`MainViewModel`'s sweep). Guard 106 holds every caller to it; the backstop is WorkManager's floor, so on a device only a longer period is possible |
 | The recent-search chips, on any face | `RecentSearches` in `:core` is the rule; the phone's `SearchHistoryStore` and the hub's `HubKidSearches` hold the lists; the page's `renderSearchPage` draws the hub's and posts the × to `/kid/search` |
 | A playlist in the browser, or the playlist crawl's pace | `PlaylistCrawlRun` (`PLAYLISTS_PER_SOURCE`, `FETCHES_PER_RUN`, `RELIST_MS`, `REFETCH_MS`, `MOVED_RELIST_MIN`, `relistDue`, `unchanged`), run by `HubCrawl` after each successful index run with what `RefreshRun` left of its twelve, the refresh's channels first while their info is warm; a listing keeps the page 1 it was taken against (`newest`, key `nw`) and each playlist when it was read (`fetchedAt`, key `f`); `ChannelIndex.loadPlaylists`/`savePlaylists`; `HubKidHome.playlists`/`playlist` answer `/kid/playlists` and `/kid/playlist` with the rows the kid may see; the page's `playlistCard`, `renderPlaylists`, `renderPlaylist`. The phone lists playlists live and is untouched |
 | HD in a browser, or the most a browser is offered | `HubDash` (`MAX_HEIGHT`, `mpd`) writes the manifest from `YouTubeRepository.dashStreams`; `HubStream.dash` and `stream` hold and resolve the renditions; `HubKidServer.dash` serves it and `media` takes the rendition's `s=`; the page's `attachStream` plays it through dash.js (`/kid/dash.js`, vendored) and falls back to the muxed stream on any error. The gate is `HubPolicy.mayPlay` in both, per chunk |

@@ -1610,7 +1610,14 @@ says what the workflow does.
 Every finding of this kind has the same shape — a correct edit to one copy
 produces a wrong system — and the fixes are mechanical: a `SyncCadence`
 object in `:core` for the four spellings of fifteen minutes (and the two
-20-minute URL TTLs); `AtomicWrite` for the eleven hand-rolled temp-and-rename
+20-minute URL TTLs) — **done** (the commit carrying this note:
+`SyncCadence.BACKSTOP_MS` and `IN_APP_MS`, read by both device workers, the
+hub's crawl and master tick and the in-app sweep; `HubStream` reads
+`PlaybackCache`'s lifetime and cap, and a pull's window is the extractor
+memo's own constant, a third pair the map had missed; guard 106;
+deliberately left, `HubCrawl.PERIOD_MS` and `HubMaster.TICK_MS` stay as
+named aliases of it, because the hub's backoff starts from one and its
+tests read it); `AtomicWrite` for the eleven hand-rolled temp-and-rename
 writes, including both `config.json` copies and `devices.json`; one
 `DocumentStore` core under `ConfigStore` and `HubStore` (lock, strip-on-commit,
 degraded read, fingerprint before/after); one `RateWindow` for the four

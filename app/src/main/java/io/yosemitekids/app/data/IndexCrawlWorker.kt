@@ -91,9 +91,14 @@ class IndexCrawlWorker(
                     )
                 }
 
-        /** 15 minutes is WorkManager's minimum periodic interval. */
+        /**
+         * Every [SyncCadence.BACKSTOP_MS], WorkManager's minimum periodic
+         * interval. The hub's crawl waits the same after each run so its
+         * footprint on YouTube is one phone's; both read the one constant
+         * (guard 106).
+         */
         fun schedule(context: Context) {
-            val request = PeriodicWorkRequestBuilder<IndexCrawlWorker>(15, TimeUnit.MINUTES)
+            val request = PeriodicWorkRequestBuilder<IndexCrawlWorker>(SyncCadence.BACKSTOP_MS, TimeUnit.MILLISECONDS)
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
