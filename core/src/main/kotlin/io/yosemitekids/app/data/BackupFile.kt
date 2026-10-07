@@ -28,16 +28,31 @@ object BackupFile {
     const val SCHEMA = 1
 
     /**
+     * Set only on a file the hub handed out while it could not read its own
+     * config.json: when the version of the settings inside was taken. Read
+     * by the console, to say the file is older than the hub's last state.
+     */
+    const val VERSION_AT = "versionAt"
+
+    /**
      * Wrap a config document for download. [config] travels verbatim, sync
      * block included: the receiving side needs the tombstones to know that a
      * channel missing from the file was *deleted* rather than never added.
+     *
+     * [versionAt] marks a stand-in: the document is not what the hub last
+     * held but the newest version in its rollback ring that still reads,
+     * taken at that instant (`HubVersions.backupSource`). It is written only
+     * when given, and it changes nothing a reader must understand: an older
+     * build ignores a field it does not know, and the `config` inside is an
+     * ordinary document. So [SCHEMA] stays 1.
      */
-    fun wrap(config: String, at: Long, app: String): String = JSONObject()
+    fun wrap(config: String, at: Long, app: String, versionAt: Long? = null): String = JSONObject()
         .put("kind", KIND)
         .put("schema", SCHEMA)
         .put("exportedAt", at)
         .put("app", app)
         .put("config", JSONObject(config))
+        .also { root -> versionAt?.let { root.put(VERSION_AT, it) } }
         .toString(2)
 
     /**

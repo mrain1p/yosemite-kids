@@ -544,6 +544,13 @@ wins on their next sync. The console says so after the restore; check the
 channels, the kids, the rules and the blocked videos, and set again anything
 you did not want.
 
+**Download a backup** still works on that day, which is when you most want a
+file. The hub cannot hand out what it cannot read, so it hands out the newest
+version in the history that still reads (the same one a restore is applied on
+top of), and the card says when that version is from. If no version reads
+either, it says there is nothing to download and points you at restoring a
+phone's file.
+
 A device's push is the other way out, and it is not refused: a phone that saves
 while the hub cannot read its file sends its whole document, and the hub takes
 it. Either way the file that would not parse is kept beside the new one as

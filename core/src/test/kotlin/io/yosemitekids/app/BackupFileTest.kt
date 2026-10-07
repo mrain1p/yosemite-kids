@@ -7,6 +7,7 @@ import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -44,6 +45,19 @@ class BackupFileTest {
             ConfigJson.fingerprint(ConfigJson.fromJson(config)),
             ConfigJson.fingerprint(ConfigJson.fromJson(inside))
         )
+    }
+
+    @Test
+    fun wrapCarriesVersionAtOnlyWhenGiven() {
+        // Set only on the stand-in a hub hands out when it cannot read its
+        // own file. A healthy file never carries it, and the document inside
+        // reads the same either way, which is why the schema did not move.
+        val plain = BackupFile.wrap(config, at = 1L, app = "hub")
+        val stale = BackupFile.wrap(config, at = 1L, app = "hub", versionAt = 5L)
+        assertFalse(JSONObject(plain).has(BackupFile.VERSION_AT))
+        assertEquals(5L, JSONObject(stale).getLong(BackupFile.VERSION_AT))
+        assertEquals(BackupFile.SCHEMA, JSONObject(stale).getInt("schema"))
+        assertEquals(BackupFile.configIn(plain), BackupFile.configIn(stale))
     }
 
     @Test

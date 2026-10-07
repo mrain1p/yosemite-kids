@@ -905,12 +905,30 @@ class HubServer(
              * The file is named by the browser: a filename with a date in it
              * would need a calendar, which the container deliberately does
              * not read (guard 27).
+             *
+             * **On a hub that cannot read its own file** this used to parse
+             * the damaged bytes, throw, and answer 500, handing a parent
+             * nothing on the day they most need a file. Now it hands out the
+             * newest version in the ring that still reads, marked
+             * `versionAt` so the console can say how old it is
+             * (`HubVersions.backupSource`). With nothing readable at all it
+             * answers 503 with a reason the console turns into a sentence:
+             * the way out is a restore from a phone's file.
              */
             "/api/backup" -> {
                 if (ex.requestMethod != "GET") return respond(ex, 405, "no")
                 val raw = store.raw()
                     ?: return respond(ex, 404, JSONObject().put("error", "no config yet").toString())
-                respond(ex, 200, BackupFile.wrap(raw, now(), "hub"))
+                val source = HubVersions.backupSource(store, raw) ?: return respond(
+                    ex, 503,
+                    JSONObject().put("error", "config-unreadable").put("why", "NO_READABLE_VERSION")
+                        .put(
+                            "detail",
+                            "This hub's config.json will not parse and no earlier version can be read, " +
+                                "so there is nothing to hand out. Restoring a backup from a phone repairs it."
+                        ).toString()
+                )
+                respond(ex, 200, BackupFile.wrap(source.text, now(), "hub", source.versionAt))
             }
 
             /**

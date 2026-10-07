@@ -142,9 +142,54 @@ object HubVersions {
      * unreadable config.json is stamped against. See this object's KDoc for
      * how old that can be.
      */
-    internal fun newestReadable(store: HubStore): Whitelist? =
+    internal fun newestReadable(store: HubStore): Whitelist? = newestReadableSlot(store)?.config
+
+    /**
+     * What a backup is made of: the text of a config document, and, when it
+     * is a stand-in rather than the live file, the instant that version was
+     * taken.
+     */
+    data class BackupSource(val text: String, val versionAt: Long?)
+
+    /**
+     * The document `GET /api/backup` wraps, given [raw], the bytes of
+     * config.json.
+     *
+     * The live file whenever this hub can read it. When it cannot, the newest
+     * version in the ring that still parses, **verbatim**, with when it was
+     * taken: the day the hub cannot read its own file is the day a parent most
+     * needs a file to take away, and a 500 handed them nothing. That version
+     * is the same stand-in a restore over the damage is stamped against, so
+     * it can be up to one burst of edits older than what the hub last held,
+     * and the console says how old. It is keyless by construction, as the
+     * live file is: a slot holds bytes a commit displaced, and every commit
+     * strips the key before it writes.
+     *
+     * Null when nothing reads, neither the file nor any version: then there is
+     * nothing honest to hand out, and the caller says so with a reason.
+     */
+    fun backupSource(store: HubStore, raw: String): BackupSource? {
+        if (store.configOk() && runCatching { JSONObject(raw) }.isSuccess) return BackupSource(raw, null)
+        val slot = newestReadableSlot(store) ?: return null
+        return BackupSource(slot.text, takenAt(slot.file))
+    }
+
+    /** One version that parses: its file, its bytes, and what they say. */
+    private class Slot(val file: File, val text: String, val config: Whitelist)
+
+    /**
+     * The one walk of the ring, newest first, that both the restore's
+     * stand-in and the degraded backup take, so the two can never name
+     * different versions.
+     */
+    private fun newestReadableSlot(store: HubStore): Slot? =
         files(store).asSequence()
-            .mapNotNull { f -> runCatching { ConfigJson.fromJson(f.readText()) }.getOrNull() }
+            .mapNotNull { f ->
+                runCatching {
+                    val text = f.readText()
+                    Slot(f, text, ConfigJson.fromJson(text))
+                }.getOrNull()
+            }
             .firstOrNull()
 
     /** The snapshot behind an id, or null when it is missing or unreadable. */
