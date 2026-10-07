@@ -107,7 +107,7 @@ class VideoCache(context: Context) {
     private fun write(sourceId: String, videos: List<Video>) {
         runCatching {
             val file = fileFor(sourceId)
-            file.writeText(videos.joinToString("\n") { formatRow(it) })
+            file.writeAtomically(videos.joinToString("\n") { formatRow(it) })
             MEMO[file.path] = (file.lastModified() to file.length()) to videos
         }
     }

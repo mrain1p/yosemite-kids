@@ -19,7 +19,7 @@ class StatsCache(context: Context) {
 
     fun save(deviceToken: String, statsJson: String) {
         runCatching {
-            File(dir, "$deviceToken.json").writeText(
+            File(dir, "$deviceToken.json").writeAtomically(
                 JSONObject()
                     .put("at", System.currentTimeMillis())
                     .put("stats", statsJson)

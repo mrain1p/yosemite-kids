@@ -910,7 +910,11 @@ Both faces write every document through `AtomicWrite` (guard 107): a temp
 file, synced, then moved over the document in one directory operation, never
 deleted first; a finished download and the index's quarantine are moved with
 its `moveOver`. Twelve stores used to hand-roll it with no fsync, seven of
-them deleting the document before a second rename with nothing behind it.
+them deleting the document before a second rename with nothing behind it,
+and thirteen wrote whole files with a plain truncating `writeText` - a kid's
+lists and their tombstones, the feed caches, a restore slot, the pause
+marker. None does now but the hub's write probe, which must create the very
+file it tests.
 `devices.json` and `browsers.json` also keep bytes that will not parse as
 `<name>.unreadable` before the next write replaces them, because their
 readers take such a file for an empty one and the boot's next write would

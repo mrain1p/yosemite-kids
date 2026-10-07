@@ -13,6 +13,7 @@ import io.yosemitekids.app.data.Source
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.SyncCadence
 import io.yosemitekids.app.data.YouTubeRepository
+import io.yosemitekids.app.data.writeAtomically
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
@@ -156,7 +157,7 @@ class HubCrawl(
     val paused: Boolean get() = pausedFile.exists()
 
     fun pause(on: Boolean) {
-        if (on) { pausedFile.parentFile?.mkdirs(); pausedFile.writeText("paused by a parent") }
+        if (on) pausedFile.writeAtomically("paused by a parent")
         else pausedFile.delete()
     }
 

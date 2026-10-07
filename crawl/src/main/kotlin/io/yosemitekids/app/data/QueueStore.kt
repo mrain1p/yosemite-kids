@@ -62,7 +62,7 @@ class QueueStore(private val file: File) {
 
     private fun save(items: List<QueuedVideo>) {
         runCatching {
-            file.writeText(items.take(MAX_ITEMS).joinToString("\n") { (v, addedAt) ->
+            file.writeAtomically(items.take(MAX_ITEMS).joinToString("\n") { (v, addedAt) ->
                 listOf(
                     v.url,
                     v.title.tsvCell(),

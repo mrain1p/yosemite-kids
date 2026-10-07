@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import io.yosemitekids.app.data.BackupFile
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.Whitelist
+import io.yosemitekids.app.data.writeAtomically
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -112,7 +113,7 @@ object HubVersions {
         if (newest != null && now - takenAt(newest) < COALESCE_MS) return
 
         runCatching {
-            File(dir(store), "v-$now.json").writeText(current)
+            File(dir(store), "v-$now.json").writeAtomically(current)
             files(store).drop(KEEP).forEach { it.delete() }
         }
     }

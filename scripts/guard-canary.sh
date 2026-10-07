@@ -965,6 +965,13 @@ canary 107 "$HUBKIDHIST" \
   "renames a file outside AtomicWrite" \
   'sed -i "\$a private fun canaryRename(a: java.io.File, b: java.io.File) = a.renameTo(b)" "$HUBKIDHIST"'
 
+# A store writing its document with a plain writeText again: it truncates
+# first, so a stopped container leaves a file that reads as nothing.
+canary 107 "$HUBKIDHIST" \
+  "a store writing its document with a plain writeText again" \
+  "writes a file whole outside AtomicWrite" \
+  'sed -i "\$a private fun canaryWrite(f: java.io.File) = f.writeText(\"paused\")" "$HUBKIDHIST"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

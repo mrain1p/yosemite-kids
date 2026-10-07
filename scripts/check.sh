@@ -3733,10 +3733,16 @@ SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the
 #     error. Twelve stores hand-rolled temp-and-rename with a delete-then-rename
 #     fallback (seven with nothing behind the second rename) and none synced
 #     the bytes, while AtomicWrite - fsync, then ATOMIC_MOVE - sat beside them
-#     used by the index alone. (a) AtomicWrite keeps its fsync and its atomic
-#     move; (b) nothing else renames or moves a file - File.moveOver is the
-#     move for a file already written whole; (c) nothing else names a .tmp
-#     sibling. Code lines only: a comment that says "rename" is not one.
+#     used by the index alone; thirteen more wrote whole files with no temp
+#     file at all - a kid's lists, a restore slot, the pause marker. (a)
+#     AtomicWrite keeps its fsync and its atomic move; (b) nothing else
+#     renames or moves a file - File.moveOver is the move for a file already
+#     written whole; (c) nothing else names a .tmp sibling; (d) nothing writes
+#     a file whole with writeText, except DataDir's probe, which must create
+#     the very file to learn whether the volume takes a write. :core is
+#     outside (d): it has no disk, and its one writer is the build-time
+#     stylesheet generator. Code lines only: a comment that says "rename" is
+#     not one.
 aw107=crawl/src/main/kotlin/io/yosemitekids/app/data/AtomicWrite.kt
 cmt107='^[[:space:]]*(//|[*]|/[*])'
 grepcmt107='^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])'
@@ -3761,6 +3767,11 @@ aw_temps=$(grep -rnE --include=*.kt "[.]tmp${q}" app/src/main core/src/main craw
 [ -z "$aw_temps" ] || aw_miss="$aw_miss
   something names a temp file outside AtomicWrite:
 $aw_temps"
+#    (d)
+aw_whole=$(grep -rnE --include=*.kt '[.]writeText[(]' app/src/main crawl/src/main hub/src/main/kotlin | grep -vE "$grepcmt107" | grep -vE '^hub/src/main/kotlin/io/yosemitekids/hub/DataDir.kt:[0-9]+:[[:space:]]*probe[.]writeText[(]' || true)
+[ -z "$aw_whole" ] || aw_miss="$aw_miss
+  something writes a file whole outside AtomicWrite:
+$aw_whole"
 [ -z "$aw_miss" ] ||
   guard_fail "a file is written past AtomicWrite:$aw_miss
 Use File.writeAtomically, or File.moveOver for a file already written whole. A torn document reads as an empty family, never as an error."

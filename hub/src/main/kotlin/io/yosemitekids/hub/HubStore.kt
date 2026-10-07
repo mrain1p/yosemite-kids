@@ -296,7 +296,7 @@ class HubStore(
         // readable.
         val overUnreadable = result.merged != null && local != null &&
             runCatching { ConfigJson.fromJson(local) }.isFailure
-        if (overUnreadable) runCatching { unreadable.writeText(local!!) }
+        if (overUnreadable) runCatching { unreadable.writeAtomically(local!!) }
         val beforeHash = fingerprintOf(local)
         val beforeSync = syncHashOf(local)
         result.merged?.let { commit(it, now) }
@@ -437,7 +437,7 @@ class HubStore(
         val repairing = read.isFailure
         val current = read.getOrElse { failure ->
             val standIn = overUnreadable ?: throw failure
-            runCatching { raw() }.getOrNull()?.let { bytes -> runCatching { unreadable.writeText(bytes) } }
+            runCatching { raw() }.getOrNull()?.let { bytes -> runCatching { unreadable.writeAtomically(bytes) } }
             standIn()
         }
         val beforeHash = ConfigJson.fingerprint(current)

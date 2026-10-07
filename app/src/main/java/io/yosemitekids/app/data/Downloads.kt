@@ -204,7 +204,7 @@ class DownloadStore(context: Context) {
 
     private fun saveEntries(entries: List<Entry>) {
         runCatching {
-            index.writeText(entries.joinToString("\n") { e ->
+            index.writeAtomically(entries.joinToString("\n") { e ->
                 listOf(
                     e.video.url,
                     e.video.title.tsvCell(),

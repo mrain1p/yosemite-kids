@@ -160,6 +160,26 @@ class HubStoreTest {
     }
 
     @Test
+    fun aVersionSlotIsWrittenWhole() {
+        // A restore slot was a plain writeText, so a container stopped
+        // mid-rotation left a slot that would not parse: one of only five,
+        // and the one a parent reaches for after a bad afternoon. Through
+        // AtomicWrite now (guard 107).
+        val t0 = clock
+        store.edit("The hub", t0) { it.copy(sources = listOf(scishow)) }
+        store.edit("The hub", t0) { it.copy(sources = listOf(scishow, numberblocks)) }
+        store.edit("The hub", t0 + HubVersions.COALESCE_MS * 2) { it.copy(sources = listOf(storybots)) }
+        assertEquals(2, slots().size)
+        slots().forEach { f ->
+            assertEquals("${f.name} parses", true, runCatching { ConfigJson.fromJson(f.readText()) }.isSuccess)
+        }
+        assertEquals(
+            emptyList<String>(),
+            File(dir, "versions").listFiles()!!.map { it.name }.filter { it.endsWith(".tmp") }
+        )
+    }
+
+    @Test
     fun theAdminPageIsNeverShownTheKey() {
         pushFromPhone(oldKey) { it.copy(sources = listOf(scishow)) }
         val (code, body) = get("/api/state", signIn()!!)

@@ -1610,7 +1610,7 @@ says what the workflow does.
 Every finding of this kind has the same shape — a correct edit to one copy
 produces a wrong system — and the fixes are mechanical: a `SyncCadence`
 object in `:core` for the four spellings of fifteen minutes (and the two
-20-minute URL TTLs) — **done** (the commit carrying this note:
+20-minute URL TTLs) — **done** (e7a1590:
 `SyncCadence.BACKSTOP_MS` and `IN_APP_MS`, read by both device workers, the
 hub's crawl and master tick and the in-app sweep; `HubStream` reads
 `PlaybackCache`'s lifetime and cap, and a pull's window is the extractor
@@ -1619,8 +1619,10 @@ deliberately left, `HubCrawl.PERIOD_MS` and `HubMaster.TICK_MS` stay as
 named aliases of it, because the hub's backoff starts from one and its
 tests read it); `AtomicWrite` for the eleven hand-rolled temp-and-rename
 writes, including both `config.json` copies and `devices.json` — **done**
-(the commit carrying this note: twelve, not eleven, and a finished download
-and the index's quarantine, all through `writeAtomically` or `moveOver`;
+(34eb4ba and the commit carrying this note: twelve, not eleven, and a finished download
+and the index's quarantine, all through `writeAtomically` or `moveOver`; then
+the thirteen plain `writeText` writers, so nothing but the hub's write probe
+writes a file whole any other way;
 `devices.json` and `browsers.json` keep bytes they cannot parse as
 `<name>.unreadable`, so a hand edit with a stray comma is no longer
 overwritten by the boot's admin token; guard 107; deliberately left, the
