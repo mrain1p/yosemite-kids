@@ -142,4 +142,11 @@ class KidWordsTest {
     fun `a pinned card's hold menu leads with the way in`() {
         assertEquals("See all of SciShow Kids", KidWords.seeAllOf("SciShow Kids"))
     }
+
+    @Test
+    fun `pinPrompt knows the face`() {
+        // A phone has no remote: the arrows are on the screen.
+        assertEquals("Tap the secret arrows", KidWords.pinPrompt(onRemote = false))
+        assertEquals("Press the secret buttons on the remote", KidWords.pinPrompt(onRemote = true))
+    }
 }

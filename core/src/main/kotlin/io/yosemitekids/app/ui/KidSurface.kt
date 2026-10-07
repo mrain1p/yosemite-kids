@@ -321,7 +321,12 @@ object KidSurface {
                 "up there - the channel's autoplay waits for full screen, only the child's own Up next " +
                 "steps on, and the end of it closes the window. The window carries pause and close; " +
                 "settings, the who's-watching picker and the profile hub end it as they open (YieldPip), " +
-                "and a hold menu does not, so a child keeps watching small while choosing.",
+                "and a hold menu does not, so a child keeps watching small while choosing. Until its " +
+                "first frame a video is its own poster on every face: the phone and the television draw " +
+                "it with the title under the spinner (LoadingPoster), for each video of a lineup too, and " +
+                "the browser hands it to the <video> as its poster. Each takes only a poster it already " +
+                "holds (the image cache; the posters the page drew), so the wait never adds a request " +
+                "to YouTube's image host.",
             tvWhy = "The stage only: no portrait scaffold, no picture-in-picture, no gestures, and " +
                 "the transport is the remote's keys (PlayerActivity.onKeyDown) with a state glyph " +
                 "in place of the phone's overlay. The end card, the countdown and every refusal " +

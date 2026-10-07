@@ -290,6 +290,27 @@ object KidWords {
     /** The countdown under the title, to the second. */
     fun playingIn(seconds: Int): String = "Playing in $seconds second" + if (seconds == 1) "" else "s"
 
+    /**
+     * The moon's label in the row under a phone's video: this one is the last
+     * one, then the player stops. The words go beside the moon because it is
+     * the child's own lever, and a moon alone says bedtime, not "stop after
+     * this"; what it does is said in full to a screen reader and in the
+     * notice it raises.
+     */
+    const val LAST_ONE = "Last one"
+
+    // --- a child's own code ----------------------------------------------
+
+    /**
+     * What the direction-code screen asks for, in the gesture the face has:
+     * the remote's buttons on a television, the arrows on the screen
+     * everywhere else. One sentence for both sent a child holding a phone
+     * looking for a remote. The browser asks for the typed password instead
+     * and never says either.
+     */
+    fun pinPrompt(onRemote: Boolean): String =
+        if (onRemote) "Press the secret buttons on the remote" else "Tap the secret arrows"
+
     // --- a channel's hold menu -------------------------------------------
 
     /**

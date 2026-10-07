@@ -1870,5 +1870,4 @@ fires: confirm the work is done, then delete the item and its row.
 | §9F TV service on a real TV | `class LanService` | code |
 | §10.3 a phone's identity is its TV credential | `!pairingStore.isApproved(reqToken)` | code |
 | §10.5 the hub screens its own catalogue | `Nothing in :hub calls it` | code |
-| §10.6 the child's clock and state | `key("OK", 'C', emphasized = true)` | code |
 | §10.18 every face keeps what it does not model | `commit(ConfigJson.toJson(stamped.config)` | code |

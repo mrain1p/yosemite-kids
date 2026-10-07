@@ -25,8 +25,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -267,6 +272,14 @@ class PlayerActivity : ComponentActivity() {
     private val timeUpIcon = mutableStateOf("break")
     /** True while ExoPlayer waits for data (initial buffer, seek, stall). */
     private val buffering = mutableStateOf(false)
+    /**
+     * True from the moment [playIndex] asks for a video until its first frame
+     * is drawn (or, with no picture to wait for, its sound starts): the
+     * stretch the stage covers with that video's poster and title
+     * ([LoadingPoster]) rather than black, or the last video's held frame.
+     * A seek, a stall or a quality change keeps the frame it has.
+     */
+    private val awaitingFrame = mutableStateOf(true)
     /** Controls overlay stays visible until this timestamp (poked by keys and taps). */
     private val controlsVisibleUntil = mutableStateOf(0L)
     /** Mirrors ExoPlayer.playWhenReady: drives the play/pause glyph and keeps
@@ -742,6 +755,13 @@ class PlayerActivity : ComponentActivity() {
                         // built for and the player sprinted through the whole
                         // queue extracting as it went (PlaybackBreaker).
                         if (isPlaying) consecutiveFailures = 0
+                        // Sound only (listen mode) draws no frame, so playing
+                        // is the other end of the wait for one.
+                        if (isPlaying) awaitingFrame.value = false
+                    }
+
+                    override fun onRenderedFirstFrame() {
+                        awaitingFrame.value = false
                     }
 
                     override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
@@ -1119,23 +1139,15 @@ class PlayerActivity : ComponentActivity() {
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
-                // Before the first resolved video there is no frame to
-                // hold, so a bare spinner is honest. The label appears
-                // only while the deep check runs — stream resolution is
-                // fast enough not to need explaining.
-                !played -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        if (checking) "Checking this one…" else "Getting it ready…",
-                        color = tokens.onArtwork.copy(alpha = 0.85f)
-                    )
-                }
+                // Before the first resolved video there is nothing to
+                // mount: the poster below covers the stage.
+                !played -> Unit
                 // Composed from the first video onwards and never swapped
                 // out again — resolving the *next* one used to replace this
                 // view with a spinner, which destroys the SurfaceView and
                 // takes the last frame with it. Keeping it mounted holds
-                // that frame under the spinner instead of cutting to black.
+                // that frame under the poster or the spinner instead of
+                // cutting to black.
                 else -> AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
@@ -1160,12 +1172,28 @@ class PlayerActivity : ComponentActivity() {
                     }
                 )
             }
-            // Spinner over the held frame: resolving the next video's
-            // streams, initial buffer, seek, or a mid-video stall.
-            if (timeUp == null && error == null && blocked == null &&
-                listenOnly == null && played && card == null &&
-                (playback == null || buffering.value)
-            ) {
+            // Until a video's first frame the stage shows that video: its
+            // poster and title, from the lineup the launch handed over, under
+            // the spinner. The first video and every one after it, whose wait
+            // used to be a spinner over black or over the last video's frozen
+            // frame. With no poster passed, the first load is the plain stage
+            // with its words and a later one the bare spinner. Otherwise a
+            // bare spinner over the held frame: a seek, a stall, a quality
+            // change. The portrait slot leaves the title to the page right
+            // under it, which says it already, as the browser's does.
+            val stageFree = timeUp == null && error == null && blocked == null &&
+                listenOnly == null && card == null
+            val index = indexState.intValue
+            val posterThumb = queueThumbs.getOrNull(index)?.ifBlank { null }
+            if (stageFree && (!played || (awaitingFrame.value && posterThumb != null))) {
+                LoadingPoster(
+                    thumb = posterThumb,
+                    title = if (compact) null else queueTitles.getOrNull(index)?.ifBlank { null },
+                    words = if (checking) "Checking this one…" else "Getting it ready…",
+                    isTv = isTv,
+                    wordless = pip
+                )
+            } else if (stageFree && played && (playback == null || buffering.value)) {
                 CircularProgressIndicator()
             }
             // Every card state, enumerated once. The controls, the touch layer
@@ -1454,23 +1482,29 @@ class PlayerActivity : ComponentActivity() {
                         trailing = {
                             val tokens = kidTokens
                             val ceiling by qualityCeiling
-                            // Icon alone: its own state is the tint, the
-                            // description carries the words for a reader, and
-                            // "Stopping after this" beside two tabs and a
-                            // quality number does not fit a phone - it drew
-                            // clipped the first time it was looked at.
+                            // The child's lever carries words: a moon alone
+                            // reads as bedtime, not "stop after this". Two
+                            // short ones, because "Stopping after this" beside
+                            // two tabs and a quality number drew clipped the
+                            // first time it was looked at; its state is the
+                            // tint, and the whole sentence goes to a reader.
+                            // The quality pick is the parent's, a glyph that
+                            // needs no words here, and its labelled tile on
+                            // the video says "Quality: Auto" in full.
                             PlayerLineButton(
                                 YosemiteIcons.Moon,
-                                if (stopAfter) "Stopping after this" else "Stop after this",
+                                KidWords.LAST_ONE,
+                                description = if (stopAfter) "Stopping after this one" else "Stop after this one",
                                 tint = if (stopAfter) tokens.action
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
-                                showLabel = false,
                                 onClick = ::toggleStopAfter
                             )
                             PlayerLineButton(
                                 YosemiteIcons.Quality,
                                 io.yosemitekids.app.data.qualityLabel(ceiling),
+                                description = "Quality: " + io.yosemitekids.app.data.qualityLabel(ceiling),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                showLabel = false,
                                 onClick = { qualityPickerOpen.value = true }
                             )
                         }
@@ -1667,7 +1701,9 @@ class PlayerActivity : ComponentActivity() {
         icon: androidx.compose.ui.graphics.vector.ImageVector,
         label: String,
         tint: Color,
-        /** False draws the icon alone; [label] still describes it to a reader. */
+        /** What a reader hears: the whole sentence, where the label is a short one. */
+        description: String = label,
+        /** False draws the icon alone; [description] still says it to a reader. */
         showLabel: Boolean = true,
         onClick: () -> Unit
     ) {
@@ -1677,9 +1713,10 @@ class PlayerActivity : ComponentActivity() {
                 .height(44.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onClick)
+                .semantics { contentDescription = description }
                 .padding(horizontal = 6.dp)
         ) {
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             if (showLabel) {
                 Spacer(Modifier.width(5.dp))
                 Text(
@@ -2027,6 +2064,7 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun playIndex(i: Int) {
         indexState.intValue = i
+        awaitingFrame.value = true
         dismissEndCard()
         selectedAudioTrack.intValue = 0
         selectedSubtitleTrack.intValue = -1
@@ -3228,6 +3266,71 @@ internal fun BlockedCard(message: String, icon: String, isTv: Boolean, onOk: () 
             if (isTv) "Okay 👍  (press OK)" else "Okay 👍",
             primary = true, highlighted = isTv, isTv = isTv, onClick = onOk
         )
+    }
+}
+
+/**
+ * The stage before a video's first frame: the video's own poster under a
+ * wash, the spinner, its title and what is happening. The child chose it from
+ * a card, a lineup row or the Up next card, each of which showed this poster,
+ * so the stage goes on showing the thing they pressed instead of black for as
+ * long as YouTube takes to answer.
+ *
+ * The poster comes from the image cache only, never the network: the card the
+ * child pressed already fetched it, and a loading screen that fetched its own
+ * would be one more request to YouTube's image host per video for a picture
+ * shown for a second. A miss (a pinned card's play circle, whose poster was
+ * the channel's banner) leaves the wash alone. [wordless] is the
+ * picture-in-picture window, where a title does not fit.
+ */
+@Composable
+private fun LoadingPoster(thumb: String?, title: String?, words: String, isTv: Boolean, wordless: Boolean) {
+    val tokens = kidTokens
+    val context = LocalContext.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (thumb != null) {
+            AsyncImage(
+                model = remember(thumb) {
+                    ImageRequest.Builder(context).data(thumb)
+                        .networkCachePolicy(CachePolicy.DISABLED)
+                        .build()
+                },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        // Always drawn: between two videos it is also what keeps the words
+        // readable over the last video's held frame when the cache missed.
+        // Darker than a tile's 0.55: here white words sit on a whole poster,
+        // and a busy one muddied "Getting it ready…" at 0.55.
+        Box(Modifier.fillMaxSize().background(tokens.artworkScrim.copy(alpha = 0.65f)))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp)
+        ) {
+            CircularProgressIndicator(color = tokens.onArtwork)
+            if (!wordless) {
+                if (title != null) {
+                    Spacer(Modifier.height(if (isTv) tvUnits(20f) else 14.dp))
+                    Text(
+                        title,
+                        color = tokens.onArtwork,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        style = if (isTv) {
+                            MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = tvTypeUnits(26f), fontWeight = FontWeight.Bold
+                            )
+                        } else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.widthIn(max = if (isTv) tvUnits(560f) else 420.dp)
+                    )
+                }
+                Spacer(Modifier.height(if (title != null) 6.dp else 12.dp))
+                Text(words, color = tokens.onArtwork.copy(alpha = 0.85f))
+            }
+        }
     }
 }
 

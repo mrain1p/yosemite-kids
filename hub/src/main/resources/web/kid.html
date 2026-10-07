@@ -790,8 +790,16 @@
 
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
+  // Every poster this page has asked the hub for, by its URL. The player
+  // takes its poster from these alone, so pressing play never sends the hub
+  // to YouTube's image host for a picture the page had not already asked
+  // for (the browser keeps those a day, by the route's Cache-Control).
+  var askedPosters = {};
+
   function thumbSrc(url) {
-    return url ? "/kid/thumb?u=" + encodeURIComponent(url) : "";
+    if (!url) return "";
+    askedPosters[url] = true;
+    return "/kid/thumb?u=" + encodeURIComponent(url);
   }
 
   function duration(seconds) {
@@ -1721,6 +1729,11 @@
     v.autoplay = true;
     v.playsInline = true;
     v.setAttribute("playsinline", "");
+    // The video's own poster until its first frame, as the phone and the
+    // television draw it under their spinner: the picture the child pressed,
+    // not a black box, above the title the page already draws. Only one this
+    // page has drawn already, for the reason by thumbSrc.
+    if (video.thumb && askedPosters[video.thumb]) v.poster = thumbSrc(video.thumb);
     attachStream(v, video);
     stage.appendChild(v);
     wrap.appendChild(stage);

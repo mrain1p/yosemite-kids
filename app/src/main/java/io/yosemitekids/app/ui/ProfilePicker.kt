@@ -272,7 +272,9 @@ fun DirectionPinScreen(
     onOpen: () -> Unit,
     /** A second way in, offered under the pad when there is one ("Use the password instead"). */
     alternative: String? = null,
-    onAlternative: (() -> Unit)? = null
+    onAlternative: (() -> Unit)? = null,
+    /** Which gesture the prompt names: the remote's buttons, or the arrows on the screen. */
+    formFactor: FormFactor = LocalFormFactor.current
 ) {
     var entered by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
@@ -332,7 +334,7 @@ fun DirectionPinScreen(
             Text(title, style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Press the secret buttons on the remote",
+                KidWords.pinPrompt(onRemote = formFactor.isTv),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -480,24 +482,30 @@ internal fun pickerGate(profile: Profile): PickerGate = PickerGate(
     passwordOffered = profile.pin != null && profile.webPassword != null
 )
 
-/** The D-pad diamond (↑ ↓ ← → around OK) for entering and setting codes. */
+/**
+ * The D-pad diamond (↑ ↓ ← → around OK) for entering and setting codes.
+ *
+ * Five keys of equal weight. OK is one of the code's five symbols ('C'), not
+ * a submit: the code goes in on its fourth press, whatever that press is.
+ * Drawn filled, like a primary button, it read as "press when done", and a
+ * press after the fourth arrow is the first letter of the next try. Only the
+ * label's size differs, because "OK" is two letters where an arrow is one
+ * glyph.
+ */
 @Composable
 fun DirectionArrowPad(onPress: (Char) -> Unit) {
     @Composable
-    fun key(label: String, dir: Char, emphasized: Boolean = false) {
+    fun key(label: String, dir: Char) {
         IconButton(
             onClick = { onPress(dir) },
             modifier = Modifier
                 .size(56.dp)
                 .clip(CircleShape)
-                .background(
-                    if (emphasized) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant
-                )
+                .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Text(
                 label,
-                style = if (emphasized) MaterialTheme.typography.labelLarge
+                style = if (label.length > 1) MaterialTheme.typography.labelLarge
                 else MaterialTheme.typography.titleLarge
             )
         }
@@ -506,7 +514,7 @@ fun DirectionArrowPad(onPress: (Char) -> Unit) {
         key("↑", 'U')
         Row(verticalAlignment = Alignment.CenterVertically) {
             key("←", 'L')
-            key("OK", 'C', emphasized = true)
+            key("OK", 'C')
             key("→", 'R')
         }
         key("↓", 'D')
