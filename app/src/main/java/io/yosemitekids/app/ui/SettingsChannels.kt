@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.Page
+import io.yosemitekids.app.data.SettingsLines
 import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.SourceDoor
 import io.yosemitekids.app.data.SourceKind
@@ -56,6 +58,7 @@ import io.yosemitekids.app.data.TIME_MULTIPLIERS
 import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.data.WhitelistParser
 import io.yosemitekids.app.data.YouTubeRepository
+import io.yosemitekids.app.data.timeMultiplierLabel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -857,7 +860,7 @@ private fun SortSheet(current: SourceSort, onPick: (SourceSort) -> Unit, onDismi
                 )
                 Text(
                     "Changes the order you see here. The kid's own order is set " +
-                        "under How videos are listed.",
+                        "under ${Page.LISTING.title}.",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 3.dp)

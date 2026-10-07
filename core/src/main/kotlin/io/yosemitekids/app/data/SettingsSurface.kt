@@ -51,7 +51,12 @@ enum class Page(val title: String) {
     CHANNELS("Channels & playlists"),
     SCREENING("Content screening"),
     PLAYBACK("Playback"),
-    LISTING("How videos are listed"),
+    // Retitled rather than reordered: it opens on the pinned hero and the
+    // rows because they are the per-kid controls a parent came for, and the
+    // old title named only the four family rules under them. Both faces
+    // spell a page's name from here alone; seven spellings were how this one
+    // went stale.
+    LISTING("Home screen & lists"),
     DEVICES("Devices & sync"),
     BACKUP("App, hub & backup")
 }
@@ -407,7 +412,7 @@ object SettingsSurface {
                 ),
                 SettingsControl(
                     "rules-pause", "Turn off all watching",
-                    sub = "Until midnight.",
+                    sub = SettingsLines.PAUSE_IDLE,
                     kind = ControlKind.CUSTOM, writes = "limits.pausedUntilMillis",
                     json = "limits.pausedUntil",
                     honouredBy = KID_FACES,
@@ -473,11 +478,9 @@ object SettingsSurface {
 
         // --- Channels & playlists -----------------------------------------
         SettingsSection("channels", "Channels & playlists", Page.CHANNELS, "ChannelsSection",
-            listOf("sources", "blockedVideoIds"), Where.BOTH, true,
+            listOf("sources"), Where.BOTH, true,
             "The curation itself. Includes each channel's time multiplier, its " +
-                "screening note, and which kids can see it — and the individual " +
-                "videos blocked inside an allowed channel, which both faces " +
-                "already list here.",
+                "screening note, and which kids can see it.",
             controls = listOf(
                 SettingsControl(
                     "channels-list", "Channels & playlists",
@@ -485,24 +488,18 @@ object SettingsSurface {
                         "and which kids see it.",
                     kind = ControlKind.CUSTOM, writes = "sources", json = "entries",
                     honouredBy = KID_FACES
-                ),
-                SettingsControl(
-                    "channels-blocked", "Blocked videos",
-                    sub = "Individual videos hidden even inside an allowed channel.",
-                    kind = ControlKind.CUSTOM, writes = "blockedVideoIds", json = "blocked",
-                    // Blocks, overrides and screening reach every row a child
-                    // is shown through one filter (KidFilter), which the hub
-                    // builds for its shelves and its play answer alike.
-                    honouredBy = KID_FACES,
-                    honouredVia = listOf("KidFilter.of")
                 )
             )),
-        SettingsSection("kid-shelves", "How videos are listed", Page.LISTING, "",
-            listOf("showVideoAge", "pageSize", "channelLayout", "channelOrder", "pins", "homeRows"),
+        // The page opens on the two per-kid controls, then the four family
+        // rules under their own title: one section per kind, so neither face
+        // has to say which of the six are set per kid.
+        SettingsSection("home-screen", "The home screen", Page.LISTING, "",
+            listOf("pins", "homeRows"),
             Where.BOTH, true,
-            "How the kid's home is laid out. Inline on the phone with no " +
-                "composable of its own, which is exactly why this manifest is " +
-                "keyed on fields.",
+            "What each kid's home leads with, set per kid on both faces: the " +
+                "pinned hero first, because it is the biggest thing on that " +
+                "home, then which shelves follow and in what order. Inline on " +
+                "the phone with no composable of its own.",
             controls = listOf(
                 // The one control on this page that is per kid rather than
                 // per family, and the only one either face writes through a
@@ -524,7 +521,17 @@ object SettingsSurface {
                     sub = "Which shelves this kid’s home shows, and in what order. Reset puts the default back.",
                     kind = ControlKind.CUSTOM, writes = "homeRows", json = "home",
                     honouredBy = KID_FACES
-                ),
+                )
+            )),
+        SettingsSection("kid-shelves", "How lists look", Page.LISTING, "",
+            listOf("showVideoAge", "pageSize", "channelLayout", "channelOrder"),
+            Where.BOTH, true,
+            "How every list of videos is laid out, for the whole family. The " +
+                "kid's own defaults: they can re-sort a channel with its chips, " +
+                "and that choice sticks for them only. Inline on the phone with " +
+                "no composable of its own, which is exactly why this manifest is " +
+                "keyed on fields.",
+            controls = listOf(
                 SettingsControl(
                     "listing-video-age", "Show when a video came out",
                     sub = "“3 days ago” beside the channel name",
@@ -728,6 +735,26 @@ object SettingsSurface {
                     "review-allowed-for", "Allowed for one kid",
                     sub = "Fine for the older one, not the younger.",
                     kind = ControlKind.CUSTOM, writes = "allowedFor",
+                    honouredBy = KID_FACES,
+                    honouredVia = listOf("KidFilter.of")
+                )
+            )),
+        SettingsSection("blocked-videos", "Blocked videos", Page.SCREENING, "",
+            listOf("blockedVideoIds"), Where.BOTH, true,
+            "Beside the review queue on both faces, because a parent who " +
+                "blocks a video does it from the queue or a player and looks " +
+                "for it here: the phone has always drawn it on Content " +
+                "screening, and the console drew it on Channels until the " +
+                "manifest said where it lives. Its own group, because it is a " +
+                "parent's rule rather than the AI's.",
+            controls = listOf(
+                SettingsControl(
+                    "channels-blocked", "Blocked videos",
+                    sub = "Individual videos hidden even inside an allowed channel.",
+                    kind = ControlKind.CUSTOM, writes = "blockedVideoIds", json = "blocked",
+                    // Blocks, overrides and screening reach every row a child
+                    // is shown through one filter (KidFilter), which the hub
+                    // builds for its shelves and its play answer alike.
                     honouredBy = KID_FACES,
                     honouredVia = listOf("KidFilter.of")
                 )
@@ -979,6 +1006,14 @@ object SettingsSurface {
      */
     fun control(id: String): SettingsControl =
         byId[id] ?: error("no settings control called \"$id\" — see SettingsSurface")
+
+    /**
+     * One group, by id. Throws on an unknown id, as [control] does: both
+     * faces title their cards from here, and a typo should fail in front of
+     * the author, not show a parent an untitled card.
+     */
+    fun section(id: String) = sections.firstOrNull { it.id == id }
+        ?: error("no settings group called \"$id\" — see SettingsSurface")
 
     /** The controls of one group, or nothing if the group has none declared. */
     fun controlsFor(groupId: String): List<SettingsControl> =

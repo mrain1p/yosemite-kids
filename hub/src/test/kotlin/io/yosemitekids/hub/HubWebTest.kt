@@ -331,6 +331,15 @@ class HubWebTest {
     }
 
     @Test
+    fun pageTitlesComeFromTheManifest() {
+        // One spelling for both faces: the listing page was "How videos are
+        // listed" in seven places, and outlived what it named. The ids stay
+        // literal for guard 3 and the roadmap's anchor.
+        HubWeb.pages.forEach { p -> assertEquals(Page.valueOf(p.id.uppercase()).title, p.title) }
+        assertEquals("Home screen & lists", HubWeb.pages.single { it.id == "listing" }.title)
+    }
+
+    @Test
     fun everyGroupMarkedReadyOnTheHubBelongsToAPageTheHubServes() {
         val served = HubWeb.pages.map { it.id }.toSet()
         SettingsSurface.sections
@@ -375,6 +384,10 @@ class HubWebTest {
             val c = shipped.getJSONObject(i)
             assertTrue("${c.getString("id")} has no label", c.getString("label").isNotBlank())
             assertTrue("${c.getString("id")} has no group", c.getString("group").isNotBlank())
+            assertEquals(
+                "${c.getString("id")} is titled in its group's own words",
+                SettingsSurface.section(c.getString("group")).title, c.getString("groupTitle")
+            )
             assertTrue("${c.getString("id")} has no page", c.getString("page").isNotBlank())
         }
         // The API key is the case that matters, and what travels is the

@@ -350,7 +350,9 @@ installed on a phone Back is the only navigation there is.
 The **change feed** at the bottom of the home page is the same feed the phone
 shows under Recent changes, in the same sentences. Nothing on the hub computes
 it: every stamped edit and every merge writes a line, the lines ride inside the
-config, and the last thirty arrive here with the next sync. So "why did the TV
+config, and the last thirty arrive here with the next sync. A setting says what
+it became ("turned autoplay off", "set TV picture quality to 720p"), one line
+each, and a pause says whose and until when. So "why did the TV
 change?" is answerable on the box in the cupboard as well as on a phone that
 happens to be in the house.
 
@@ -395,6 +397,9 @@ you to choose again — it never quietly widens the list to everyone.
 AI held back, the ones it blocked, and Allow or Block for the family or for one
 child at a time. A ruling made here is an ordinary config edit — it reaches
 every device on its next sync, the same way a channel or a bedtime does.
+The videos you blocked yourself are listed there too, under *Blocked videos*,
+beside the queue as on the phone (they used to sit at the foot of *Channels &
+playlists*), each with Unblock.
 
 The per-child chips show what is in force, so a video the whole family has
 blocked shows every child under *Block for*. Pressing a pressed chip takes

@@ -18,8 +18,12 @@ object ConfigMerge {
      * One difference, in the family's words.
      *
      * [code] is the stable machine name for the kind of change (`src.add`,
-     * `kid.limits`, `settings`) and is what the change log and the collision
-     * banner will key on later. [text] is the line a parent reads. Nothing
+     * `kid.limits`, `settings`). In the change log it is also what the
+     * stamper coalesces on, so a logged line's code is as narrow as the thing
+     * it is about: one per settings scalar (`settings.autoplay`, from
+     * SettingsScalars), a kid's pause by its unit (`kid.pause|<id>`), and
+     * `settings` alone only for a save that moved more than three scalars at
+     * once. [text] is the line a parent reads. Nothing
      * here ever carries a credential — see the AI branch of [describe].
      */
     data class Change(
@@ -373,21 +377,15 @@ object ConfigMerge {
         return out
     }
 
-    /** The loose family-wide scalars, named individually so the line is useful. */
+    /**
+     * The loose family-wide scalars, named individually so the line is
+     * useful, in SettingsScalars' words: the same table the change feed and
+     * the collision notice read, so the three cannot name a setting three
+     * ways. One diff line under the unit's code, because this is a summary to
+     * confirm, where the feed writes a line per scalar.
+     */
     private fun settingsChanges(a: Whitelist, b: Whitelist): List<Change> {
-        val moved = ArrayList<String>()
-        if (a.sponsorSkip != b.sponsorSkip) moved += "sponsor skipping"
-        if (a.autoplayNext != b.autoplayNext) moved += "autoplay"
-        if (a.suggestSimilar != b.suggestSimilar) moved += "suggestions"
-        if (a.channelLayout != b.channelLayout) moved += "channel page layout"
-        if (a.channelOrder != b.channelOrder) moved += "channel order"
-        if (a.listenPercent != b.listenPercent) moved += "listening"
-        if (a.qualityTv != b.qualityTv) moved += "TV picture quality"
-        if (a.qualityPhone != b.qualityPhone) moved += "phone picture quality"
-        if (a.pageSize != b.pageSize) moved += "how many videos a page shows"
-        if (a.showVideoAge != b.showVideoAge) moved += "showing when a video came out"
-        if (a.homeZone != b.homeZone) moved += "the family's home time zone"
-        if (a.deviceProfiles != b.deviceProfiles) moved += "which kid each device is for"
+        val moved = SettingsScalars.nouns(a, b)
         return if (moved.isEmpty()) emptyList()
         else listOf(Change("settings", "changes " + humanList(moved)))
     }
@@ -1115,8 +1113,12 @@ object ConfigMerge {
      */
     private const val SYNTHETIC_AT_MAX = 1_000_000L
 
-    /** The loose family-wide scalars that share one stamp. */
-    private val SETTINGS_KEYS = listOf(
+    /**
+     * The loose family-wide scalars that share one stamp. Every key has a
+     * SettingsScalars row (SettingsScalarsTest holds the two equal), which is
+     * where its change-feed line and its name come from.
+     */
+    internal val SETTINGS_KEYS = listOf(
         "sponsorSkip", "autoplay", "suggest", "channelLayout", "channelOrder",
         "listen", "qualityTv", "qualityPhone", "pageSize", "showVideoAge",
         "homeZone"

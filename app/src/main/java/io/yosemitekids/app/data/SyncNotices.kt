@@ -100,7 +100,12 @@ class SyncNotices(context: Context) {
             val text = when (c.code) {
                 "lim" -> "Everyone's screen-time rules changed$by. Your version was replaced."
                 "kid" -> "A kid's settings changed$by. Your version was replaced."
-                "settings" -> "App settings changed$by. Your version was replaced."
+                // Which settings, in the words the change feed and a diff use:
+                // "App settings changed" named nothing a parent could check.
+                "settings" -> SettingsScalars.nounsForJson(c.mine, c.theirs)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { SettingsScalars.join(it).replaceFirstChar { ch -> ch.uppercaseChar() } + " changed$by. Your version was replaced." }
+                    ?: "App settings changed$by. Your version was replaced."
                 "ai" -> "The AI screening setup changed$by. Your version was replaced."
                 "src" -> "A channel's settings changed$by. Your version was replaced."
                 else -> "A setting changed$by. Your version was replaced."

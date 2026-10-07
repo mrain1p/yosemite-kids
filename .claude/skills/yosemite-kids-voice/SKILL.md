@@ -154,6 +154,8 @@ So, before shipping a control:
 | The hub | the server, the container (to a parent) |
 | color | colour (ON SCREEN only — see below) |
 | did not answer | timed out, unreachable (to a child) |
+| Turn off watching | Pause today (the control offers until midnight *or* until a grown-up turns it back on) |
+| Home screen & lists | How videos are listed (the page opens on the pins and rows) |
 
 ### Spelling
 
@@ -174,7 +176,16 @@ it is not.
   inline, that is the bug — it will drift from the other faces by the next
   release.
 - A shelf's title, its icon and its empty line: `KidSurface`.
-- A parent's settings words: `SettingsSurface`.
+- A parent's settings words: `SettingsSurface` — what exists, and each
+  control's label and line.
+- A parent's sentence built from state, which both parent faces draw: the
+  pause states, the root rows' second lines, "Same on every device", the
+  rate and age words — `SettingsLines` in `:core`, beside the manifest (guard
+  26 reads the manifest as data, so sentence builders stay out of it). A face
+  that builds one of these inline is the bug: the phone's kid card said
+  "Paused until midnight" for a pause with no end because it did.
+- What the change feed says about a settings scalar: its `SettingsScalars`
+  row, one line per scalar, never "changed app settings".
 - A refusal's two halves: `HubPolicy.Decision` (`reason`, `detail`) plus
   `KidWords.refusal(reason, windowLabel, reopensAt)` — the one call both
   enforcers make, so a bedtime is one sentence on the television and in the

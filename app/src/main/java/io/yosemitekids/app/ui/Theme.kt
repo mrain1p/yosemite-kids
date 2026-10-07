@@ -391,16 +391,6 @@ val WatchlistTileTeal = Color(0xFF00897B)
 val WatchLaterTileTeal = Color(0xFF4DB6AC)
 val DownloadsTileTeal = Color(0xFF00636E)
 
-/** "1.5x" / "0.5x" / "FREE" — one shared spelling of a screen-time multiplier. */
-fun timeMultiplierLabel(percent: Int): String = when (percent) {
-    0 -> "FREE"
-    else -> {
-        val whole = percent / 100
-        val frac = percent % 100
-        if (frac == 0) "${whole}x" else "$whole.${"%02d".format(frac).trimEnd('0')}x"
-    }
-}
-
 /** Chip color: green = cheaper than normal, amber = costs extra. Null at 1x. */
 fun timeMultiplierColor(percent: Int): Color? = when {
     percent == 100 -> null

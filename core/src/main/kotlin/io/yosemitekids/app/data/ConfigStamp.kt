@@ -281,7 +281,20 @@ object ConfigStamp {
                 if (b.limits.windows != p.limits.windows) touch(kidWindows(id))
                 if (b.limits.pausedUntilMillis != p.limits.pausedUntilMillis) touch(kidPause(id))
                 if (b.limits.breakPassUntilMillis != p.limits.breakPassUntilMillis) touch(kidBrk(id))
-                if (b != p) changes += line("kid.edit", "changed ${p.name}'s settings", who, by, mint)
+                // A pause says itself, and "changed Leo's settings" is kept
+                // for whatever else moved. Coded by the kid's pause unit, not
+                // by the kind: the coalescer folds same-device lines with one
+                // code, and pausing Emma then Leo from the root's two cards
+                // must leave two lines, not Leo's alone.
+                val pauseMoved = b.limits.pausedUntilMillis != p.limits.pausedUntilMillis
+                if (pauseMoved) {
+                    changes += line(
+                        kidPause(id), SettingsLines.pauseLogLine(p.name, p.limits.pausedUntilMillis, now),
+                        who, by, mint
+                    )
+                }
+                val restOf = if (pauseMoved) b.copy(limits = b.limits.copy(pausedUntilMillis = p.limits.pausedUntilMillis)) else b
+                if (restOf != p) changes += line("kid.edit", "changed ${p.name}'s settings", who, by, mint)
             }
         }
         (baseKid.keys - nextKid.keys).forEach { id ->
@@ -489,7 +502,13 @@ object ConfigStamp {
         if (base.limits.windows != edited.limits.windows) touch(LIM_WINDOWS)
         if (base.limits.pausedUntilMillis != edited.limits.pausedUntilMillis) touch(LIM_PAUSE)
         if (base.limits.breakPassUntilMillis != edited.limits.breakPassUntilMillis) touch(LIM_BRK)
-        if (base.limits != edited.limits) {
+        // The family pause names itself, as a kid's does above, and the
+        // general line is for the rest.
+        val familyPauseMoved = base.limits.pausedUntilMillis != edited.limits.pausedUntilMillis
+        if (familyPauseMoved) {
+            changes += line(LIM_PAUSE, SettingsLines.pauseLogLine(null, edited.limits.pausedUntilMillis, now), who, by, mint)
+        }
+        if (base.limits.copy(pausedUntilMillis = edited.limits.pausedUntilMillis) != edited.limits) {
             changes += line("lim", "changed everyone's rules", who, by, mint)
         }
 
@@ -504,9 +523,16 @@ object ConfigStamp {
         )
         if (base.masterDeviceToken != edited.masterDeviceToken) touch(MASTER)
 
-        if (settingsDiffer(base, edited)) {
+        // One stamp for the unit, one line per scalar that moved, each under
+        // its own code so a burst on one switch folds and a second switch is
+        // not swallowed by the first (SettingsScalars, which also caps a
+        // restore's worth at one line).
+        val settingsMoved = SettingsScalars.differ(base, edited)
+        if (settingsMoved) {
             touch(SETTINGS)
-            changes += line("settings", "changed app settings", who, by, mint)
+            SettingsScalars.logLines(base, edited).forEach { (code, text) ->
+                changes += line(code, text, who, by, mint)
+            }
         }
         // The loose scalars follow the same three-way rule as the sections
         // above. Taken from `next` unconditionally, a co-parent's toggle that
@@ -514,7 +540,7 @@ object ConfigStamp {
         // form's copy — under the co-parent's own stamp, since nothing here
         // touched SETTINGS — and the next merge broke that tie by string
         // order. Their edit survived on a coin flip.
-        val scalars = if (settingsDiffer(base, edited)) edited else previous
+        val scalars = if (settingsMoved) edited else previous
 
         // A refresh is a stamp that moves without its value changing: the
         // master heartbeat, which is how the holder says it is still alive
@@ -701,15 +727,6 @@ object ConfigStamp {
         (previous.keys - base.keys - next.keys).forEach { out[it] = previous.getValue(it) }
         return out
     }
-
-    private fun settingsDiffer(a: Whitelist, b: Whitelist) =
-        a.sponsorSkip != b.sponsorSkip || a.autoplayNext != b.autoplayNext ||
-            a.suggestSimilar != b.suggestSimilar || a.channelLayout != b.channelLayout ||
-            a.channelOrder != b.channelOrder || a.listenPercent != b.listenPercent ||
-            a.qualityTv != b.qualityTv || a.qualityPhone != b.qualityPhone ||
-            a.pageSize != b.pageSize || a.showVideoAge != b.showVideoAge ||
-            a.homeZone != b.homeZone ||
-            a.deviceProfiles != b.deviceProfiles
 
     private fun line(code: String, text: String, who: String, by: String, at: Long) =
         ConfigMerge.Change(

@@ -1043,6 +1043,15 @@
     return (state.controls || []).filter(function (c) { return c.group === group; });
   }
 
+  /**
+   * A manifest group's name, as the phone titles the same section. Never
+   * spelled here: "How videos are listed" was, and outlived the page.
+   */
+  function groupTitle(group) {
+    var first = controlsFor(group)[0];
+    return (first && first.groupTitle) || "";
+  }
+
   /** Absent and null are the same answer everywhere in this config: no rule. */
   function sameValue(a, b) {
     return (a === undefined ? null : a) === (b === undefined ? null : b);
@@ -2281,7 +2290,18 @@
     c.appendChild(ul);
     out.appendChild(c);
 
-    var b = card("Blocked videos", "Individual videos hidden even inside an allowed channel.");
+    return out;
+  }
+
+  /**
+   * The family's own blocks, on Content screening beside the review queue,
+   * where the phone has always drawn them and the manifest files them
+   * (`blocked-videos`). It sat at the foot of Channels here, a page a parent
+   * who had just blocked a video from the queue had no reason to open.
+   */
+  function cardBlocked() {
+    var ctl = controlById("channels-blocked");
+    var b = card(ctl.label, ctl.sub);
     b.dataset.control = "channels-blocked";
     var bul = el("ul", "rows");
     var blocked = cfg().blocked || [];
@@ -2297,9 +2317,7 @@
       bul.appendChild(li);
     });
     b.appendChild(bul);
-    out.appendChild(b);
-
-    return out;
+    return b;
   }
 
   // --- the pinned hero -------------------------------------------------
@@ -2676,7 +2694,8 @@
     // four the app actually has. A parent set them and nothing happened.
     add(out, groupCard(
       "kid-shelves", rootScope(),
-      "How videos are listed", "How the kid's home screen is laid out."
+      groupTitle("kid-shelves"),
+      "The kids' defaults. They can re-sort a channel with its chips, and that choice sticks for them only."
     ));
     return out;
   }
@@ -3063,6 +3082,7 @@
         "kid can see them."
     ));
     out.appendChild(cardReview());
+    out.appendChild(cardBlocked());
     out.appendChild(cardCatalogue());
     out.appendChild(cardAiBlocked());
 

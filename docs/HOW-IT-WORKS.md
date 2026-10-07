@@ -317,7 +317,15 @@ There is no Save button. A change in the form → 1.5 s debounce →
    longer lists (`KidRefs`: a channel only they could see becomes Reserved,
    a co-parent's narrower list carried from disk included), tombstone
    grants whose day has passed and cards/rows whose kid or source went,
-   append one change-log line coalesced per device over five minutes.
+   append change-log lines, each coalesced per device and code over five
+   minutes: one per loose settings scalar under its own code
+   (`SettingsScalars`: "turned autoplay off", `settings.autoplay`; a save
+   that moves more than three, a restore, is one line naming the count), a
+   kid's or the family's pause as its own line under its unit's code
+   ("turned off Leo's watching until a grown-up turns it back on",
+   `SettingsLines.pauseLogLine`), and one line per other kind of edit. A
+   settings collision's banner names the settings that were replaced, from
+   the same table.
    Kids, pinned cards and home rows
    do not yet get the per-channel half: the form's copy of a kid this parent
    did not touch is still written over a co-parent's edit to them, under

@@ -96,6 +96,20 @@ object KidRefs {
 /** Chip cycle order in settings: tap steps through these, long-press resets to 100. */
 val TIME_MULTIPLIERS = listOf(100, 125, 150, 75, 50, 25, 0)
 
+/**
+ * "1.5x" / "0.5x" / "FREE" — one shared spelling of a screen-time multiplier.
+ * In :core because the console offers the same chips and the change feed names
+ * the listening rate in the same words (SettingsLines, SettingsScalars).
+ */
+fun timeMultiplierLabel(percent: Int): String = when (percent) {
+    0 -> "FREE"
+    else -> {
+        val whole = percent / 100
+        val frac = percent % 100
+        if (frac == 0) "${whole}x" else "$whole.${"%02d".format(frac).trimEnd('0')}x"
+    }
+}
+
 const val CHANNEL_LAYOUT_NEWEST = "newest"
 const val CHANNEL_LAYOUT_POPULAR = "popular"
 const val CHANNEL_LAYOUT_PLAYLISTS = "playlists"

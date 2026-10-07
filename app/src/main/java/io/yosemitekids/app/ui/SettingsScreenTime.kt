@@ -40,6 +40,7 @@ import io.yosemitekids.app.data.TimeWindows
 import io.yosemitekids.app.data.WEEKDAYS
 import kotlinx.coroutines.launch
 import io.yosemitekids.app.data.Budget
+import io.yosemitekids.app.data.timeMultiplierLabel
 
 // --- Screen time ------------------------------------------------------------
 

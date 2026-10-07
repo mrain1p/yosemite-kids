@@ -293,7 +293,9 @@ gated; they are not in this table because no device speaks them. Three of their
 rules are worth stating here because they are contracts, not implementation:
 `GET /api/state` carries a `controls` array — exactly
 `SettingsSurface.hubControls()`, the id, words, kind, range and JSON key of
-every control this face is expected to render — and in `POST /api/config` a
+every control this face is expected to render, with its group's id and name
+(`group`, `groupTitle`), so a card the page builds for a group is titled in
+the phone's words — and in `POST /api/config` a
 key sent as JSON **null is removed, not set**. "Off", "Auto" and "All" are the
 key's absence in this config (`ConfigJson` asks `has()` before `getInt` in half
 a dozen places), so removing it is how a rule is cleared; a literal null would

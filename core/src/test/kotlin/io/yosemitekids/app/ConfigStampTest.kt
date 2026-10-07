@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.FamilyDay
 import io.yosemitekids.app.data.Grant
 import io.yosemitekids.app.data.Limits
+import io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
 import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
@@ -386,7 +387,7 @@ class ConfigStampTest {
         assertEquals("no pranks", out.ai.rules)
         assertEquals(3, out.ai.rulesVersion)
         assertFalse(out.sync.at.containsKey(ConfigStamp.AI))
-        assertEquals(listOf("changed app settings"), out.sync.log.map { it.text })
+        assertEquals(listOf("turned autoplay off"), out.sync.log.map { it.text })
     }
 
     @Test
@@ -583,7 +584,7 @@ class ConfigStampTest {
         var c = config()
         c = stamp(c, c, c.copy(sources = listOf(entry("UCa", "A"))), now = T0).config
         c = stamp(c, c, c.copy(autoplayNext = false), now = T0 + 1000).config
-        assertEquals(listOf("added A", "changed app settings"), c.sync.log.map { it.text })
+        assertEquals(listOf("added A", "turned autoplay off"), c.sync.log.map { it.text })
     }
 
     @Test
@@ -699,5 +700,86 @@ class ConfigStampTest {
         ).config
         assertTrue(lost.grants.isEmpty())
         assertEquals(tap, lost.sync.gone[ConfigStamp.grant("aaaa0001")])
+    }
+
+    // --- what the change feed says ---------------------------------------
+
+    @Test
+    fun oneLinePerSettingThatMoved() {
+        val c = config()
+        val out = stamp(c, c, c.copy(autoplayNext = false, qualityTv = 720)).config
+        assertEquals(listOf("turned autoplay off", "set TV picture quality to 720p"), out.sync.log.map { it.text })
+        assertEquals(listOf("settings.autoplay", "settings.qualityTv"), out.sync.log.map { it.code })
+        assertTrue("still one stamp for the unit", out.sync.at.containsKey(ConfigStamp.SETTINGS))
+    }
+
+    @Test
+    fun aBurstOnOneSwitchIsOneLine() {
+        var c = config()
+        c = stamp(c, c, c.copy(autoplayNext = false), now = T0).config
+        c = stamp(c, c, c.copy(autoplayNext = true), now = T0 + 60_000).config
+        assertEquals(listOf("turned autoplay on"), c.sync.log.map { it.text })
+    }
+
+    @Test
+    fun aSecondSwitchIsNotSwallowed() {
+        // Under one shared code the coalescer kept only the later line, so
+        // the feed would have said quality changed and never that autoplay did.
+        var c = config()
+        c = stamp(c, c, c.copy(autoplayNext = false), now = T0).config
+        c = stamp(c, c, c.copy(qualityPhone = 480), now = T0 + 60_000).config
+        assertEquals(
+            listOf("turned autoplay off", "set phone picture quality to 480p"),
+            c.sync.log.map { it.text }
+        )
+    }
+
+    @Test
+    fun aPauseOnlyEditNamesThePause() {
+        val emma = Profile(id = "k1", name = "Emma")
+        val c = config(profiles = listOf(emma))
+        val paused = c.copy(profiles = listOf(emma.copy(limits = emma.limits.copy(pausedUntilMillis = PAUSE_UNTIL_RESUMED))))
+        val out = stamp(c, c, paused).config
+        assertEquals(listOf("turned off Emma's watching until a grown-up turns it back on"), out.sync.log.map { it.text })
+        assertEquals(listOf(ConfigStamp.kidPause("k1")), out.sync.log.map { it.code })
+    }
+
+    @Test
+    fun aPauseWithARenameSaysBoth() {
+        val emma = Profile(id = "k1", name = "Emma")
+        val c = config(profiles = listOf(emma))
+        val next = c.copy(profiles = listOf(emma.copy(name = "Em", limits = emma.limits.copy(pausedUntilMillis = T0 + 3_600_000))))
+        assertEquals(
+            listOf("turned off Em's watching until midnight", "changed Em's settings"),
+            stamp(c, c, next).config.sync.log.map { it.text }
+        )
+    }
+
+    @Test
+    fun twoKidsPausedInARowKeepTwoLines() {
+        // The root's two cards, one after the other: each pause is its own
+        // unit's line, so the second does not fold the first away.
+        val emma = Profile(id = "k1", name = "Emma")
+        val leo = Profile(id = "k2", name = "Leo")
+        var c = config(profiles = listOf(emma, leo))
+        fun pause(w: Whitelist, id: String) = w.copy(profiles = w.profiles.map {
+            if (it.id == id) it.copy(limits = it.limits.copy(pausedUntilMillis = T0 + 3_600_000)) else it
+        })
+        c = stamp(c, c, pause(c, "k1"), now = T0).config
+        c = stamp(c, c, pause(c, "k2"), now = T0 + 30_000).config
+        assertEquals(
+            listOf("turned off Emma's watching until midnight", "turned off Leo's watching until midnight"),
+            c.sync.log.map { it.text }
+        )
+    }
+
+    @Test
+    fun theFamilyPauseNamesItself() {
+        val c = config()
+        val paused = stamp(c, c, c.copy(limits = c.limits.copy(pausedUntilMillis = T0 + 3_600_000))).config
+        assertEquals(listOf("turned off everyone's watching until midnight"), paused.sync.log.map { it.text })
+        assertEquals(listOf(ConfigStamp.LIM_PAUSE), paused.sync.log.map { it.code })
+        val ruled = stamp(c, c, c.copy(limits = c.limits.copy(sessionMinutes = 30))).config
+        assertEquals(listOf("changed everyone's rules"), ruled.sync.log.map { it.text })
     }
 }

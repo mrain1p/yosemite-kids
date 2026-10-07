@@ -215,6 +215,11 @@ core/src/main/kotlin/io/yosemitekids/app/data/     the pure rules: no disk, no c
 ├── SyncDecision.kt     What the sweep does about one peer
 ├── SettingsSurface.kt  The settings manifest: groups, controls, words, and
 │                       which face each belongs to. Guards 1-3, 11 and 26 read it
+├── SettingsLines.kt    The sentences a parent reads on both faces, built from
+│                       state: the pause states, the root rows' lines, the sync
+│                       verdict, the rate, age and grant words
+├── SettingsScalars.kt  The loose `settings` scalars, one row each: the change
+│                       feed's line and code, the diff's noun, the JSON key
 ├── FamilyDay.kt        One spelling of "what day is it", for everything that
 │                       buckets by day — and the ratchet that stops a device's
 │                       own day moving backwards (guard 43)
@@ -656,6 +661,8 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change an icon, a chip or the channel art | `ui/Icons.kt` (the drawn Material Symbols; the ones the browser draws too come from `IconSet` in `:core` by name — `YosemiteIcons.named` — and reach the page as `--yk-icon-NAME` in kid-tokens.css, drawn by kid.html's `icon(name)`), `ui/Components.kt` (`YosemiteChip`, `ChannelArt`, `NewPill`, `HeaderIconButton`); the "Channel · 3 days ago" line is `metaLine`/`relativeAge` in `:core` (`ui/VideoMeta.kt`), because the hub composes it for the browser too — emoji are content (avatars, cards), never chrome |
 | Change a kid-facing colour or the type scale | `core/.../ui/DesignTokens.kt` — `KidHues` (the four signals), `KID_DARK` / `KID_LIGHT` (the two looks), `KidType` (the ladder). `Theme.kt` and `KidTokens.kt` only bind them to Compose, and `:hub:generateKidTokensCss` writes the same table out as `/kid-tokens.css` for the browser. Guard 48 fails if either face states a value of its own; `KidTokensParityTest` fails if the two derivations disagree. The parent-facing palette (`AdminDarkColors`, `Settings*`) is still Theme.kt's own |
 | Change playback quality (Auto or a ceiling) | `NetworkQuality.kt` `QualityTargets` (`userMaxHeight`, `effectiveMaxHeight`), `Whitelist.qualityTv/qualityPhone`, the Playback settings page, `PlayerActivity.setQuality`; in a browser, `HubKidServer.dash` → `HubDash.mpd(ceiling = qualityPhone)`, a filter over the renditions `HubStream` already resolved |
+| Change a sentence a parent reads on both faces (a pause state, a root row's line, the sync verdict, the rate or age words) | `SettingsLines` in `:core` (`SettingsLinesTest`). The phone draws it from there; the console still builds its own root lines until ROADMAP 10.10's console half hands them over in `/api/state`. A control's own label and sub stay in `SettingsSurface` |
+| Change what the change feed says about a settings scalar, or add one to the `settings` unit | `SettingsScalars` in `:core`: one row per scalar (code, JSON key, noun, line), `ConfigMerge.SETTINGS_KEYS`, and the copy through in `ConfigStamp.stamped` (`SettingsScalarsTest` fails until the three agree). A pause writes its own line through `SettingsLines.pauseLogLine` |
 | Change how many videos a grid shows before "Show more" | `Whitelist.pageSize` → `UiState.pageSize` → `VideoGrid(pageSize = …)` |
 | Change the kid's sort/filter chips or their defaults | `orderChannels` / `filterVideos` in `:crawl` `ui/KidOrder.kt` (pure; favourites is a required argument, and the hub's home rail and Channels tab share `HubKidHome.ordered`), `KidPrefs` (per-kid persistence), `MainViewModel.setChannelSort` / `setHomeFilter` / `setChannelFilter`; chips in `HomeScreens.kt` (`ChannelSortChips`, `VideoFilterChips`) and `HomeShelves.kt` (`FeedControlRow`) |
 | Add, reorder or restyle a home shelf | `core/.../ui/HomeSections.kt` (the id, the catalogue and its title in `homeShelfTitle` — one list, so a browser home gets the shelf too), then its branch in `HomeShelves.kt` `drawShelves`, its branch in `kid.html`, and its count in `HomeShelfCounts.kt` — guard 33 fails if you do only one, guard 47 if the model comes back into `:app`. A parent's arrangement is `Whitelist.homeRows` (one `HomeRow` per shelf per home, edited only through `HomeRows.withOrder`, guard 70), read by every face through `homeRowsFor`; the editors are `cardRows` in the console and the phone's Listing page Sizes are `homeMetrics`; the hero is `PinnedHeroCarousel` (phone) / `PinnedHeroRow` (TV) |
@@ -720,13 +727,17 @@ Say it is a new family-wide toggle, "Ask before playing a long video".
    behaviour**.
 2. `core/…/data/ConfigJson.kt` — `toJson`/`fromJson`, **omitted at its
    default**; the fingerprint tail appended only when set.
-3. `core/…/data/ConfigStamp.kt` — add it to the comparison of the unit it
-   belongs to (`settingsDiffer` here; `sameRules` for a limits scalar). A
-   limits scalar needs nothing in `SessionGuard`: the enforcer's mirror is the
-   same limits object `ConfigJson` writes (guard 79).
+3. `core/…/data/SettingsScalars.kt` — one row: its change-feed code
+   (`settings.<name>`), its JSON key, the noun a diff calls it, and the line
+   the feed writes; that row is the unit's comparison, its log line and its
+   collision name. Then copy it through in `ConfigStamp.stamped` beside the
+   others. A limits scalar goes in `sameRules` instead, and needs nothing in
+   `SessionGuard`: the enforcer's mirror is the same limits object
+   `ConfigJson` writes (guard 79).
 4. `core/…/data/ConfigMerge.kt` — its JSON key into that unit's key list
-   (`SETTINGS_KEYS` / `LIMITS_RULES_KEYS`) and a line in `settingsChanges` /
-   `describeLimits`.
+   (`SETTINGS_KEYS` / `LIMITS_RULES_KEYS`; `SettingsScalarsTest` holds the
+   first equal to the rows and fails until the stamper copies the value
+   through), and a line in `describeLimits` for a limits scalar.
 5. `core/…/data/SettingsSurface.kt` — one `SettingsControl` in the right
    group: `id`, `label`, `sub`, `kind`, `writes` (the Kotlin property path),
    `json` only when `ConfigJson` spells it differently, and `where = BOTH` —

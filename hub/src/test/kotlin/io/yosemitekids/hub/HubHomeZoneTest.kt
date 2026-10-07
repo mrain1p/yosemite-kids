@@ -69,7 +69,10 @@ class HubHomeZoneTest {
         val stored = w.store.load()
         assertEquals("Pacific/Auckland", stored.homeZone)
         assertTrue("stamped like any loose setting", stored.sync.at.containsKey(ConfigStamp.SETTINGS))
-        assertTrue("and in the change feed", stored.sync.log.any { it.code == "settings" })
+        assertTrue(
+            "and in the change feed, naming the zone",
+            stored.sync.log.any { it.code == "settings.zone" && it.text == "set the family's home time zone to Pacific/Auckland" }
+        )
     }
 
     @Test

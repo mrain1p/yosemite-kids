@@ -41,7 +41,7 @@ import io.yosemitekids.app.data.WhitelistEntry
  * The container shipped a release ahead of this (see `Pins.kt`), so every
  * device in a household is already carrying, stamping and merging the list
  * by the time anything can write to it. This is the writer, and the hub's
- * "How videos are listed" page is the other one — both declared once, as
+ * "Home screen & lists" page is the other one — both declared once, as
  * `listing-pins` in `SettingsSurface`.
  *
  * **Every edit goes through [Pins.withRow]** rather than building a [Pin]

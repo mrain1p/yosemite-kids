@@ -66,15 +66,20 @@ object HubWeb {
      * drift beats a list watched by a guard — but guard 3 finds its page ids
      * by grepping the string literals below, so the two have to change
      * together, in both scripts, with the negative test.
+     *
+     * The titles are the manifest's, though: the ids are what guard 3 reads,
+     * and the words are what drifted. "How videos are listed" was spelled
+     * here, twice in index.html and four times on the phone, and outlived the
+     * page it described.
      */
     val pages: List<HubPage> = listOf(
-        HubPage("kids", "Kids"),
-        HubPage("channels", "Channels & playlists"),
-        HubPage("screening", "Content screening"),
-        HubPage("playback", "Playback"),
-        HubPage("listing", "How videos are listed"),
-        HubPage("devices", "Devices & sync"),
-        HubPage("backup", "App, hub & backup")
+        HubPage("kids", Page.KIDS.title),
+        HubPage("channels", Page.CHANNELS.title),
+        HubPage("screening", Page.SCREENING.title),
+        HubPage("playback", Page.PLAYBACK.title),
+        HubPage("listing", Page.LISTING.title),
+        HubPage("devices", Page.DEVICES.title),
+        HubPage("backup", Page.BACKUP.title)
     )
 
     /**
@@ -723,6 +728,9 @@ object HubWeb {
                     JSONObject()
                         .put("id", c.id)
                         .put("group", section.id)
+                        // The group's name, so a card the page builds for a
+                        // group is titled in the phone's words, not its own.
+                        .put("groupTitle", section.title)
                         .put("page", pageIdOf(section.page))
                         .put("label", c.label)
                         .put("sub", c.sub)

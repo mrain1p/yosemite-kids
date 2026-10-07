@@ -39,6 +39,9 @@ import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.PairedDevice
 import io.yosemitekids.app.data.PairingStore
 import io.yosemitekids.app.data.PairingWindow
+import io.yosemitekids.app.data.Page
+import io.yosemitekids.app.data.SettingsLines
+import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.SettingsStore
 import io.yosemitekids.app.data.SourceCache
 import io.yosemitekids.app.data.SourceDoor
@@ -1345,7 +1348,7 @@ private fun AdminScreen(
                         SettingsCard(padded = false) {
                             Box(Modifier.padding(horizontal = 16.dp)) {
                                 ValueRow(
-                                    title = "How videos are listed",
+                                    title = SettingsPage.Listing.title,
                                     summary = "Pinned cards, row order, page layout, dates",
                                     onClick = { pageFrom = SettingsPage.Channels; page = SettingsPage.Listing }
                                 )
@@ -1369,9 +1372,11 @@ private fun AdminScreen(
                     )
                 }
                 SettingsPage.Listing -> {
-                    // No SectionTitle: the app bar already carries this page name,
-                    // and repeating it verbatim two lines down reads as a bug.
-                    Spacer(Modifier.height(16.dp))
+                    // The page's two groups under their manifest titles, the
+                    // console's too: what a kid's home leads with, set per kid,
+                    // then how every list looks, for the family. Neither repeats
+                    // the app bar's name, which reads as a bug two lines down.
+                    SectionTitle(SettingsSurface.section("home-screen").title)
                     // The hero first, above the four family-wide defaults, for
                     // the reason it is the hero: it is the biggest thing on the
                     // kid's home and the only control on this page that is set
@@ -1422,7 +1427,7 @@ private fun AdminScreen(
                             rowOptions = rowOptions
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    SectionTitle(SettingsSurface.section("kid-shelves").title)
                     // One card, four blocks, each padded 12dp with a divider
                     // running the full width between them — the dividers used
                     // to sit inside the card's own padding and stop 16dp short
@@ -2158,7 +2163,7 @@ private fun AdminScreen(
                 // about how videos are shown, not which sources are allowed,
                 // and a parent hunting "show release dates" was reading a
                 // subtitle rather than seeing a destination.
-                YosemiteIcons.Playlist, "How videos are listed",
+                YosemiteIcons.Playlist, SettingsPage.Listing.title,
                 listOf(
                     // The hero leads when there is one: it is the only thing
                     // on that page a parent set deliberately rather than left
@@ -2288,15 +2293,21 @@ private fun AdminScreen(
  * Docker service, its web GUI's own HubPage, and this. Naming the settings
  * nav after the settings screen removes the collision that made "the hub page"
  * ambiguous in every conversation about it.
+ *
+ * Each page's name is the manifest's [Page.title], which the console's nav
+ * reads too (HubWeb.pages): one spelling for both faces, where there were
+ * seven of the listing page's alone.
  */
-private enum class SettingsPage(val title: String) {
-    Kids("Kids"),
-    Channels("Channels & playlists"),
-    Screening("Content screening"),
-    Playback("Playback"),
-    Listing("How videos are listed"),
-    Devices("Devices & sync"),
-    Backup("App, hub & backup")
+private enum class SettingsPage(private val page: Page) {
+    Kids(Page.KIDS),
+    Channels(Page.CHANNELS),
+    Screening(Page.SCREENING),
+    Playback(Page.PLAYBACK),
+    Listing(Page.LISTING),
+    Devices(Page.DEVICES),
+    Backup(Page.BACKUP);
+
+    val title: String get() = page.title
 }
 
 /**
