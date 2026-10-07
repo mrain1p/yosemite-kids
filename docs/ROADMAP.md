@@ -1630,9 +1630,11 @@ overwritten by the boot's admin token; guard 107; deliberately left, the
 ledgers, the screening cache, the kid's history and searches and the key
 file do not keep damaged bytes yet, which is one argument each); one
 `DocumentStore` core under `ConfigStore` and `HubStore` (lock, strip-on-commit,
-degraded read, fingerprint before/after) — **done** (the commit carrying
-this note: named `ConfigFile`, in `:crawl` because it touches the disk; it
-holds the store's lock, one raw read in which a blank file is absent, the
+degraded read, fingerprint before/after) — **done** (871ce1c, and the
+commit carrying this note for one meaning of "changed": a device now calls
+a merge news by the hub's rule, so a re-push that moves only `updatedAt`
+is written and redraws nothing; named `ConfigFile`, in `:crawl` because
+it touches the disk; it holds the store's lock, one raw read in which a blank file is absent, the
 one strip-and-write, which now keeps damaged bytes as
 `config.json.unreadable` on both faces, the merge's one not-a-config rule
 and `moved`, and `updatedAt`; the hub's ring and cache clearing hang on the

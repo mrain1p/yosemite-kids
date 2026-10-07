@@ -387,7 +387,13 @@ class ConfigStore internal constructor(
         val peerBehind: Boolean,
         val collisions: List<ConfigMerge.Collision>,
         val learned: List<ConfigMerge.Change>,
-        /** False when the peer told us nothing new; nothing was written. */
+        /**
+         * The rules, or the stamps and tombstones that order them, moved
+         * (`ConfigFile.moved`, the hub's rule). False for a push that moved
+         * only `updatedAt` or brought only change-log lines: those bytes are
+         * written, but a redraw, a rewrite of every kid's mirror and a push
+         * back are not owed for them.
+         */
         val changed: Boolean
     )
 
@@ -430,7 +436,12 @@ class ConfigStore internal constructor(
                     peerBehind = m.result.peerBehind,
                     collisions = m.result.collisions,
                     learned = m.result.learned,
-                    changed = m.result.merged != null
+                    // By the hub's rule, not by whether bytes were written.
+                    // `toJson` stamps `updatedAt` as it serializes, so a
+                    // re-push of identical rules always writes, and calling
+                    // that news redrew the screen, rewrote every mirror and
+                    // pushed back on every sweep from every peer.
+                    changed = m.changed
                 )
             }
         }.getOrElse { e ->
@@ -440,7 +451,10 @@ class ConfigStore internal constructor(
 
         // Outside the lock: the Keystore is a slow round trip and a LAN worker
         // holding the config lock across it would stall every other reader.
-        if (carriedKey.isNotBlank()) secrets?.setAiApiKey(carriedKey)
+        // Only a key that differs from the one held: storing the same key
+        // again is a Keystore write per merge for nothing, and the hub has
+        // always skipped it.
+        if (carriedKey.isNotBlank() && carriedKey != heldKey) secrets?.setAiApiKey(carriedKey)
 
         android.util.Log.i("YosemiteKids",
             "config merged from ${from ?: "a peer"} → #${ConfigJson.fingerprint(outcome.after)} " +

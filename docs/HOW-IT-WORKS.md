@@ -341,7 +341,9 @@ There is no Save button. A change in the form → 1.5 s debounce →
    twice at 20 s. Each device **merges, never replaces** (`POST /config` →
    `ConfigStore.mergeIncoming` from the raw bytes, through `ConfigFile.merge`,
    the hub's merge too) and answers `{changed, peerBehind, hash, syncHash}`.
-6. On a device that changed: `ConfigSync.applyArrived` →
+6. On a device whose rules or stamps moved (`ConfigFile.moved`, the hub's
+   rule; a push that moved only `updatedAt` is written but is not news, so a
+   re-push of the same rules redraws nothing): `ConfigSync.applyArrived` →
    `SessionGuard.mirrorEveryKid` rewrites every kid's enforcer mirror from
    the file as it now stands (§7), screen or no screen, before the kid's pill
    is posted; `ConfigEvents.onConfigChanged` → `MainViewModel.refresh()`

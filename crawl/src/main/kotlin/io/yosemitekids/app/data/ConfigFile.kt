@@ -12,11 +12,11 @@ import java.io.File
  * by one test and the hub by another. A blank file was "exists but does not
  * parse" on a device and absent on the hub. Only one hub path kept the bytes
  * of a file that would not parse before writing over them. And a device
- * calls a merge news whenever the bytes differ, so a re-push of identical
+ * called a merge news whenever the bytes differed, so a re-push of identical
  * rules - which always differ, because `ConfigJson.toJson` stamps
- * `updatedAt` as it serializes - redraws every screen and rewrites every
- * kid's mirror, where the hub compares fingerprints: [Merge.changed] is the
- * hub's rule.
+ * `updatedAt` as it serializes - redrew every screen and rewrote every
+ * kid's mirror, where the hub compared fingerprints. Both now read
+ * [Merge.changed], which is the hub's rule.
  *
  * **What is shared here**, because any difference in it is one of those bugs:
  * - the store's own lock, held across read, merge and write ([lock] is the

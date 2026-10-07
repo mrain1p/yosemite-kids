@@ -305,7 +305,7 @@ class HubStore(
         // re-pushing an identical config produces different bytes every time;
         // reporting that as a change would have the hub announce news on every
         // sweep forever and log a merge that merged nothing. The rule is
-        // `ConfigFile.moved`.
+        // `ConfigFile.moved`, and a device's merge reads the same one.
         val changed = m.changed
         if (m.repaired) {
             println("a push from ${from ?: "a peer"} replaced an unreadable config.json → #$afterHash; the old bytes are kept as config.json.unreadable")

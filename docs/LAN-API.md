@@ -214,7 +214,10 @@ The response is JSON rather than `saved`:
 { "changed": true, "peerBehind": false, "hash": "a1b2c3d4", "syncHash": "9f3a1c02" }
 ```
 
-- `changed` — the device learned something and wrote.
+- `changed` — the rules, or the stamps and tombstones that order them,
+  moved (`ConfigFile.moved`, the hub's rule too). A push that moves only
+  `updatedAt`, or brings only change-log lines, is written but is not news:
+  no redraw, no rewrite of the kids' mirrors, no push back.
 - `peerBehind` — the device holds something the pusher does not, so the pusher
   should fetch and merge in turn.
 - `hash` / `syncHash` — where the device ended up, so a caller need not
