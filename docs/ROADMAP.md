@@ -1064,7 +1064,8 @@ row below is one half of something already right.
   copy of `PlaybackCache`; the `/status` contract authored twice; the console
   re-derives `homeSections` in JavaScript; the hold menu typed twice in
   different orders; the kid's look decided twice with different defaults;
-  eleven atomic-write implementations in three variants ✅ (one now shared);
+  eleven atomic-write implementations in three variants ✅ (all on
+  `AtomicWrite` since 10.8, guard 107);
   the phone's ledger file and the hub's written twice; two spellings of "time
   left"; two constants re-typed from `KidCap`; two different megabytes; 17 dead
   declarations ✅ (thirteen deleted; two kept, with reasons).
