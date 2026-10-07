@@ -133,31 +133,6 @@ class ConfigStore internal constructor(
     private val looks by lazy { appContext?.let { ProfileLooks(it) } }
 
     /**
-     * Every write goes through here: to a sibling temp file, then an atomic
-     * rename over the real one. The LAN server's worker threads, the
-     * ViewModel and the push scope all read this file while the settings
-     * form saves it; a plain writeText truncates first and fills in after,
-     * and a read in that gap parses as an *empty* whitelist — which on a TV
-     * blanks the home screen, and on a phone is what the next reconcile
-     * would happily push to every device. [FILE_LOCK] serializes the
-     * process's own readers and writers; the rename covers everything else.
-     */
-    private fun writeAtomically(text: String) {
-        synchronized(FILE_LOCK) {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) {
-                // Some filesystems refuse to rename over an existing file.
-                file.delete()
-                if (!tmp.renameTo(file)) {
-                    file.writeText(text)
-                    tmp.delete()
-                }
-            }
-        }
-    }
-
-    /**
      * A lapsed pass is spent and must fall out of the config, not linger.
      * Enforcement already ignores it, but the fingerprint and the legacy
      * bedtime keys (omitted while a pass is active — see [limitsToJson])
@@ -223,13 +198,22 @@ class ConfigStore internal constructor(
      *
      * Stripped surgically rather than re-serialized, so a field a newer phone
      * knows about and this build does not still survives the round trip.
+     *
+     * Written through `AtomicWrite` (guard 107): a sibling temp file, synced,
+     * then moved over the real one. The LAN server's worker threads, the
+     * ViewModel and the push scope all read this file while the settings form
+     * saves it; a plain writeText truncates first and fills in after, and a
+     * read in that gap parses as an *empty* whitelist — which on a TV blanks
+     * the home screen, and on a phone is what the next reconcile would
+     * happily push to every device. [FILE_LOCK] serializes the process's own
+     * readers and writers; the move covers everything else.
      */
     private fun commit(json: String) {
         runCatching {
             val incoming = JSONObject(json).optJSONObject("ai")?.optString("apiKey").orEmpty()
             if (incoming.isNotBlank()) secrets?.setAiApiKey(incoming)
         }
-        writeAtomically(ConfigJson.stripSecrets(json))
+        synchronized(FILE_LOCK) { file.writeAtomically(ConfigJson.stripSecrets(json)) }
     }
 
     /**

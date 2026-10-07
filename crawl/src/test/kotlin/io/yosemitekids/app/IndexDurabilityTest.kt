@@ -99,6 +99,22 @@ class IndexDurabilityTest {
     }
 
     @Test
+    fun `the quarantine replaces an older corrupt copy`() {
+        // One move over the older copy (File.moveOver), where it was a delete
+        // and a rename whose result nobody read.
+        val dir = tmp.newFolder("index")
+        ChannelIndex(dir).addVideos("UC1", listOf(video("v1")), complete = true)
+        File(dir, "UC1.json.corrupt").writeText("an older episode")
+        val torn = """[{"id":"v1","t":"Vid"""
+        File(dir, "UC1.json").writeText(torn)
+
+        ChannelIndex(dir).addVideos("UC1", listOf(video("v2")), append = true)
+
+        assertEquals("the newer damage is the copy kept", torn, File(dir, "UC1.json.corrupt").readText())
+        assertEquals(listOf("v2"), ChannelIndex(dir).loadSource("UC1").map { it.videoId })
+    }
+
+    @Test
     fun `an atomic write replaces the whole document and leaves no temp behind`() {
         val f = File(tmp.newFolder("store"), "deep/config.json")
         f.writeAtomically("""{"a":1}""")

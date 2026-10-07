@@ -1,5 +1,6 @@
 package io.yosemitekids.hub
 
+import io.yosemitekids.app.data.writeAtomically
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -58,19 +59,9 @@ class HubSecrets(dataDir: File) {
             file.delete()
             return
         }
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(JSONObject().put(KEY, trimmed).toString())
-        // Before the rename, so the file is never briefly world-readable
-        // under its real name.
-        restrict(tmp)
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            if (!tmp.renameTo(file)) {
-                file.writeText(JSONObject().put(KEY, trimmed).toString())
-                restrict(file)
-                tmp.delete()
-            }
-        }
+        // Narrowed on the temp file, before it takes the real name, so the
+        // key is never briefly world-readable under it.
+        file.writeAtomically(JSONObject().put(KEY, trimmed).toString()) { restrict(it) }
     }
 
     /**

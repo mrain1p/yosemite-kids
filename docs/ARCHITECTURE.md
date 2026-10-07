@@ -324,8 +324,10 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                         for a watching child), rendered by HubWeb, called by the phone
 ├── PlaybackCache.kt / PlaybackBreaker.kt   resolved streams held 20 min, and the
 │                                           stop after two failures in a row
-├── AtomicWrite.kt        writeAtomically - temp file, fsync, atomic rename: the
-│                         one way every store in the product writes a document
+├── AtomicWrite.kt        writeAtomically / moveOver - temp file, fsync, atomic
+│                         move; bytes a store cannot parse kept as
+│                         <name>.unreadable when it asks. The one way any file
+│                         in the product is written whole (guard 107)
 ├── ChannelIndex.kt / IndexCrawler.kt / IndexCrawlRun.kt / IndexPull.kt
 │                       The index keeps each video's date and view count (roadmap
 │                       2M); a source YouTube refuses is marked gone, skipped for
@@ -412,7 +414,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubBrowsers.kt      browsers.json: the one-shot codes a parent mints (the
 │                       QR's payload) and the browsers that got in. A
 │                       credential that can do nothing but play video, bound
-│                       to one kid when it was minted
+│                       to one kid when it was minted. A copy that will not
+│                       parse is kept as browsers.json.unreadable, not lost
 ├── HubStore.kt         config.json on the volume. Stamped writes, key stripped,
 │                       the ring rotated on the edit's own clock; configOk is
 │                       answered without the lock. Only a restore or a device's
@@ -424,7 +427,9 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       version ring are untouched by watch traffic (guard 44).
 │                       The one calendar this box reads is the family's own
 │                       (Whitelist.homeZone), never the container's (guard 27)
-├── HubTokens.kt        devices.json: enrolments, their kind, address, last seen
+├── HubTokens.kt        devices.json: enrolments, their kind, address, last seen.
+│                       A hand edit that will not parse is kept as
+│                       devices.json.unreadable before anything writes
 ├── HubPassword.kt      PBKDF2 verify/derive, shared shape with the phone's PIN
 ├── HubSessions.kt      Browser sessions and the escalating sign-in lockout
 ├── HubRate.kt          The window in front of /enrol, which checks no credential

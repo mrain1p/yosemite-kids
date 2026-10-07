@@ -243,7 +243,9 @@ class DownloadService : Service() {
             check(advanced > offset) { "No progress at byte $offset" }
             offset = advanced
         }
-        check(part.renameTo(dest)) { "Could not finalize ${dest.name}" }
+        // Already written whole and checked: one move, never a copy, so the
+        // shelf never offers a video that is half there.
+        runCatching { part.moveOver(dest) }.getOrElse { error("Could not finalize ${dest.name}") }
     }
 
     private fun simpleGet(url: String, dest: File) {

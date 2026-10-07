@@ -4144,6 +4144,31 @@ if ($cadMiss.Count -gt 0) {
     Fail-Guard "a cadence is written twice: $($cadMiss -join '; '). SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the one five; PlaybackCache.TTL_MS is the one stream lifetime. Read them; never restate them."
 }
 
+# 107. A file is written whole one way: AtomicWrite.
+#     (Same paragraph as check.sh: (a) AtomicWrite keeps its fsync and its
+#     atomic move; (b) nothing else renames or moves a file - File.moveOver is
+#     the move for a file already written whole; (c) nothing else names a .tmp
+#     sibling. Code lines only.)
+# Case-sensitive throughout (.Contains, -CaseSensitive), as grep is.
+$cmt107 = '^\s*(//|[*]|/[*])'
+$aw107 = "crawl/src/main/kotlin/io/yosemitekids/app/data/AtomicWrite.kt"
+$awMiss = @()
+if (Test-Path $aw107) {
+    $awCode = (Get-Content $aw107 | Where-Object { $_ -cnotmatch $cmt107 }) -join "`n"
+    if (-not $awCode.Contains("fd.sync()")) { $awMiss += "$aw107 no longer syncs the bytes before the move" }
+    if (-not $awCode.Contains("ATOMIC_MOVE")) { $awMiss += "$aw107 no longer asks for an atomic move" }
+} else { $awMiss += "$aw107 is gone" }
+$kt107 = @(Get-ChildItem app/src/main, core/src/main, crawl/src/main, hub/src/main/kotlin -Recurse -File -Filter *.kt | Where-Object { $_.Name -ne "AtomicWrite.kt" })
+#    (b)
+$moves107 = @($kt107 | Select-String -CaseSensitive -Pattern 'renameTo[(]|Files[.]move[(]|ATOMIC_MOVE' | Where-Object { $_.Line -cnotmatch $cmt107 })
+if ($moves107.Count -gt 0) { $awMiss += "something renames a file outside AtomicWrite: $(($moves107 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+#    (c)
+$temps107 = @($kt107 | Select-String -CaseSensitive -Pattern '[.]tmp"' | Where-Object { $_.Line -cnotmatch $cmt107 })
+if ($temps107.Count -gt 0) { $awMiss += "something names a temp file outside AtomicWrite: $(($temps107 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+if ($awMiss.Count -gt 0) {
+    Fail-Guard "a file is written past AtomicWrite: $($awMiss -join '; '). Use File.writeAtomically, or File.moveOver for a file already written whole. A torn document reads as an empty family, never as an error."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

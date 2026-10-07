@@ -1618,7 +1618,14 @@ memo's own constant, a third pair the map had missed; guard 106;
 deliberately left, `HubCrawl.PERIOD_MS` and `HubMaster.TICK_MS` stay as
 named aliases of it, because the hub's backoff starts from one and its
 tests read it); `AtomicWrite` for the eleven hand-rolled temp-and-rename
-writes, including both `config.json` copies and `devices.json`; one
+writes, including both `config.json` copies and `devices.json` — **done**
+(the commit carrying this note: twelve, not eleven, and a finished download
+and the index's quarantine, all through `writeAtomically` or `moveOver`;
+`devices.json` and `browsers.json` keep bytes they cannot parse as
+`<name>.unreadable`, so a hand edit with a stray comma is no longer
+overwritten by the boot's admin token; guard 107; deliberately left, the
+ledgers, the screening cache, the kid's history and searches and the key
+file do not keep damaged bytes yet, which is one argument each); one
 `DocumentStore` core under `ConfigStore` and `HubStore` (lock, strip-on-commit,
 degraded read, fingerprint before/after); one `RateWindow` for the four
 throttles still hand-rolled on the hub (`GuessLock` in `:core` already serves

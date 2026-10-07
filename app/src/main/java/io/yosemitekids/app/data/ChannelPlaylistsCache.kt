@@ -35,17 +35,11 @@ class ChannelPlaylistsCache(context: Context) {
     }
 
     fun save(sourceId: String, playlists: List<PlaylistRef>) {
-        // Write beside, then rename: an empty file is a real answer here ("no
-        // playlists", honoured for a day), so a crash mid-write must not
-        // leave one behind.
+        // Whole, through AtomicWrite (guard 107): an empty file is a real
+        // answer here ("no playlists", honoured for a day), so a crash
+        // mid-write must not leave one behind.
         runCatching {
-            val target = fileFor(sourceId)
-            val tmp = File(target.path + ".tmp")
-            tmp.writeText(playlists.joinToString("\n") { formatRow(it) })
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                tmp.renameTo(target)
-            }
+            fileFor(sourceId).writeAtomically(playlists.joinToString("\n") { formatRow(it) })
         }
     }
 

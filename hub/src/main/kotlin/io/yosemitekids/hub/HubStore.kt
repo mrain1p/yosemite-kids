@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.ConfigMerge
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.SyncMeta
 import io.yosemitekids.app.data.Whitelist
+import io.yosemitekids.app.data.writeAtomically
 import java.io.File
 
 /**
@@ -363,16 +364,9 @@ class HubStore(
                 now
             )
         }
-        val tmp = File(dataDir, "config.json.tmp")
-        tmp.writeText(safe)
-        if (!tmp.renameTo(file)) {
-            // Some filesystems refuse a rename over an existing file.
-            file.delete()
-            if (!tmp.renameTo(file)) {
-                file.writeText(safe)
-                tmp.delete()
-            }
-        }
+        // Whole, through AtomicWrite (guard 107): synced, then moved over the
+        // document, never deleted first.
+        file.writeAtomically(safe)
     }
 
     /**

@@ -2,6 +2,7 @@ package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.FamilyDay
 import io.yosemitekids.app.data.UsageLedger
+import io.yosemitekids.app.data.writeAtomically
 import java.io.File
 
 /**
@@ -99,19 +100,9 @@ class HubUsage(
         }
     }
 
-    /** Caller holds [lock]. */
+    /** Caller holds [lock]. Whole, through AtomicWrite (guard 107). */
     private fun write(ledger: UsageLedger.Ledger) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(UsageLedger.toJson(ledger))
-        if (!tmp.renameTo(file)) {
-            // Some filesystems refuse to rename over an existing file.
-            file.delete()
-            if (!tmp.renameTo(file)) {
-                file.writeText(UsageLedger.toJson(ledger))
-                tmp.delete()
-            }
-        }
+        file.writeAtomically(UsageLedger.toJson(ledger))
     }
 
     /** Minutes every device reports for [kidId] on [day] — for the hub's own pages. */

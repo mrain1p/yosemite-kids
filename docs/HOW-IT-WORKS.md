@@ -328,8 +328,9 @@ There is no Save button. A change in the form → 1.5 s debounce →
    do not yet get the per-channel half: the form's copy of a kid this parent
    did not touch is still written over a co-parent's edit to them, under
    the co-parent's stamp (`ROADMAP.md` §10.4).
-3. `commit()` strips `ai.apiKey` and writes temp-then-rename. The returned
-   bytes are the wire copy and carry the key; the disk copy never does.
+3. `commit()` strips `ai.apiKey` and writes through `AtomicWrite` (a synced
+   temp file moved over the document). The returned bytes are the wire copy
+   and carry the key; the disk copy never does.
 4. The screen adopts the **stamped** document as both its state and its
    baseline, in one snapshot (guard 15). Adopting only one half is what once
    tombstoned a co-parent's channel on the very next tap.
@@ -842,6 +843,7 @@ this is the table nobody had.
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
 | A download no source on this device holds | **shown** on the offline shelf | the parent approved it, as they did a sideloaded file; a sibling's download is placed by video id and hidden | `MainViewModel.visibleDownloads`, `KidReach.siblingsOnly` |
 | An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore` |
+| A `devices.json` or `browsers.json` that does not parse | **read as empty**, and the next write keeps the damaged bytes as `<name>.unreadable` before it replaces them | refusing to write would lock a parent out of the hub they are recovering; the copy is what a hand edit one comma from readable needs | `HubTokens.write`, `HubBrowsers.write`, `writeAtomically(keepUnreadable)` |
 | A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
 | A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
@@ -893,7 +895,10 @@ one a locked-out parent is told to hand-edit) · `secrets.json` · `usage.json` 
 `screening.json` · `browsers.json` · `kid-history.json` · `kid-searches.json` ·
 `kid-lists/` · `versions/` · `search-index/` (+ `playlists/`, `refresh.json`) · `crawl-paused` ·
 `config.json.unreadable` (only after a restore or a device's push wrote over a
-file that would not parse: its bytes, served by nothing).
+file that would not parse: its bytes, served by nothing) ·
+`devices.json.unreadable` and `browsers.json.unreadable` (only after the hub
+wrote over a copy it could not parse, a hand edit with a typo say: those
+bytes, read by nothing, for the parent to fix and move back).
 Lose the volume and `config.json` refills from the first device that syncs;
 `devices.json` does not — everyone re-enrols, the password is gone, a new self
 token re-elects the master; the browser's state has no second copy anywhere.
@@ -901,9 +906,18 @@ token re-elects the master; the browser's state has no second copy anywhere.
 unsettled seconds live in memory only (`HubWatchMeter`), so a restart is a
 fresh sitting.
 
-Both faces write every document temp-then-rename; eleven stores do it by hand
-with a delete-then-rename fallback and no fsync, while the one shared
-`AtomicWrite` written to replace them is used by `ChannelIndex` alone.
+Both faces write every document through `AtomicWrite` (guard 107): a temp
+file, synced, then moved over the document in one directory operation, never
+deleted first; a finished download and the index's quarantine are moved with
+its `moveOver`. Twelve stores used to hand-roll it with no fsync, seven of
+them deleting the document before a second rename with nothing behind it.
+`devices.json` and `browsers.json` also keep bytes that will not parse as
+`<name>.unreadable` before the next write replaces them, because their
+readers take such a file for an empty one and the boot's next write would
+otherwise erase every enrolment and the password. Most other stores still
+read a damaged file as empty and write over it — the ledgers, the screening
+cache, a browser child's history and searches, the key file — and opting one
+in is one argument.
 
 ---
 
@@ -983,8 +997,9 @@ Each is designed in `ROADMAP.md` §10; this is the index.
 - A child meets two "left" clocks with no unit, a teal stop after an amber
   warning, a page that stays lit during a break, a ▶ that opens a list, a
   corner window that autoplays through a channel on the day's budget. → §10.6
-- Eleven atomic writes; two config stores; four hand-rolled throttles (the
-  per-kid one is `GuessLock` now); two code state machines. "Fifteen
-  minutes" is written once now, in `SyncCadence` (guard 106). → §10.8
+- Two config stores; four hand-rolled throttles (the per-kid one is
+  `GuessLock` now); two code state machines. "Fifteen minutes" is written
+  once now, in `SyncCadence` (guard 106), and every store writes through
+  `AtomicWrite` (guard 107). → §10.8
 - A peer older than the newest field in use drops it on its next local write;
   the hub's case is now seen on both faces, not cured. → §10.18

@@ -229,18 +229,11 @@ class ScreeningStore(private val file: File, private val keep: Int = DEVICE_KEEP
         runCatching {
             val root = JSONObject()
             map.forEach { (id, e) -> root.put(id, entryJson(e)) }
-            // Sibling temp file, then rename into place: a crash or power cut
+            // Whole, through AtomicWrite (guard 107): a crash or power cut
             // mid-write must never truncate this file. all() swallows parse
             // failures, so a torn write wouldn't surface as an error — the whole
             // catalog would silently re-screen, re-billing the AI provider.
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(root.toString())
-            if (!tmp.renameTo(file)) {
-                // Android's rename replaces the target atomically; Windows (JVM
-                // tests) refuses to, so fall back to delete-then-rename there.
-                file.delete()
-                tmp.renameTo(file)
-            }
+            file.writeAtomically(root.toString())
             // Our own write must not read as someone else's to the next all().
             cacheKey = signature()
         }

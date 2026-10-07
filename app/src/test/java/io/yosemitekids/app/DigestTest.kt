@@ -249,6 +249,19 @@ class DigestTest {
     }
 
     @Test
+    fun `a record leaves no temp file and reads back`() {
+        // Through AtomicWrite now (guard 107), into a directory the first
+        // record has to create.
+        val dir = java.io.File(tmp.newFolder(), "digest")
+        val store = DigestStore(dir)
+        store.record("tok", "20260807", mapOf("Bluey" to 5))
+        store.record("tok", "20260808", mapOf("Bluey" to 9))
+
+        assertEquals(listOf("20260807", "20260808"), store.load("tok").map { it.day })
+        assertEquals(emptyList<String>(), dir.listFiles()!!.map { it.name }.filter { it.endsWith(".tmp") })
+    }
+
+    @Test
     fun `corrupt store file reads as empty, not a crash`() {
         val dir = tmp.newFolder()
         val store = DigestStore(dir)

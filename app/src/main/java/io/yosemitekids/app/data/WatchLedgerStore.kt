@@ -70,7 +70,7 @@ class WatchLedgerStore(context: Context) {
     fun recordOwn(kidId: String?, day: String, minutes: Int, at: Long = System.currentTimeMillis()) {
         synchronized(FILE_LOCK) {
             val today = FamilyDay.rollover(storedDay(), day)
-            runCatching { dayFile.writeText(today) }
+            runCatching { dayFile.writeAtomically(today) }
             write(
                 // Trimmed here and only here: the window is what this device
                 // keeps for itself, never what it merges and never what it
@@ -118,19 +118,12 @@ class WatchLedgerStore(context: Context) {
     private fun load(): UsageLedger.Ledger =
         runCatching { UsageLedger.parse(file.readText()) }.getOrNull() ?: UsageLedger.Ledger.EMPTY
 
+    /**
+     * Whole, through AtomicWrite (guard 107): a torn ledger reads as
+     * [UsageLedger.Ledger.EMPTY], which hands a kid back every minute the
+     * family's devices had counted.
+     */
     private fun write(ledger: UsageLedger.Ledger) {
-        val text = UsageLedger.toJson(ledger)
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        runCatching {
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) {
-                // Some filesystems refuse to rename over an existing file.
-                file.delete()
-                if (!tmp.renameTo(file)) {
-                    file.writeText(text)
-                    tmp.delete()
-                }
-            }
-        }
+        runCatching { file.writeAtomically(UsageLedger.toJson(ledger)) }
     }
 }

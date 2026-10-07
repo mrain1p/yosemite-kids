@@ -139,7 +139,10 @@ keeps:
 - `crawl-paused` — present only while a parent has paused the crawl;
 - `config.json.unreadable` — present only after a restore, or a device's
   push, wrote over a `config.json` that would not parse: its bytes, which
-  nothing serves.
+  nothing serves;
+- `devices.json.unreadable`, `browsers.json.unreadable` — present only after
+  the hub had to write over a copy of that file it could not parse (a hand
+  edit with a typo, say): the bytes it replaced, which nothing reads.
 
 Keep it, and every enrolled device and the whole configuration survive a move
 between projects; lose it, and `config.json` refills from the first device
@@ -309,7 +312,11 @@ enrolment tokens and never see this one.
    in an old log is dead.
 4. Stop the container and delete the `"password"` object from `/data/devices.json`
    by hand. The hub is then unclaimed again and the page offers to claim it.
-   Leave the rest of that file alone: it holds every device's enrolment.
+   Leave the rest of that file alone: it holds every device's enrolment. If
+   the edit leaves the file unreadable (a stray comma), the hub keeps your
+   edited copy as `devices.json.unreadable` and starts with a fresh recovery
+   token and no enrolments; stop the container, fix that copy, move it back
+   over `devices.json` and start again.
 
 There is deliberately **no reset route**. A `/forgot` endpoint on a box whose
 stated future is facing the internet is a second front door, and guard 25 fails

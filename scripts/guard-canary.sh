@@ -300,6 +300,7 @@ DOCKERFILE=hub/Dockerfile
 PLANFILE=docs/PLAN-canary
 SYNCWORKER=app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt
 HUBSTREAM=hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt
+HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -956,6 +957,13 @@ canary 106 "$HUBSTREAM" \
   "the hub's stream cache keeping a lifetime of its own" \
   "restates a stream's lifetime" \
   'sed -i "s/URL_TTL_MS = PlaybackCache[.]TTL_MS/URL_TTL_MS = 20 * 60_000L/" "$HUBSTREAM"'
+
+# A store renaming its own temp file again: the shape twelve stores had, with
+# no fsync and, in seven, a delete before a rename nothing stood behind.
+canary 107 "$HUBKIDHIST" \
+  "a store renaming its own temp file again" \
+  "renames a file outside AtomicWrite" \
+  'sed -i "\$a private fun canaryRename(a: java.io.File, b: java.io.File) = a.renameTo(b)" "$HUBKIDHIST"'
 
 echo
 if [ "$failed" -gt 0 ]; then

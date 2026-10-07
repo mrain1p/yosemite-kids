@@ -3726,6 +3726,45 @@ grep -qF "PULL_FRESH_MS = YouTubeRepository.INFO_TTL_MS" <<<"$warm106" ||
   guard_fail "a cadence is written twice:$cad_miss
 SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the one five; PlaybackCache.TTL_MS is the one stream lifetime. Read them; never restate them."
 
+# 107. A file is written whole one way: AtomicWrite.
+#     A plain writeText truncates first, so a crash, a power cut or a stopped
+#     container leaves a file that parses as nothing - and every reader here
+#     is lenient, so the damage arrives as plausible emptiness, never as an
+#     error. Twelve stores hand-rolled temp-and-rename with a delete-then-rename
+#     fallback (seven with nothing behind the second rename) and none synced
+#     the bytes, while AtomicWrite - fsync, then ATOMIC_MOVE - sat beside them
+#     used by the index alone. (a) AtomicWrite keeps its fsync and its atomic
+#     move; (b) nothing else renames or moves a file - File.moveOver is the
+#     move for a file already written whole; (c) nothing else names a .tmp
+#     sibling. Code lines only: a comment that says "rename" is not one.
+aw107=crawl/src/main/kotlin/io/yosemitekids/app/data/AtomicWrite.kt
+cmt107='^[[:space:]]*(//|[*]|/[*])'
+grepcmt107='^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])'
+aw_miss=""
+if [ -f "$aw107" ]; then
+  aw_code=$(grep -vE "$cmt107" "$aw107" || true)
+  grep -qF "fd.sync()" <<<"$aw_code" || aw_miss="$aw_miss
+  $aw107 no longer syncs the bytes before the move"
+  grep -qF "ATOMIC_MOVE" <<<"$aw_code" || aw_miss="$aw_miss
+  $aw107 no longer asks for an atomic move"
+else
+  aw_miss="$aw_miss
+  $aw107 is gone"
+fi
+#    (b)
+aw_moves=$(grep -rnE --include=*.kt 'renameTo[(]|Files[.]move[(]|ATOMIC_MOVE' app/src/main core/src/main crawl/src/main hub/src/main/kotlin | grep -vE "$grepcmt107" | grep -vF "/AtomicWrite.kt:" || true)
+[ -z "$aw_moves" ] || aw_miss="$aw_miss
+  something renames a file outside AtomicWrite:
+$aw_moves"
+#    (c)
+aw_temps=$(grep -rnE --include=*.kt "[.]tmp${q}" app/src/main core/src/main crawl/src/main hub/src/main/kotlin | grep -vE "$grepcmt107" | grep -vF "/AtomicWrite.kt:" || true)
+[ -z "$aw_temps" ] || aw_miss="$aw_miss
+  something names a temp file outside AtomicWrite:
+$aw_temps"
+[ -z "$aw_miss" ] ||
+  guard_fail "a file is written past AtomicWrite:$aw_miss
+Use File.writeAtomically, or File.moveOver for a file already written whole. A torn document reads as an empty family, never as an error."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

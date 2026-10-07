@@ -1,6 +1,7 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.KidHome
+import io.yosemitekids.app.data.writeAtomically
 import java.io.File
 import org.json.JSONObject
 
@@ -69,9 +70,7 @@ class HubKidHistory(dataDir: File, private val now: () -> Long = { System.curren
     }
 
     private fun write(root: JSONObject) = synchronized(lock) {
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(root.toString())
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        file.writeAtomically(root.toString())
     }
 
     /**
