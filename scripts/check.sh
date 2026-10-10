@@ -415,11 +415,13 @@ fi
 #    DeviceStores.kt is that record now, one row per store with its three
 #    decisions, and it is the only door. (a) Every row is written in one shape
 #    so its decisions can be read from its first line, no store is named
-#    twice, and there are enough rows for this to be the registry rather than
-#    a blind read. (b) secrets and secrets_plain are rows that are never
-#    backed up and never travel. (c) SecretStore opens exactly those two rows,
-#    or (b) guards names nobody uses. (d) No rule includes either file, with
-#    or without the .xml the sharedpref domain actually needs. (e) Nothing
+#    twice (a file and a folder share filesDir, so they share names too), and
+#    there are enough rows for this to be the registry rather than a blind
+#    read. (b) secrets and secrets_plain are rows that are never backed up
+#    and never travel. (c) SecretStore opens exactly those two rows and no
+#    other, or (b) guards names nobody uses. (d) No rule includes either
+#    file, with or without the .xml the sharedpref domain actually needs, and
+#    however the element is wrapped: the XML is read joined. (e) Nothing
 #    outside DeviceStores.kt opens a prefs file or a path under filesDir: a
 #    store opened anywhere else is one nobody decided about. (f) The three
 #    rule blocks list the same files; DeviceStoresTest holds them to the
@@ -438,7 +440,10 @@ n_calls=$(tr -d '\r' < "$stores" | grep -cE "= store[(]" || true)
   guard_fail "guard 9 read only $n_rows DeviceStores rows, so it is blind: every prefs file and filesDir path the app opens is a row there."
 [ "$n_rows" -eq "$n_calls" ] ||
   guard_fail "a DeviceStores row is not written on one line in the row shape (name, Domain, perKid, backedUp, travels, then why), so guard 9 cannot read its decisions: $n_rows rows read, $n_calls store( calls."
-dup=$(cut -d'|' -f1,2 <<<"$rows" | LC_ALL=C sort | uniq -d || true)
+# Store.file() is File(filesDir, name) for a FILE row and a DIR row alike, so
+# those two are one namespace; only a prefs file may share a name with a path
+# ("downloads", the quality prefs and the folder of videos).
+dup=$(awk -F'|' '{ print $1 "|" ($2 == "PREFS" ? "prefs" : "path") }' <<<"$rows" | LC_ALL=C sort | uniq -d || true)
 [ -z "$dup" ] ||
   guard_fail "DeviceStores names a store twice: $dup. Two rows for one file are two backup decisions for one file."
 for c in secrets secrets_plain; do
@@ -451,8 +456,13 @@ secret_code=$(grep -vE '^[[:space:]]*(//|[*]|/[*])' "$secretstore" || true)
 if ! grep -q 'DeviceStores[.]SECRETS[^_]' <<<"$secret_code" || ! grep -q 'DeviceStores[.]SECRETS_PLAIN' <<<"$secret_code"; then
   guard_fail "SecretStore no longer opens DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN, so guard 9's credential rows guard names the AI key is not kept under. Open the key's store through those rows."
 fi
+other_rows=$(grep -oE 'DeviceStores[.][A-Z][A-Z0-9_]*\b' <<<"$secret_code" | grep -vxE 'DeviceStores[.]SECRETS(_PLAIN)?' | LC_ALL=C sort -u | tr '\n' ' ' || true)
+[ -z "$other_rows" ] ||
+  guard_fail "SecretStore opens ${other_rows}besides DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN. The AI key is kept in those two rows and no other: they are the two that no backup and no transfer carries."
 for f in "$backup_xml" "$extract_xml"; do
-  if grep -qE "<include[^>]*path=${q}secrets(_plain)?([.]xml)?${q}" "$f"; then
+  # Joined, as the PowerShell mirror reads it: an include wrapped across two
+  # lines is still an include.
+  if tr '\n' ' ' < "$f" | grep -qE "<include[^>]*path=${q}secrets(_plain)?([.]xml)?${q}"; then
     guard_fail "$f backs up the AI API key store. Include-mode is the only thing keeping that credential on the device — remove the line."
   fi
 done
@@ -3695,7 +3705,10 @@ nudge95=$(grep -v '^[[:space:]]*//' "$ls95" | grep -F "nudged = true" || true)
 #     shape around them: (a) handle() looks the request up in Route; (b)
 #     nothing is answered outside it - the one `path ==` left in LanServer.kt
 #     is the body cap, a bound and not a route; (c) the token is checked on
-#     one line, after the open routes are served and before the rest are; (d)
+#     one line, after the open routes are served and before the rest are, and
+#     ex.serve is called exactly twice: on the line under the exact open test,
+#     and after the gate - a third call above the gate kept the order of the
+#     first lines and answered an authenticated route before the token; (d)
 #     the test exists.
 lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
 handle105=$(awk 'index($0, "    private fun handle(client: Socket)") == 1 { f = 1 } f { print } f && /^    }[[:space:]]*$/ { exit }' "$lansrv" 2>/dev/null || true)
@@ -3714,8 +3727,13 @@ gate105=$(grep -nF "if (reqToken == null || !pairingStore.isApproved(reqToken))"
 open105=$(grep -nF "route.open" <<<"$handle105" | cut -d: -f1 | head -1 || true)
 rest105=$(grep -nF "else ex.serve(route)" <<<"$handle105" | cut -d: -f1 | head -1 || true)
 n_gate105=$(grep -cF "!pairingStore.isApproved(reqToken)" "$lansrv" || true)
-if [ "$n_gate105" != "1" ] || [ -z "$gate105" ] || [ -z "$open105" ] || [ -z "$rest105" ] || [ "$open105" -ge "$gate105" ] || [ "$gate105" -ge "$rest105" ]; then
-  guard_fail "LanServer.handle must serve the Route.open routes, then check the token on one line (if (reqToken == null || !pairingStore.isApproved(reqToken))), then serve the rest (else ex.serve(route)) - in that order, once each. Any other order answers an authenticated route before the token, or leaves a second gate a reader will trust instead of the first."
+exact105=$(grep -nxF "        if (route != null && route.open) {" <<<"$handle105" | cut -d: -f1 | head -1 || true)
+serves105=$(grep -nF "ex.serve(" <<<"$handle105" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*])" | cut -d: -f1 | tr '\n' ' ' || true)
+want105=""
+[ -z "$exact105" ] || [ -z "$rest105" ] || want105="$((exact105 + 1)) $rest105 "
+if [ "$n_gate105" != "1" ] || [ -z "$gate105" ] || [ -z "$open105" ] || [ -z "$rest105" ] || [ "$open105" -ge "$gate105" ] || [ "$gate105" -ge "$rest105" ] ||
+   [ -z "$exact105" ] || [ "$open105" != "$exact105" ] || [ "$serves105" != "$want105" ]; then
+  guard_fail "LanServer.handle must serve the Route.open routes (ex.serve on the line under if (route != null && route.open) {), then check the token on one line (if (reqToken == null || !pairingStore.isApproved(reqToken))), then serve the rest (else ex.serve(route)) - in that order, once each, and call ex.serve nowhere else. Any other order answers an authenticated route before the token, or leaves a second gate a reader will trust instead of the first."
 fi
 #    (d)
 route_test105=app/src/test/java/io/yosemitekids/app/LanRouteTest.kt
@@ -3828,7 +3846,9 @@ Use File.writeAtomically, or File.moveOver for a file already written whole. A t
 #     writes the file in one place, and keeps damaged bytes aside; (b)
 #     ConfigStore and HubStore hold their file through ConfigFile and never
 #     write, strip or merge it themselves; (c) nothing else in :app, :crawl
-#     or :hub opens config.json. This replaces the unnumbered writer count
+#     or :hub opens config.json - by its name, or on a device through its
+#     DeviceStores row, the one way a device opens that file since the
+#     registry. This replaces the unnumbered writer count
 #     that stood at the top of this file, whose PowerShell half matched the
 #     literal text 'writeAtomically\(' and so counted nothing. Code lines
 #     only: a comment that names writeAtomically is not a write.
@@ -3865,6 +3885,10 @@ cf_opened=$(grep -rnE --include=*.kt "File[(].*${q}config[.]json" app/src/main c
 [ -z "$cf_opened" ] || cf_miss="$cf_miss
   something else opens config.json:
 $cf_opened"
+cf_row=$(grep -rnE --include=*.kt 'DeviceStores[.]CONFIG\b' app/src/main | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' | grep -vE "^($cs108|app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt):" || true)
+[ -z "$cf_row" ] || cf_miss="$cf_miss
+  something else opens config.json through DeviceStores.CONFIG:
+$cf_row"
 [ -z "$cf_miss" ] ||
   guard_fail "config.json is reached past its one core:$cf_miss
 Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."

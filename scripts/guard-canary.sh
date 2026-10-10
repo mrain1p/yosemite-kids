@@ -289,6 +289,8 @@ EXTRACT=app/src/main/res/xml/data_extraction_rules.xml
 # ordinary store, for guard 9's door.
 STORES=app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt
 SECRETSTORE=app/src/main/java/io/yosemitekids/app/data/SecretStore.kt
+# A device-side file with no business opening config.json, for guard 108(c).
+BACKUPKT=app/src/main/java/io/yosemitekids/app/data/Backup.kt
 NOTICES=app/src/main/java/io/yosemitekids/app/data/SyncNotices.kt
 CONFIGSYNC=app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt
 GUARD=app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt
@@ -373,6 +375,27 @@ canary 9 "$SECRETSTORE" \
   "the AI key's fallback opened through a row that rides" \
   "SecretStore no longer opens DeviceStores.SECRETS" \
   'sed -i "s/DeviceStores.SECRETS_PLAIN.prefs(appContext)/DeviceStores.SETTINGS.prefs(appContext)/" "$SECRETSTORE"'
+
+# 9(c), the other half: both of the key's rows still opened, and a third beside
+# them that rides. The guard used to ask only that the two names appear.
+canary 9 "$SECRETSTORE" \
+  "a row that rides opened beside the key's two" \
+  "besides DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN" \
+  'sed -i "\$a private fun canaryRow(c: android.content.Context) = DeviceStores.SETTINGS.prefs(c)" "$SECRETSTORE"'
+
+# 9(d) with the include wrapped across two lines: the bash mirror read the XML
+# line by line and passed it, while the PowerShell one read it whole.
+canary 9 "$BACKUP" \
+  "the AI API key included in a cloud backup by an element wrapped across two lines" \
+  "backs up the AI API key store" \
+  'sed -i -e "/<full-backup-content>/a\    <include domain=\"sharedpref\"" -e "/<full-backup-content>/a\        path=\"secrets.xml\" \/>" "$BACKUP"'
+
+# 9(a): a file row and a folder row for one path under filesDir. Both open
+# File(filesDir, name), so they are two backup decisions for one path.
+canary 9 "$STORES" \
+  "a folder row named for the file config.json" \
+  "DeviceStores names a store twice" \
+  'sed -i "s/store(\"video_cache\", Domain.DIR/store(\"config.json\", Domain.DIR/" "$STORES"'
 
 # 9(e): the door. A store opened the old way is a store nobody decided about.
 canary 9 "$NOTICES" \
@@ -987,6 +1010,14 @@ canary 105 "$LANSRV" \
   "then check the token on one line" \
   'sed -i "s/^        if (route != null && route.open) {$/        if (route != null) {/" "$LANSRV"'
 
+# 105(c): an authenticated route served a second time, above the gate. The
+# first open line, the gate and the else are where they were, which is all
+# the guard used to read.
+canary 105 "$LANSRV" \
+  "an authenticated route served again above the token check" \
+  "then check the token on one line" \
+  'sed -i "s/^        if (reqToken == null || !pairingStore.isApproved(reqToken)) {$/        if (route != null) ex.serve(route)\n        if (reqToken == null || !pairingStore.isApproved(reqToken)) {/" "$LANSRV"'
+
 # The device's sync worker spelling its own fifteen minutes again: it still
 # runs at the floor, so nothing but the guard can see it has left the
 # timetable the hub keeps step with.
@@ -1023,6 +1054,14 @@ canary 108 "$HUBSTORE" \
   "the hub writing config.json past the shared core" \
   "reaches config.json past ConfigFile" \
   'sed -i "\$a private fun canaryCommit(f: java.io.File, s: String) = f.writeAtomically(s)" "$HUBSTORE"'
+
+# 108(c) on a device: a second writer reaching config.json through its row,
+# the one way a device opens that file since the registry. The guard looked
+# only for File(... "config.json".
+canary 108 "$BACKUPKT" \
+  "a device writing config.json through its DeviceStores row, past ConfigFile" \
+  "opens config.json through DeviceStores.CONFIG" \
+  'sed -i "\$a private fun canaryConfig(c: android.content.Context) = DeviceStores.CONFIG.file(c).writeAtomically(\"{}\")" "$BACKUPKT"'
 
 echo
 if [ "$failed" -gt 0 ]; then

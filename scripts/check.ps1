@@ -419,11 +419,13 @@ if (Test-Path "docs/ROADMAP.md") {
 #    DeviceStores.kt is that record now, one row per store with its three
 #    decisions, and it is the only door. (a) Every row is written in one shape
 #    so its decisions can be read from its first line, no store is named
-#    twice, and there are enough rows for this to be the registry rather than
-#    a blind read. (b) secrets and secrets_plain are rows that are never
-#    backed up and never travel. (c) SecretStore opens exactly those two rows,
-#    or (b) guards names nobody uses. (d) No rule includes either file, with
-#    or without the .xml the sharedpref domain actually needs. (e) Nothing
+#    twice (a file and a folder share filesDir, so they share names too), and
+#    there are enough rows for this to be the registry rather than a blind
+#    read. (b) secrets and secrets_plain are rows that are never backed up
+#    and never travel. (c) SecretStore opens exactly those two rows and no
+#    other, or (b) guards names nobody uses. (d) No rule includes either
+#    file, with or without the .xml the sharedpref domain actually needs, and
+#    however the element is wrapped: the XML is read whole. (e) Nothing
 #    outside DeviceStores.kt opens a prefs file or a path under filesDir: a
 #    store opened anywhere else is one nobody decided about. (f) The three
 #    rule blocks list the same files; DeviceStoresTest holds them to the
@@ -447,7 +449,10 @@ if ($storeRows.Count -lt 20) {
 if ($storeRows.Count -ne $storeCalls) {
     Fail-Guard "a DeviceStores row is not written on one line in the row shape (name, Domain, perKid, backedUp, travels, then why), so guard 9 cannot read its decisions: $($storeRows.Count) rows read, $storeCalls store( calls."
 }
-$storeDup = @($storeRows | ForEach-Object { (($_ -split '\|')[0..1]) -join '|' } |
+# Store.file() is File(filesDir, name) for a FILE row and a DIR row alike, so
+# those two are one namespace; only a prefs file may share a name with a path
+# ("downloads", the quality prefs and the folder of videos).
+$storeDup = @($storeRows | ForEach-Object { $k = $_ -split '\|'; "$($k[0])|$(if ($k[1] -ceq 'PREFS') { 'prefs' } else { 'path' })" } |
     Group-Object -CaseSensitive | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
 if ($storeDup.Count) {
     Fail-Guard "DeviceStores names a store twice: $($storeDup -join ' '). Two rows for one file are two backup decisions for one file."
@@ -462,6 +467,11 @@ foreach ($c in @('secrets', 'secrets_plain')) {
 $secretStoreSrc = (Get-Content $secretStorePath | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
 if (($secretStoreSrc -cnotmatch 'DeviceStores\.SECRETS[^_]') -or ($secretStoreSrc -cnotmatch 'DeviceStores\.SECRETS_PLAIN')) {
     Fail-Guard "SecretStore no longer opens DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN, so guard 9's credential rows guard names the AI key is not kept under. Open the key's store through those rows."
+}
+$otherRows = @([regex]::Matches($secretStoreSrc, 'DeviceStores\.[A-Z][A-Z0-9_]*\b') | ForEach-Object { $_.Value } |
+    Where-Object { $_ -cnotmatch '^DeviceStores\.SECRETS(_PLAIN)?$' } | Sort-Object -CaseSensitive -Unique)
+if ($otherRows.Count) {
+    Fail-Guard "SecretStore opens $($otherRows -join ' ') besides DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN. The AI key is kept in those two rows and no other: they are the two that no backup and no transfer carries."
 }
 foreach ($f in @($backupXml, $extractXml)) {
     if ((Get-Content $f -Raw) -cmatch '<include[^>]*path="secrets(_plain)?(\.xml)?"') {
@@ -4131,7 +4141,9 @@ if ($nudge95.Count -eq 0) {
 #     one gate between the open routes and the rest; serve() answers, and
 #     LanRouteTest states the open set. (a) handle() looks the request up in
 #     Route; (b) the one `path ==` left in LanServer.kt is the body cap; (c)
-#     one gate, after the open routes and before the rest; (d) the test.)
+#     one gate, after the open routes and before the rest, and ex.serve
+#     called exactly twice: under the exact open test, and after the gate;
+#     (d) the test.)
 # Case-sensitive throughout (.Contains, -cmatch), as grep is.
 $lanSrvPath105 = "app/src/main/java/io/yosemitekids/app/data/LanServer.kt"
 $lanSrv105 = @(if (Test-Path $lanSrvPath105) { Get-Content $lanSrvPath105 })
@@ -4159,8 +4171,14 @@ for ($j = 0; $j -lt $handle105.Count; $j++) {
     if ($rest105 -lt 0 -and $handle105[$j].Contains('else ex.serve(route)')) { $rest105 = $j }
 }
 $nGate105 = @($lanSrv105 | Where-Object { $_.Contains('!pairingStore.isApproved(reqToken)') }).Count
-if ($nGate105 -ne 1 -or $gate105 -lt 0 -or $open105 -lt 0 -or $rest105 -lt 0 -or $open105 -ge $gate105 -or $gate105 -ge $rest105) {
-    Fail-Guard "LanServer.handle must serve the Route.open routes, then check the token on one line (if (reqToken == null || !pairingStore.isApproved(reqToken))), then serve the rest (else ex.serve(route)) - in that order, once each. Any other order answers an authenticated route before the token, or leaves a second gate a reader will trust instead of the first."
+$exact105 = -1; $serves105 = @()
+for ($j = 0; $j -lt $handle105.Count; $j++) {
+    if ($exact105 -lt 0 -and $handle105[$j] -ceq '        if (route != null && route.open) {') { $exact105 = $j }
+    if ($handle105[$j].Contains('ex.serve(') -and $handle105[$j] -cnotmatch '^\s*(//|\*|/\*)') { $serves105 += $j }
+}
+$servesOk105 = $exact105 -ge 0 -and $open105 -eq $exact105 -and $serves105.Count -eq 2 -and $serves105[0] -eq ($exact105 + 1) -and $serves105[1] -eq $rest105
+if ($nGate105 -ne 1 -or $gate105 -lt 0 -or $open105 -lt 0 -or $rest105 -lt 0 -or $open105 -ge $gate105 -or $gate105 -ge $rest105 -or -not $servesOk105) {
+    Fail-Guard "LanServer.handle must serve the Route.open routes (ex.serve on the line under if (route != null && route.open) {), then check the token on one line (if (reqToken == null || !pairingStore.isApproved(reqToken))), then serve the rest (else ex.serve(route)) - in that order, once each, and call ex.serve nowhere else. Any other order answers an authenticated route before the token, or leaves a second gate a reader will trust instead of the first."
 }
 #    (d)
 $routeTest105 = "app/src/test/java/io/yosemitekids/app/LanRouteTest.kt"
@@ -4228,7 +4246,8 @@ if ($awMiss.Count -gt 0) {
 #     place, writes the file in one place, and keeps damaged bytes aside; (b)
 #     ConfigStore and HubStore hold their file through ConfigFile and never
 #     write, strip or merge it themselves; (c) nothing else in :app, :crawl or
-#     :hub opens config.json. It replaces the unnumbered writer count, whose
+#     :hub opens config.json, by its name or through DeviceStores.CONFIG. It
+#     replaces the unnumbered writer count, whose
 #     -SimpleMatch pattern held a backslash and so matched nothing. Code
 #     lines only.)
 # Case-sensitive throughout (.Contains, -cmatch, -CaseSensitive), as grep is.
@@ -4252,6 +4271,8 @@ foreach ($f108 in @("app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt",
 #    (c)
 $opened108 = @(Get-ChildItem app/src/main, crawl/src/main, hub/src/main/kotlin -Recurse -File -Filter *.kt | Where-Object { $_.FullName.Replace("\", "/") -notlike "*/app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt" -and $_.FullName.Replace("\", "/") -notlike "*/hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt" } | Select-String -CaseSensitive -Pattern 'File[(].*"config[.]json' | Where-Object { $_.Line -cnotmatch $cmt108 })
 if ($opened108.Count -gt 0) { $cfMiss += "something else opens config.json: $(($opened108 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+$row108 = @(Get-ChildItem app/src/main -Recurse -File -Filter *.kt | Where-Object { $_.Name -ne 'DeviceStores.kt' -and $_.FullName.Replace("\", "/") -notlike "*/app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt" } | Select-String -CaseSensitive -Pattern 'DeviceStores[.]CONFIG\b' | Where-Object { $_.Line -cnotmatch $cmt108 })
+if ($row108.Count -gt 0) { $cfMiss += "something else opens config.json through DeviceStores.CONFIG: $(($row108 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
 if ($cfMiss.Count -gt 0) {
     Fail-Guard "config.json is reached past its one core: $($cfMiss -join '; '). Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
 }
