@@ -1,5 +1,6 @@
 package io.yosemitekids.app
 
+import io.yosemitekids.app.data.deleteWithTemp
 import io.yosemitekids.app.data.moveOver
 import io.yosemitekids.app.data.writeAtomically
 import org.junit.Assert.assertArrayEquals
@@ -58,6 +59,66 @@ class AtomicWriteTest {
         val result = runCatching { f.writeAtomically("new") { error("cannot narrow it") } }
         assertTrue(result.isFailure)
         assertEquals("old", f.readText())
+    }
+
+    @Test
+    fun aCredentialsTempFileIsNotKeptWhenItsWriteFails() {
+        // The hub's key file: a temp file left for an owner to read would hold
+        // the key after the parent cleared it.
+        val f = target("old")
+        val kept = runCatching { f.writeAtomically("sk-new") { error("cannot move") } }
+        assertTrue(kept.isFailure)
+        assertEquals("an ordinary store keeps its temp file", listOf("x.json.tmp"), leftovers())
+
+        val dropped = runCatching {
+            f.writeAtomically("sk-new", keepTempOnFailure = false) { error("cannot move") }
+        }
+        assertTrue(dropped.isFailure)
+        assertEquals(emptyList<String>(), leftovers())
+        assertEquals("old", f.readText())
+    }
+
+    @Test
+    fun deleteWithTempTakesWhatAWriteLeftBehind() {
+        val f = target("sk-old")
+        File(tmp.root, "x.json.tmp").writeText("sk-half")
+        f.deleteWithTemp()
+        assertFalse(f.exists())
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    /**
+     * A volume that refuses an atomic move and will not rename over a file
+     * that exists, as some network mounts do: every other rename works.
+     * [failFrom] names a source whose plain rename fails too.
+     */
+    private fun refusingVolume(failFrom: File? = null): (File, File, Boolean) -> Unit = { from, to, atomic ->
+        if (atomic) throw java.io.IOException("atomic move refused")
+        if (to.exists()) throw java.io.IOException("rename over an existing file refused")
+        if (from == failFrom) throw java.io.IOException("rename refused")
+        Files.move(from.toPath(), to.toPath())
+    }
+
+    @Test
+    fun aVolumeThatRefusesTheAtomicMoveStillGetsTheNewDocument() {
+        val part = File(tmp.root, "x.json.part").apply { writeText("new") }
+        val f = target("old")
+        part.moveOver(f, refusingVolume())
+        assertEquals("new", f.readText())
+        assertFalse(part.exists())
+        assertFalse("the old copy set aside is gone once the new one stands", File(tmp.root, "x.json.old").exists())
+    }
+
+    @Test
+    fun aMoveThatCannotCompleteLeavesTheOldDocument() {
+        // The JDK's own non-atomic replace deletes the target first, so a
+        // rename that then failed left no document at all.
+        val part = File(tmp.root, "x.json.part").apply { writeText("new") }
+        val f = target("old")
+        val r = runCatching { part.moveOver(f, refusingVolume(failFrom = part)) }
+        assertTrue(r.isFailure)
+        assertEquals("old", f.readText())
+        assertFalse(File(tmp.root, "x.json.old").exists())
     }
 
     @Test

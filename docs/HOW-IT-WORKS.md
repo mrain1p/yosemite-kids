@@ -932,10 +932,17 @@ never sits over rules days older. A kid's browser sitting and the
 unsettled seconds live in memory only (`HubWatchMeter`), so a restart is a
 fresh sitting.
 
-Both faces write every document through `AtomicWrite` (guard 107): a temp
-file, synced, then moved over the document in one directory operation, never
-deleted first; a finished download and the index's quarantine are moved with
-its `moveOver`. Twelve stores used to hand-roll it with no fsync, seven of
+Both faces write every document a store reads back through `AtomicWrite`
+(guard 107): a temp file, synced, then moved over the document by one atomic
+rename. On a volume that refuses that rename, the old document is renamed
+aside to `<name>.old`, the new one takes the name and the aside copy is
+deleted, or renamed back if the new one cannot take the name - never the
+JDK's own non-atomic replace, which deletes the document first. A finished
+download and the index's quarantine are moved with its `moveOver`.
+Thumbnails, subtitle files and the update APK are streamed to their own
+names and are outside it: a torn one is a broken picture or a failed
+install, never a document read as empty. The hub's key file does not keep a
+failed write's temp file, which would hold the key past a clear. Twelve stores used to hand-roll it with no fsync, seven of
 them deleting the document before a second rename with nothing behind it,
 and thirteen wrote whole files with a plain truncating `writeText` - a kid's
 lists and their tombstones, the feed caches, a restore slot, the pause

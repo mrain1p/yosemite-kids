@@ -1623,7 +1623,9 @@ writes, including both `config.json` copies and `devices.json` — **done**
 (34eb4ba and the commit carrying this note: twelve, not eleven, and a finished download
 and the index's quarantine, all through `writeAtomically` or `moveOver`; then
 the thirteen plain `writeText` writers, so nothing but the hub's write probe
-writes a file whole any other way;
+writes a document whole any other way (thumbnails, subtitles and the update
+APK stream to their own names, and a torn one is a broken picture, never an
+empty document);
 `devices.json` and `browsers.json` keep bytes they cannot parse as
 `<name>.unreadable`, so a hand edit with a stray comma is no longer
 overwritten by the boot's admin token; guard 107; deliberately left, the
@@ -1736,7 +1738,7 @@ under it, on the phone too).
 hands out the newest version in its ring that still reads, marked
 `versionAt`, or a 503 with a reason, never a 500, and the console says how old
 the file is (`HubVersions.backupSource`). `DeviceStores.kt` in `:app` is the
-registry: forty rows, one per prefs file and path under `filesDir` (two of
+registry: forty-one rows, one per prefs file and path under `filesDir` (two of
 them WorkManager's), each with its three decisions (per kid, backed up,
 travels) and a why, and the only door to a store. Guard 9 holds the door, the
 row shape and the AI key's two rows, and compares `<device-transfer>` with the

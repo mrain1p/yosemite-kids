@@ -46,6 +46,10 @@ import java.io.File
  * prefs file does get a row (WorkManager's two), so the rows are the whole of
  * `shared_prefs/`: the only rule that can ever reach a sibling's prefs file is
  * the whole prefs domain, and under that rule an unlisted file would ride.
+ * A write's own temp file (`<name>.tmp`, and `<name>.old` on a volume that
+ * refuses an atomic rename, see `AtomicWrite`) needs none: it lives for the
+ * length of one write, and the files domain is include-mode. Bytes a write
+ * sets aside to keep (`config.json.unreadable`) are a row.
  *
  * Each row's first line is written in one shape on purpose: guard 9 reads
  * the decisions from that line alone.
@@ -223,6 +227,11 @@ object DeviceStores {
     val CONFIG = store("config.json", Domain.FILE, perKid = false, backedUp = true, travels = true,
         why = "The family's settings: channels, kids, rules and blocks, the thing a backup is for. Keyless on " +
             "disk, since every write strips the API key.")
+
+    val CONFIG_UNREADABLE = store("config.json.unreadable", Domain.FILE, perKid = false, backedUp = false, travels = false,
+        why = "The bytes of a config.json that would not parse, set aside by the write that displaced them " +
+            "(ConfigFile) for a parent to fix and move back. Read by nothing, and the settings are what a backup " +
+            "carries, never the damage.")
 
     val SCREENING = store("screening.json", Domain.FILE, perKid = false, backedUp = true, travels = true,
         why = "AI verdicts. Each one cost a call, and a restored phone screening everything again would spend " +

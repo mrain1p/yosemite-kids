@@ -32,9 +32,23 @@ class DeviceStoresTest {
     @Test
     fun namesAreUniqueWithinADomain() {
         // "downloads" is both the quality prefs and the folder of videos, and
-        // that is fine: a prefs file and a folder never share a path.
-        val twice = DeviceStores.ALL.groupBy { it.name to it.domain }.filterValues { it.size > 1 }.keys
+        // that is fine: a prefs file and a folder never share a path. A file
+        // and a folder do - Store.file() is File(filesDir, name) for both - so
+        // FILE and DIR are one namespace here, as they are on disk.
+        val twice = DeviceStores.ALL.groupBy { it.name to (it.domain == Domain.PREFS) }
+            .filterValues { it.size > 1 }.keys
         assertTrue("two rows for one store: $twice", twice.isEmpty())
+    }
+
+    @Test
+    fun theDamagedConfigKeptAsideIsARowThatNeverRides() {
+        // ConfigFile's write keeps bytes that would not parse beside the
+        // config, under the name AtomicWrite gives them. A backup carries the
+        // settings, never the damage.
+        assertEquals(DeviceStores.CONFIG.name + ".unreadable", DeviceStores.CONFIG_UNREADABLE.name)
+        assertEquals(Domain.FILE, DeviceStores.CONFIG_UNREADABLE.domain)
+        assertFalse(DeviceStores.CONFIG_UNREADABLE.backedUp)
+        assertFalse(DeviceStores.CONFIG_UNREADABLE.travels)
     }
 
     @Test

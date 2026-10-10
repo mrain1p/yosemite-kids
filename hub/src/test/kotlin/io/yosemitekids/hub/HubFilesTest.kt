@@ -131,6 +131,20 @@ class HubFilesTest {
     }
 
     @Test
+    fun clearingTheKeyTakesATempFileAWriteLeftBehind() {
+        // A write a stop cut off before its move leaves the key in
+        // secrets.json.tmp, and a clear that deleted only secrets.json left it
+        // on the volume.
+        val dir = tmp.newFolder("data")
+        val secrets = HubSecrets(dir)
+        secrets.setApiKey("sk-test-1234")
+        File(dir, "secrets.json.tmp").writeText("{\"aiApiKey\":\"sk-test-5678\"}")
+        secrets.setApiKey("")
+        assertEquals("", secrets.apiKey())
+        assertEquals(emptyList<String>(), temps(dir))
+    }
+
+    @Test
     fun theKeyFileIsOwnerOnlyWhereTheVolumeCanSaySo() {
         val dir = tmp.newFolder("data")
         assumeTrue(

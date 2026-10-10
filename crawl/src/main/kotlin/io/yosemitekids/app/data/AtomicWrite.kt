@@ -13,10 +13,14 @@ import java.io.File
  * as a channel never crawled — so the damage arrives as *plausible emptiness*
  * rather than as an error somebody would chase.
  *
- * **The one way any file in the product is written whole** (guard 107). For a
- * season this sat beside twelve stores that each hand-rolled temp-and-rename
- * with no fsync — seven of them deleting the target before a second rename
- * with nothing behind it — and used by the index alone.
+ * **The one way a document is written whole** (guard 107): every file a
+ * store reads back. For a season this sat beside twelve stores that each
+ * hand-rolled temp-and-rename with no fsync - seven of them deleting the
+ * target before a second rename with nothing behind it - and used by the
+ * index alone. Streamed media is outside it: a downloaded video's `.part`
+ * comes in through [moveOver], but a thumbnail, a subtitle file and the
+ * update APK are streamed to their own names, and a torn one is a broken
+ * picture or a failed install, never a document read as empty.
  *
  * Sibling temp file, flushed to the platter, then moved over the target (see
  * [moveOver]): the move is the atomic step, so the file is either entirely
@@ -28,7 +32,9 @@ import java.io.File
  * above. A write that cannot complete throws and leaves the old document.
  *
  * The temp file is left behind on a failed write rather than cleaned up, so an
- * owner looking at the volume can see what the last attempt held.
+ * owner looking at the volume can see what the last attempt held - unless
+ * [keepTempOnFailure] is false, for a store whose bytes must not outlive the
+ * write that failed (the hub's key file).
  *
  * @param keepUnreadable for a store whose reader turns bytes it cannot parse
  *   into an empty document: answers whether the bytes on disk are that. When
@@ -36,6 +42,9 @@ import java.io.File
  *   replaces them, because the next write after a lenient read is exactly
  *   what would destroy a hand edit one comma from readable. A blank file is
  *   absent, never damaged. Each new episode of damage replaces the last copy.
+ * @param keepTempOnFailure false deletes the temp file when the write throws.
+ *   A credential left in `<name>.tmp` survives the parent clearing it, since
+ *   a clear deletes only the document ([deleteWithTemp] takes both).
  * @param beforeReplace runs on the synced temp file before it takes the
  *   target's name (owner-only permissions, say), so the document is never
  *   briefly something else under its real name. A throw aborts the write and
@@ -44,6 +53,7 @@ import java.io.File
 fun File.writeAtomically(
     text: String,
     keepUnreadable: ((String) -> Boolean)? = null,
+    keepTempOnFailure: Boolean = true,
     beforeReplace: (File) -> Unit = {}
 ) {
     parentFile?.mkdirs()
@@ -55,45 +65,94 @@ fun File.writeAtomically(
             File(parentFile, "$name.unreadable").writeAtomically(current)
         }
     }
-    val tmp = File(parentFile, "$name.tmp")
-    java.io.FileOutputStream(tmp).use { out ->
-        out.write(text.toByteArray(Charsets.UTF_8))
-        out.flush()
-        // The bytes, not just the name: a rename that lands before the data
-        // does is how a power cut turns an atomic write into an empty file.
-        runCatching { out.fd.sync() }
+    val tmp = tempOf(this)
+    try {
+        java.io.FileOutputStream(tmp).use { out ->
+            out.write(text.toByteArray(Charsets.UTF_8))
+            out.flush()
+            // The bytes, not just the name: a rename that lands before the data
+            // does is how a power cut turns an atomic write into an empty file.
+            runCatching { out.fd.sync() }
+        }
+        beforeReplace(tmp)
+        tmp.moveOver(this)
+    } catch (e: Throwable) {
+        if (!keepTempOnFailure) tmp.delete()
+        throw e
     }
-    beforeReplace(tmp)
-    tmp.moveOver(this)
 }
 
 /**
- * Move this file, already written whole, over [target] in one directory
- * operation: a finished download's `.part`, or the index's quarantine of a
- * file it cannot parse. Throws when the move cannot be made, and never
- * deletes [target] first.
- *
- * `ATOMIC_MOVE` is what says "entirely old or entirely new" on the
- * filesystems that can promise it; where it cannot be promised the plain
- * replace is still a single directory operation and is what every store here
- * used before this existed. `java.nio.file` is on every device the app
- * supports (minSdk 26), and the index has moved its files this way on devices
- * and on the NAS since 1.12.0.
+ * Delete this file and the temp sibling a write of it may have left (a move
+ * that failed, or a process stopped between the write and the move). For a
+ * store whose bytes must not outlive a clear: the hub's key file.
  */
-fun File.moveOver(target: File) {
-    runCatching {
+fun File.deleteWithTemp(): Boolean {
+    tempOf(this).delete()
+    return delete()
+}
+
+/** The one name a write's temp file has, so a clear can find what a write left. */
+private fun tempOf(f: File) = File(f.parentFile, "${f.name}.tmp")
+
+/**
+ * Move this file, already written whole, over [target]: a finished
+ * download's `.part`, the index's quarantine of a file it cannot parse, or
+ * [writeAtomically]'s temp file. Throws when the move cannot be made, and
+ * then [target] is what it was.
+ *
+ * `ATOMIC_MOVE` is one rename, which says "entirely old or entirely new" on
+ * the filesystems that can promise it. `java.nio.file` is on every device the
+ * app supports (minSdk 26), and the index has moved its files this way on
+ * devices and on the NAS since 1.12.0.
+ *
+ * Where the volume refuses it (some network mounts will not rename over a
+ * file that exists), the old document is first renamed aside to
+ * `<name>.old`, the new one takes the name, and the aside copy is deleted;
+ * if the new one cannot take the name, the old one is renamed back before
+ * this throws. Not the JDK's own non-atomic replace: `Files.move` with
+ * `REPLACE_EXISTING` alone deletes the target and then renames, on the JVM
+ * and on Android, so a rename that failed after it left no document at all.
+ * On such a volume the replace is two steps, and a crash between them leaves
+ * the old document as `<name>.old` rather than under its name - recoverable
+ * by hand, never deleted.
+ */
+fun File.moveOver(target: File) = moveOver(target) { from, to, atomic ->
+    if (atomic) {
         java.nio.file.Files.move(
-            toPath(), target.toPath(),
+            from.toPath(), to.toPath(),
             java.nio.file.StandardCopyOption.REPLACE_EXISTING,
             java.nio.file.StandardCopyOption.ATOMIC_MOVE
         )
-    }.getOrElse {
-        // Some filesystems cannot promise an atomic move across the same
-        // directory (and Android's older ones refuse the option outright).
-        // A plain replace is still one directory operation.
-        java.nio.file.Files.move(
-            toPath(), target.toPath(),
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING
-        )
+    } else {
+        // No REPLACE_EXISTING: every call below has made sure [to] is not
+        // there, so this is a plain rename and can delete nothing.
+        java.nio.file.Files.move(from.toPath(), to.toPath())
+    }
+}
+
+/** [moveOver] with the filesystem passed in, so a test can be a volume that refuses. */
+internal fun File.moveOver(target: File, move: (from: File, to: File, atomic: Boolean) -> Unit) {
+    val refused = runCatching { move(this, target, true) }.exceptionOrNull() ?: return
+    try {
+        if (!target.exists()) {
+            move(this, target, false)
+            return
+        }
+        val aside = File(target.parentFile, "${target.name}.old")
+        aside.delete()
+        move(target, aside, false)
+        try {
+            move(this, target, false)
+        } catch (e: Throwable) {
+            // Best effort: if this fails too, the old document is still
+            // whole under `<name>.old`, never gone.
+            runCatching { move(aside, target, false) }
+            throw e
+        }
+        aside.delete()
+    } catch (e: Throwable) {
+        e.addSuppressed(refused)
+        throw e
     }
 }

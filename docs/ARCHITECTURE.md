@@ -330,8 +330,9 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                                           stop after two failures in a row
 ├── AtomicWrite.kt        writeAtomically / moveOver - temp file, fsync, atomic
 │                         move; bytes a store cannot parse kept as
-│                         <name>.unreadable when it asks. The one way any file
-│                         in the product is written whole (guard 107)
+│                         <name>.unreadable when it asks. The one way a
+│                         document a store reads back is written whole (guard
+│                         107); thumbnails, subtitles and the APK stream past it
 ├── ConfigFile.kt         config.json on disk for both faces: the store's lock, the
 │                         one strip and write, damaged bytes kept as
 │                         config.json.unreadable, the merge's not-a-config and
