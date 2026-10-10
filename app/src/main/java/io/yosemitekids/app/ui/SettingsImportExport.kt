@@ -95,16 +95,24 @@ internal fun ExportSection(
     }
 
     pendingRestore?.let { (text, summary) ->
-        val when_ = if (summary.exportedAt > 0) {
+        val date = { at: Long ->
             java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault())
-                .format(java.util.Date(summary.exportedAt))
-        } else "an unknown date"
+                .format(java.util.Date(at))
+        }
+        val when_ = if (summary.exportedAt > 0) date(summary.exportedAt) else "an unknown date"
+        // A stand-in a hub handed out while it could not read its own file
+        // is dated by its settings, not by its download, or "made today"
+        // would sit over rules days older and the console would disagree.
+        val made = summary.versionAt?.let {
+            "This file holds the last settings a hub could read, from ${date(it)} " +
+                "(downloaded $when_)"
+        } ?: "Made $when_"
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
             title = { Text("Restore this backup?") },
             text = {
                 Text(
-                    "Made $when_: ${summary.channels} channel(s)/playlist(s), " +
+                    "$made: ${summary.channels} channel(s)/playlist(s), " +
                         "${summary.kids} kid profile(s), ${summary.verdicts} AI verdict(s). " +
                         "This phone's channels, kids, rules, blocks and safe-list will be " +
                         "replaced by the backup; watch history and favorites are merged in. " +

@@ -19,12 +19,23 @@ object Backup {
     private const val KIND = BackupFile.KIND
     private const val LEGACY_KIND = BackupFile.LEGACY_KIND
 
-    data class Summary(val channels: Int, val kids: Int, val verdicts: Int, val exportedAt: Long)
+    data class Summary(
+        val channels: Int,
+        val kids: Int,
+        val verdicts: Int,
+        val exportedAt: Long,
+        /**
+         * When the settings inside were taken, for a stand-in a hub handed out
+         * while it could not read its own file (`BackupFile.versionAt`); null
+         * for an ordinary file. The dialog dates the settings by this, never
+         * by [exportedAt], which is then only when the file was downloaded.
+         */
+        val versionAt: Long? = null
+    )
 
     fun export(context: Context): String {
         val app = context.applicationContext
-        val store = ConfigStore(app)
-        val config = store.load()
+        val config = configToBackUp(ConfigStore(app))
         return JSONObject()
             .put("kind", KIND)
             .put("schema", SCHEMA)
@@ -61,6 +72,26 @@ object Backup {
 
     private const val LAST_EXPORT_AT = "last_export_at"
 
+    /**
+     * The settings a backup may carry, or a throw a parent can read.
+     *
+     * A store that cannot read its file serves an empty family (a fresh
+     * store has no last good copy), and a backup of that reported success
+     * while holding no channels, no kids and no rules: the file a parent
+     * keeps for the day the phone is gone, and one that wipes the family
+     * when it is restored. The hub refuses the same way for the same reason
+     * (a 503 when nothing it holds reads, and a 404 before anything was
+     * written, never an empty envelope).
+     */
+    internal fun configToBackUp(store: ConfigStore): Whitelist {
+        val config = store.load()
+        check(!store.degraded) {
+            "this phone can't read its settings file, so the backup would have no channels, " +
+                "kids or rules in it. Pull the settings from a kid device to repair it, then back up"
+        }
+        return config
+    }
+
     /** What a file holds, before committing to it — for the confirm dialog. */
     fun inspect(json: String): Result<Summary> = runCatching {
         val root = parse(json)
@@ -69,7 +100,8 @@ object Backup {
             channels = config.sources.size,
             kids = config.profiles.size,
             verdicts = root.optJSONObject("verdicts")?.length() ?: 0,
-            exportedAt = root.optLong("exportedAt", 0L)
+            exportedAt = root.optLong("exportedAt", 0L),
+            versionAt = BackupFile.versionAt(root)
         )
     }
 

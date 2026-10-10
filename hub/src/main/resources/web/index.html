@@ -3837,8 +3837,17 @@
           err.textContent = "That file is not a Yosemite Kids backup.";
           return;
         }
+        // A stand-in a hub handed out while it could not read its own file
+        // says when its settings were taken (BackupFile.versionAt). The
+        // phone's restore dialog dates it the same way, so neither face calls
+        // days-old rules today's.
+        var standIn = typeof doc.versionAt === "number" && doc.versionAt > 0
+          ? "This file holds the last settings a hub could read, from " +
+            new Date(doc.versionAt).toLocaleString() + ". Anything changed since then " +
+            "is replaced too.\n\n"
+          : "";
         if (!window.confirm(
-          "Restore every setting on this hub from " + chosen.name + "?\n\n" +
+          "Restore every setting on this hub from " + chosen.name + "?\n\n" + standIn +
           "Channels, kids, rules and blocked times are replaced, here and then " +
           "on every device. The version history below keeps what is there now."
         )) return;

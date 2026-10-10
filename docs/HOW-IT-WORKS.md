@@ -404,7 +404,11 @@ already carries it. Per peer:
   `applyArrived` (every kid's enforcer mirror, rewritten from the file first;
   config-carried grants applied idempotently by id; the peer usage mirror;
   the kid's "your rules moved" pill), then push back when
-  `changed || peerBehind`. A peer with no `syncV` (legacy) → push whole if its
+  `changed || peerBehind`, or when the peer served another key or none and is
+  judged on the full form (`keyBehind && !secretless`): the key is stripped
+  before the merge compares, so neither flag sees a TV missing only the key,
+  or tied with this phone on the `ai` stamp and holding the other one. A peer
+  with no `syncV` (legacy) → push whole if its
   `updatedAt` is older, else leave it for the parent.
 
 After the loop: the master election against the peers that *answered this
@@ -853,7 +857,7 @@ this is the table nobody had.
 | An orphaned `profileIds` | **closed** (Reserved), everywhere: every stamped write and every merge, by one rule | empty means everyone, so widening a list a removed kid owned shows a sibling what was not meant for them | `KidRefs`, `ConfigStamp.stamped`, `ConfigMerge.scrubReferences` |
 | A channel with an empty cache | **shown** | a cold channel must appear on first launch | `MainViewModel.visibleSources` |
 | A download no source on this device holds | **shown** on the offline shelf | the parent approved it, as they did a sideloaded file; a sibling's download is placed by video id and hidden | `MainViewModel.visibleDownloads`, `KidReach.siblingsOnly` |
-| An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read. On a device, a save made from the last good copy or a push adopted whole keeps the bytes the same way, because the write that keeps them is the hub's too. A backup download on that hub hands out the restore's stand-in, marked `versionAt`, and answers 503 with a reason when nothing reads | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore`, `ConfigFile.commit`, `HubVersions.backupSource` |
+| An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read. On a device, a save made from the last good copy or a push adopted whole keeps the bytes the same way, because the write that keeps them is the hub's too. A backup download on that hub hands out the restore's stand-in, marked `versionAt`, and answers 503 with a reason when nothing reads; both faces' restore confirms date a stand-in by `versionAt` (`BackupFile.versionAt`), never by its download. A phone's Back up on a damaged file refuses with a reason instead of writing an empty family | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore`, `ConfigFile.commit`, `HubVersions.backupSource` |
 | A `devices.json` or `browsers.json` that does not parse | **read as empty**, and the next write keeps the damaged bytes as `<name>.unreadable` before it replaces them | refusing to write would lock a parent out of the hub they are recovering; the copy is what a hand edit one comma from readable needs | `HubTokens.write`, `HubBrowsers.write`, `writeAtomically(keepUnreadable)` |
 | A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
@@ -922,7 +926,9 @@ Lose the volume and `config.json` refills from the first device that syncs;
 token re-elects the master; the browser's state has no second copy anywhere.
 `GET /api/backup` carries the config only; on a hub that cannot read its
 `config.json` it carries the newest version in `versions/` that still reads,
-marked `versionAt`, and with none it answers 503 with a reason, never a 500. A kid's browser sitting and the
+marked `versionAt`, and with none it answers 503 with a reason, never a 500.
+A restore on either face dates such a file by `versionAt`, so "made today"
+never sits over rules days older. A kid's browser sitting and the
 unsettled seconds live in memory only (`HubWatchMeter`), so a restart is a
 fresh sitting.
 

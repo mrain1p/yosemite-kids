@@ -58,6 +58,10 @@ class BackupFileTest {
         assertEquals(5L, JSONObject(stale).getLong(BackupFile.VERSION_AT))
         assertEquals(BackupFile.SCHEMA, JSONObject(stale).getInt("schema"))
         assertEquals(BackupFile.configIn(plain), BackupFile.configIn(stale))
+        // The one reading every restore dates a file by: a stand-in's
+        // exportedAt is only when it was downloaded.
+        assertEquals(5L, BackupFile.versionAt(JSONObject(stale)))
+        assertNull(BackupFile.versionAt(JSONObject(plain)))
     }
 
     @Test

@@ -394,7 +394,13 @@ class ConfigStore internal constructor(
          * written, but a redraw, a rewrite of every kid's mirror and a push
          * back are not owed for them.
          */
-        val changed: Boolean
+        val changed: Boolean,
+        /**
+         * The peer served another key than the one this device now holds, or
+         * none (`ConfigMerge.Result.keyBehind`). Neither flag above sees the
+         * key, so without this a peer missing only the key was never sent it.
+         */
+        val keyBehind: Boolean = false
     )
 
     /**
@@ -441,7 +447,8 @@ class ConfigStore internal constructor(
                     // re-push of identical rules always writes, and calling
                     // that news redrew the screen, rewrote every mirror and
                     // pushed back on every sweep from every peer.
-                    changed = m.changed
+                    changed = m.changed,
+                    keyBehind = m.result.keyBehind
                 )
             }
         }.getOrElse { e ->

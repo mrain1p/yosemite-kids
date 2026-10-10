@@ -1,10 +1,16 @@
 package io.yosemitekids.app
 
 import io.yosemitekids.app.data.Backup
+import io.yosemitekids.app.data.BackupFile
+import io.yosemitekids.app.data.ConfigStore
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 /**
  * The backup file's shape check and summary — the parts that don't need a
@@ -12,6 +18,9 @@ import org.junit.Test
  * each covered by its own store tests.
  */
 class BackupBundleTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
 
     private fun bundle(
         kind: String = "yosemite-kids-backup",
@@ -36,7 +45,33 @@ class BackupBundleTest {
         assertEquals(1, s.kids)
         assertEquals(1, s.verdicts)
         assertEquals(1_756_771_200_000L, s.exportedAt)
+        assertNull("an ordinary file is not a stand-in", s.versionAt)
     }
+
+    @Test
+    fun aHubStandInIsDatedByItsSettingsNotItsDownload() {
+        // The file a hub hands out while it cannot read its own config.json:
+        // the dialog must say when the settings inside were taken.
+        val standIn = JSONObject(bundle()).put(BackupFile.VERSION_AT, 1_756_500_000_000L).toString()
+        val s = Backup.inspect(standIn).getOrThrow()
+        assertEquals(1_756_500_000_000L, s.versionAt)
+        assertEquals("the download time is still read", 1_756_771_200_000L, s.exportedAt)
+    }
+
+    @Test
+    fun aPhoneThatCannotReadItsSettingsRefusesToBackUp() {
+        // A fresh store on a damaged file serves an empty family, and a backup
+        // of that reported success while holding no channels, kids or rules.
+        val f = File(tmp.root, "config.json").apply { writeText("{not json") }
+        val r = runCatching { Backup.configToBackUp(ConfigStore(f)) }
+        assertTrue("refused", r.isFailure)
+        assertTrue(r.exceptionOrNull()!!.message!!.contains("can't read its settings file"))
+
+        f.writeText(bundleConfig)
+        assertEquals("a readable file backs up", 2, Backup.configToBackUp(ConfigStore(f)).sources.size)
+    }
+
+    private val bundleConfig = JSONObject(bundle()).getJSONObject("config").toString()
 
     @Test
     fun rejectsSomethingThatIsNotABackup() {

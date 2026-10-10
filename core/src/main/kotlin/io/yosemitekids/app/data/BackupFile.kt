@@ -30,9 +30,21 @@ object BackupFile {
     /**
      * Set only on a file the hub handed out while it could not read its own
      * config.json: when the version of the settings inside was taken. Read
-     * by the console, to say the file is older than the hub's last state.
+     * by the console, to say the file is older than the hub's last state,
+     * and by every restore that dates a file ([versionAt]).
      */
     const val VERSION_AT = "versionAt"
+
+    /**
+     * When the settings in a stand-in were taken, or null for an ordinary
+     * file. A restore must date a file by this when it is there: a stand-in's
+     * `exportedAt` is when it was downloaded, which can be days after the
+     * settings inside, and a dialog saying "made today" over three-day-old
+     * rules is how a parent rolls the family back without knowing. One
+     * reading, here, so no face can date a stand-in by its download.
+     */
+    fun versionAt(envelope: JSONObject): Long? =
+        envelope.optLong(VERSION_AT, 0L).takeIf { it > 0L }
 
     /**
      * Wrap a config document for download. [config] travels verbatim, sync
@@ -44,7 +56,8 @@ object BackupFile {
      * taken at that instant (`HubVersions.backupSource`). It is written only
      * when given, and it changes nothing a reader must understand: an older
      * build ignores a field it does not know, and the `config` inside is an
-     * ordinary document. So [SCHEMA] stays 1.
+     * ordinary document. So [SCHEMA] stays 1. A build that dates a file
+     * reads it through [versionAt].
      */
     fun wrap(config: String, at: Long, app: String, versionAt: Long? = null): String = JSONObject()
         .put("kind", KIND)
