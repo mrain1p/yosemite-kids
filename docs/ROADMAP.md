@@ -1648,6 +1648,31 @@ phone can. The parent keypad shows "▲▼ choose a row · ◀ / OK / ▶ pick t
 number" and a teal row cursor on a phone, which has no d-pad and is the only
 face the pad is drawn on (moved here from 10.6).
 
+**Landed so far** (f1ec833, 1832c22, 3073aad, a9c425f). The words:
+`SettingsLines` in `:core` builds the parent's sentences from state (the
+pause states and dialog, the root rows' lines, the sync verdict, the rate,
+age and grant words), and `SettingsScalars` gives each loose settings scalar
+its own change-log line and code ("turned autoplay off"), so the stamper's
+five-minute fold cannot swallow a second switch; a save moving more than
+three is one line naming the count, a pause says itself, and a settings
+collision names what it replaced. The phone: every pause asks how long in
+one dialog (`PauseChoiceDialog`), so the kid card's "Turn off watching" no
+longer pauses straight to midnight and then says midnight for a pause with
+no end; the whole kid card opens the kid's page; the screening tile says On
+or Off and its row says what is held and what was blocked; the Devices
+footer leads with "Same on every device" or names who differs, over the
+keyless fingerprint every face now displays; the PIN pad says what it
+protects, has a delete key, shows its d-pad cursor and hint only after a
+d-pad key, and offers "Forgot the PIN?" through the phone's own screen lock;
+the add sheet's rows have icon tiles, and the rate chips come from core's
+list with what they do said over them. The channel list also reads the tile
+cache once on its own, so a labelled channel shows its art. Still to come:
+the drag-handle reorder and Hide switches, and the console's half (its words
+from the same `SettingsLines`, the open-ended pause, the two-pane layout,
+browser names, the mark, token copy). Deliberately left: no PIN reset, since
+wiping the PIN would mean wiping what it guards; "Forgot" offers the screen
+lock, or on a phone with none says to set one.
+
 ### 10.11 The browser face, brought level
 
 The one face Apple devices get, and the weakest in the walk: emoji tab
