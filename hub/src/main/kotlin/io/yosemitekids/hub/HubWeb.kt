@@ -402,7 +402,7 @@ object HubWeb {
             )
             // The document itself, minus its bookkeeping. The page renders from
             // this, so a control is only ever as stale as the last fetch.
-            .put("config", withoutCredentials(raw.apply { remove("sync") }))
+            .put("config", pauseByName(withoutCredentials(raw.apply { remove("sync") })))
             // Which is why the feed is lifted out first: it lives inside that
             // bookkeeping, and until now nothing rendered it anywhere but the
             // phone. See [changesJson].
@@ -1033,6 +1033,30 @@ object HubWeb {
     internal const val PAUSE_MAX_AHEAD_MS = 36L * 60 * 60 * 1000
 
     /**
+     * The open-ended pause as the console is handed it: `pausedOpen: true` in
+     * place of `pausedUntil`, on the family's limits and on every kid's.
+     *
+     * [PAUSE_UNTIL_RESUMED] is Long.MAX_VALUE, which a browser cannot hold:
+     * it reads 9223372036854776000 and sends that back with every edit that
+     * copies a kid's limits, which [refuseDistantPauses] has to catch. So the
+     * state travels by name, as it already did on `/api/devices`, and the
+     * patch path turns the name back into the sentinel (guard 100). A timed
+     * pause keeps its number: an instant a browser holds exactly.
+     */
+    private fun pauseByName(view: JSONObject): JSONObject {
+        fun named(limits: JSONObject?) {
+            if (limits?.opt("pausedUntil") == PAUSE_UNTIL_RESUMED) {
+                limits.remove("pausedUntil")
+                limits.put("pausedOpen", true)
+            }
+        }
+        named(view.optJSONObject("limits"))
+        val kids = view.optJSONArray("profiles") ?: return view
+        for (i in 0 until kids.length()) named(kids.optJSONObject(i)?.optJSONObject("limits"))
+        return view
+    }
+
+    /**
      * Refuse a pause the browser has just pushed further out than
      * [PAUSE_MAX_AHEAD_MS], and leave every other pause exactly as it was.
      *
@@ -1050,8 +1074,25 @@ object HubWeb {
     private fun refuseDistantPauses(doc: JSONObject, current: Whitelist, now: Long) {
         fun keep(limits: JSONObject?, was: Long?) {
             limits ?: return
+            // The name the view hands out (pauseByName) comes back as the
+            // sentinel, and never reaches the document as a key of its own.
+            if (limits.optBoolean("pausedOpen", false)) limits.put("pausedUntil", PAUSE_UNTIL_RESUMED)
+            limits.remove("pausedOpen")
             if (!limits.has("pausedUntil")) return
-            val until = limits.optLong("pausedUntil", 0L)
+            val sent = limits.opt("pausedUntil")
+            // A number no Long holds is the sentinel as a browser spells it:
+            // JavaScript prints Long.MAX_VALUE as 9223372036854776000, and
+            // org.json hands that back as a BigInteger whose longValue() is
+            // -9223372036854775616 (probed: optLong reads the wrapped value).
+            // Read as an instant it was a pause that had lapsed, so a console
+            // cached before pausedOpen lifted every open-ended pause with a
+            // rename. It keeps what is stored instead, and a null removes.
+            if (sent == JSONObject.NULL) { limits.remove("pausedUntil"); return }
+            if (sent !is Int && sent !is Long) {
+                if (was == null) limits.remove("pausedUntil") else limits.put("pausedUntil", was)
+                return
+            }
+            val until = (sent as Number).toLong()
             // The open-ended pause is a NAMED state, not a mistyped instant:
             // it is the one value past the horizon this is allowed to carry,
             // and refusing it would make the console the one face that cannot

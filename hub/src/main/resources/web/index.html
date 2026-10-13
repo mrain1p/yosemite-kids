@@ -1253,6 +1253,12 @@
     return d.getTime();
   }
 
+  /** A limits object's pause as an instant; the open-ended one arrives by name (HubWeb.pauseByName). */
+  function pauseOf(lim) {
+    lim = lim || {};
+    return lim.pausedOpen ? Infinity : lim.pausedUntil;
+  }
+
   function pauseRow(sub, until, commit) {
     var c = controlById("rules-pause");
     var active = until != null && until > Date.now();
@@ -1704,9 +1710,10 @@
     );
     everyone.appendChild(pauseRow(
       "Every kid, every device.",
-      (cfg().limits || {}).pausedUntil,
+      pauseOf(cfg().limits),
       function (until) {
         var lim = Object.assign({}, cfg().limits || {});
+        delete lim.pausedOpen;
         if (until === null) delete lim.pausedUntil; else lim.pausedUntil = until;
         return patch({ limits: lim });
       }
@@ -1757,7 +1764,7 @@
     // First, because until it is set this kid cannot watch in a browser at
     // all, whatever the rest of the line says.
     var zone = (todayFor(k.id) || {}).needsHomeZone ? "Needs your home time zone" : null;
-    if ((lim.pausedUntil || 0) > Date.now()) return zone ? zone + " · Paused until midnight" : "Paused until midnight";
+    if (lim.pausedOpen || (lim.pausedUntil || 0) > Date.now()) return zone ? zone + " · Paused until midnight" : "Paused until midnight";
     var parts = zone ? [zone] : [];
     if (lim.session) parts.push(lim.session + " min a sitting");
     if (lim.weekdaySessions || lim.weekendSessions) {
@@ -2060,9 +2067,10 @@
     var tonight = card("Tonight", null);
     tonight.appendChild(pauseRow(
       "Stops " + (k.name || "this kid") + " on every device.",
-      (k.limits || {}).pausedUntil,
+      pauseOf(k.limits),
       function (until) {
         return patch({ profiles: withLimits(idx, function (lim) {
+          delete lim.pausedOpen;
           if (until === null) delete lim.pausedUntil; else lim.pausedUntil = until;
         }) });
       }

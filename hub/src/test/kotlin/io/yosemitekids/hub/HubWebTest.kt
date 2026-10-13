@@ -9,6 +9,8 @@ import io.yosemitekids.app.data.EnrolmentToken
 
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigMerge
+import io.yosemitekids.app.data.ConfigStamp
+import io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
 import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Page
 import io.yosemitekids.app.data.SettingsSurface
@@ -470,6 +472,87 @@ class HubWebTest {
 
         post("/api/config", JSONObject().put("sponsorSkip", false).toString(), session)
         assertEquals(far, store.load().limits.pausedUntilMillis)
+    }
+
+    // --- the open-ended pause, through a browser ---------------------------
+
+    /** Ada, paused until a grown-up turns it back on, in a family paused the same way. */
+    private fun seedOpenPause() {
+        store.edit("test", clock) {
+            it.copy(
+                limits = it.limits.copy(pausedUntilMillis = PAUSE_UNTIL_RESUMED),
+                profiles = listOf(
+                    io.yosemitekids.app.data.Profile(
+                        id = "11111111", name = "Ada",
+                        limits = io.yosemitekids.app.data.Limits(pausedUntilMillis = PAUSE_UNTIL_RESUMED)
+                    )
+                )
+            )
+        }
+    }
+
+    @Test
+    fun aConsoleEditKeepsAnOpenEndedPause() {
+        // What a console from before pausedOpen sends back: the limits it was
+        // handed, with Long.MAX_VALUE as JavaScript prints it. org.json reads
+        // that as a BigInteger whose long value wraps negative, which read as
+        // a lapsed pause: a rename lifted the pause, stamped the lift and
+        // pushed it to every device.
+        seedOpenPause()
+        val stamp = store.load().sync.at[ConfigStamp.kidPause("11111111")]
+        val session = signIn()!!
+        val js = "9223372036854776000"
+        val body = """{"limits":{"pausedUntil":$js},""" +
+            """"profiles":[{"id":"11111111","name":"Ada Lovelace","limits":{"pausedUntil":$js}}]}"""
+        assertEquals(200, post("/api/config", body, session).first)
+
+        val after = store.load()
+        assertEquals("the rename lands", "Ada Lovelace", after.profiles.single().name)
+        assertEquals(PAUSE_UNTIL_RESUMED, after.profiles.single().limits.pausedUntilMillis)
+        assertEquals(PAUSE_UNTIL_RESUMED, after.limits.pausedUntilMillis)
+        assertEquals(
+            "a pause nobody touched is not stamped as an edit",
+            stamp, after.sync.at[ConfigStamp.kidPause("11111111")]
+        )
+    }
+
+    @Test
+    fun theConsoleSeesAnOpenPauseByName() {
+        seedOpenPause()
+        val tonight = clock + 3_600_000
+        store.edit("test", clock) { it.copy(limits = it.limits.copy(pausedUntilMillis = tonight)) }
+
+        val config = JSONObject(HubWeb.state(store, tokens, "/data", clock)).getJSONObject("config")
+        val ada = config.getJSONArray("profiles").getJSONObject(0).getJSONObject("limits")
+        assertTrue("the open-ended pause travels by name", ada.optBoolean("pausedOpen"))
+        assertFalse("never as a number a browser would round", ada.has("pausedUntil"))
+        val family = config.getJSONObject("limits")
+        assertEquals("a timed pause keeps its number", tonight, family.getLong("pausedUntil"))
+        assertFalse(family.has("pausedOpen"))
+    }
+
+    @Test
+    fun aPatchNamingAnOpenPauseKeepsTheSentinel() {
+        seedOpenPause()
+        val before = store.load().sync.at
+        val session = signIn()!!
+        // As the console sends a kid back: the profile it was handed, which
+        // names the pause rather than numbering it.
+        fun named(): String {
+            val kids = JSONObject(ConfigJson.toJson(store.load())).getJSONArray("profiles")
+            kids.getJSONObject(0).getJSONObject("limits").apply { remove("pausedUntil"); put("pausedOpen", true) }
+            return JSONObject().put("profiles", kids).toString()
+        }
+        assertEquals(200, post("/api/config", named(), session).first)
+        assertEquals(PAUSE_UNTIL_RESUMED, store.load().profiles.single().limits.pausedUntilMillis)
+        assertEquals("an edit that changed nothing stamps nothing", before, store.load().sync.at)
+
+        // And from no pause at all, the name sets it.
+        store.edit("test", clock) {
+            it.copy(profiles = it.profiles.map { p -> p.copy(limits = p.limits.copy(pausedUntilMillis = null)) })
+        }
+        post("/api/config", named(), session)
+        assertEquals(PAUSE_UNTIL_RESUMED, store.load().profiles.single().limits.pausedUntilMillis)
     }
 
     // --- editing plain config ---------------------------------------------
