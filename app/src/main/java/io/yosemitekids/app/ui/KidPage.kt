@@ -56,6 +56,7 @@ import io.yosemitekids.app.data.PROFILE_COLORS
 import io.yosemitekids.app.data.PairingStore
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SettingsSurface
+import io.yosemitekids.app.data.SettingsLines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -195,7 +196,7 @@ internal fun KidPage(
                     Text("Age", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "The AI screener judges videos against it",
+                        SettingsLines.AGE_HINT,
                         style = MaterialTheme.typography.bodySmall
                             .copy(fontSize = 12.sp, lineHeight = 17.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -217,10 +218,10 @@ internal fun KidPage(
                 // The rules' own keypad, told to count years instead of
                 // minutes — the same three taps a parent already knows.
                 ExactMinutesDialog(
-                    title = "Age", initial = age ?: 7, min = 2, max = 16, allowOff = true,
+                    title = "Age", initial = age ?: 7, min = SettingsLines.KID_AGES.first, max = SettingsLines.KID_AGES.last, allowOff = true,
                     onDismiss = { editingAge = false },
                     onPick = { editingAge = false; age = it },
-                    unit = "", hint = "2–16 years", offLabel = "Not set"
+                    unit = "", hint = "${SettingsLines.KID_AGES.first}–${SettingsLines.KID_AGES.last} years", offLabel = "Not set"
                 )
             }
             SettingsDivider()
@@ -460,7 +461,7 @@ internal fun KidPage(
                 SettingsDivider()
                 PauseTodayRow(
                     pausedUntil = limits.pausedUntilMillis,
-                    subject = PauseSubject.Kid(built.name),
+                    who = SettingsLines.PauseFor.Kid(built.name),
                     onChanged = { until -> limits = limits.copy(pausedUntilMillis = until) }
                 )
             }

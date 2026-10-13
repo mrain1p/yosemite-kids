@@ -40,6 +40,7 @@ import io.yosemitekids.app.data.TimeWindows
 import io.yosemitekids.app.data.WEEKDAYS
 import kotlinx.coroutines.launch
 import io.yosemitekids.app.data.Budget
+import io.yosemitekids.app.data.SettingsLines
 import io.yosemitekids.app.data.timeMultiplierLabel
 
 // --- Screen time ------------------------------------------------------------
@@ -1087,8 +1088,7 @@ internal fun GrantTimeSection(
         // Where the minutes go, in plain words: the tap is in the family config
         // now, so every device gets it by the same path as every rule.
         Text(
-            "Reaches every device: awake ones right away, asleep ones within " +
-                "fifteen minutes of waking, through the hub if there is one.",
+            SettingsLines.GRANT_REACH,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1156,87 +1156,49 @@ private fun BonusChip(
 private data class GrantReceipt(val text: String, val at: Long = System.currentTimeMillis())
 
 /**
- * Who or what a pause is about.
- *
- * Three subjects, three different claims, and the words differ in more than a
- * name: "stops on every device" is true of the first two and false of the
- * third, which is the whole point of the third. A pair of nullable name
- * strings would let a caller set both, which nobody would ever mean.
+ * The dialog that asks how long a pause lasts, for [who]: every kid, one kid,
+ * or one screen ([SettingsLines.PauseFor]). Asked rather than assumed. Until
+ * midnight is the common case and stays the default action; "until I turn it
+ * back on" is the one with no hour attached to it — *no screens until we have
+ * talked about this* — and a parent who means that should not have it quietly
+ * expire overnight. The words are SettingsLines', so the switch on a kid's
+ * page, the button on the root's kid card and the family switch ask alike.
  */
-internal sealed interface PauseSubject {
-    /** Every kid, every screen. */
-    data object Everyone : PauseSubject
-
-    /** One child, wherever they go. */
-    data class Kid(val name: String) : PauseSubject
-
-    /**
-     * One screen, whoever sits at it — the television in the lounge goes off
-     * for the evening without touching anybody's rules.
-     */
-    data class Device(val name: String) : PauseSubject
-}
-
-/** The row's heading for a subject. */
-private fun PauseSubject.heading(): String = when (this) {
-    PauseSubject.Everyone -> ctl("rules-pause").label
-    is PauseSubject.Kid -> "Turn off $name's watching"
-    is PauseSubject.Device -> "Turn off watching here"
-}
-
-/** The dialog's title. */
-private fun PauseSubject.dialogTitle(): String = when (this) {
-    PauseSubject.Everyone -> "Turn off watching"
-    is PauseSubject.Kid -> "Turn off $name's watching"
-    is PauseSubject.Device -> "Turn off watching on $name"
-}
-
-/** What the pause will actually do, which is not the same for all three. */
-private fun PauseSubject.dialogBody(): String = when (this) {
-    PauseSubject.Everyone, is PauseSubject.Kid ->
-        "Watching stops right away on every device. Choose when it comes back."
-    is PauseSubject.Device ->
-        "Watching stops on $name only. Other devices carry on, and nobody's " +
-            "rules change. Choose when it comes back."
+@Composable
+internal fun PauseChoiceDialog(who: SettingsLines.PauseFor, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(SettingsLines.pauseTitle(who)) },
+        text = { Text(SettingsLines.pauseBody(who)) },
+        confirmButton = {
+            TextButton(onClick = { onPick(io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED) }) {
+                Text(SettingsLines.PAUSE_OPEN)
+            }
+        },
+        dismissButton = {
+            Button(onClick = { onPick(endOfToday()) }) { Text(SettingsLines.PAUSE_TONIGHT) }
+        }
+    )
 }
 
 /**
- * Parent timeout: one switch turns watching off for [subject] (every kid, one
- * kid, or one screen; see [PauseSubject]), effective immediately — the
- * guard's next tick stops a playing video. Two lengths and no more: until
- * midnight, the default, or until a parent turns it back on
- * (`PAUSE_UNTIL_RESUMED`). The small dialog asks which because the second has
- * no hour attached to it. The switch back is the undo.
+ * Parent timeout: one switch turns watching off for [who] (every kid, one
+ * kid, or one screen), effective immediately — the guard's next tick stops a
+ * playing video. Two lengths and no more: until midnight, the default, or
+ * until a parent turns it back on (`PAUSE_UNTIL_RESUMED`), asked by
+ * [PauseChoiceDialog]. The switch back is the undo.
  */
 @Composable
 internal fun PauseTodayRow(
     pausedUntil: Long?,
-    subject: PauseSubject = PauseSubject.Everyone,
+    who: SettingsLines.PauseFor = SettingsLines.PauseFor.Everyone,
     onChanged: (Long?) -> Unit
 ) {
-    val active = pausedUntil != null && pausedUntil > System.currentTimeMillis()
-    val openEnded = pausedUntil == io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
+    val state = SettingsLines.pauseState(pausedUntil, System.currentTimeMillis())
+    val active = state != null
     var asking by remember { mutableStateOf(false) }
     if (asking) {
-        // Asked rather than assumed. Until midnight is the common case and
-        // stays the default action; "until I turn it back on" is the one with
-        // no hour attached to it — *no screens until we have talked about
-        // this* — and a parent who means that should not have it quietly
-        // expire overnight.
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text(subject.dialogTitle()) },
-            text = { Text(subject.dialogBody()) },
-            confirmButton = {
-                TextButton(onClick = {
-                    asking = false
-                    onChanged(io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED)
-                }) { Text("Until I turn it back on") }
-            },
-            dismissButton = {
-                Button(onClick = { asking = false; onChanged(endOfToday()) }) { Text("Until midnight") }
-            }
-        )
+        PauseChoiceDialog(who, onDismiss = { asking = false }) { until -> asking = false; onChanged(until) }
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1247,18 +1209,15 @@ internal fun PauseTodayRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                subject.heading(),
+                SettingsLines.pauseHeading(who),
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                // The root card's own wording for the same state, so the two
-                // places a parent can read it cannot drift.
-                when {
-                    active && openEnded -> "Paused until you turn it back on"
-                    active -> "Paused until midnight"
-                    else -> "Until midnight, or until you turn it back on"
-                },
+                // The root card's own wording for the same state (both ask
+                // SettingsLines), so the places a parent can read it cannot
+                // drift — the card once said midnight for a pause with no end.
+                state ?: SettingsLines.PAUSE_IDLE,
                 style = MaterialTheme.typography.bodySmall
                     .copy(fontSize = 12.sp, lineHeight = 17.sp),
                 color = if (active) MaterialTheme.colorScheme.primary

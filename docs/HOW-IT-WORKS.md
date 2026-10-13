@@ -403,6 +403,17 @@ hub a day out would otherwise be claimed every quarter hour); the index pull
 from any hub (`X-Index-Pull: 1` is what arms the hub); the watch-ledger trade,
 last, because it must never delay the config.
 
+What a parent reads is not what the sweep compares. Every face *displays*
+the keyless fingerprint (the phone's Devices footer, a TV's ⚙ screen, the
+hub, which never holds the key in its file), so an in-step phone holding the
+AI key and the hub show one number; the phone and the TV used to display the
+keyed one, which differed from an in-step hub exactly when screening was on.
+The phone's footer leads with the answer rather than the number:
+`SettingsLines.syncVerdict` over what the last sweep left in `DeviceFleet`
+("Same on every device", "Different on Lounge TV — it catches up…", or the
+devices that did not answer, named), judged by the rule the root's tile
+counts with.
+
 ### 4d. Push is delivery; every timer is a backstop — except where it isn't
 
 The `ConfigSync` and `UsageSync` KDocs state the discipline in those words, and
@@ -807,6 +818,15 @@ family, kid and per-device pauses to the latest (on `:app` always through
 `limitsHere`, guard 80); `ScreenTime`, the engine over `TimeWindows` and
 `Budget` (guard 84); `Grants`; `FamilyDay`; `KidWords`, the one vocabulary
 (guard 51).
+
+A parent's pause has two lengths: until midnight, or until a grown-up turns
+it back on (`PAUSE_UNTIL_RESUMED`). On the phone every control that sets one
+asks which, in one dialog and one set of words (`PauseChoiceDialog` over
+`SettingsLines`): the family switch under *Everyone at once*, a kid's card on
+the root and their page, and a device's page. The kid card used to pause
+straight to midnight, and then said "Paused until midnight" even for a pause
+with no end. The console still offers midnight only, and says "Paused until
+midnight" for both (`ROADMAP.md` §10.10).
 
 **Rules live on a kid once one exists.** `limitsFor` reads a kid's own
 limits as soon as the profile resolves, so the family block is dead then

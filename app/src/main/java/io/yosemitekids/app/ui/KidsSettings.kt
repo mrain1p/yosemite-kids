@@ -45,6 +45,7 @@ import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.PROFILE_COLORS
 import io.yosemitekids.app.data.Profile
+import io.yosemitekids.app.data.SettingsLines
 
 // ---------------------------------------------------------------------------
 // The "Kids" list of the parent settings, plus the small per-kid widgets
@@ -189,10 +190,10 @@ internal fun FirstKidCard(onAdd: (Profile) -> Unit) {
         }
         if (editingAge) {
             ExactMinutesDialog(
-                title = "Age", initial = age ?: 7, min = 2, max = 16, allowOff = true,
+                title = "Age", initial = age ?: 7, min = SettingsLines.KID_AGES.first, max = SettingsLines.KID_AGES.last, allowOff = true,
                 onDismiss = { editingAge = false },
                 onPick = { editingAge = false; age = it },
-                unit = "", hint = "2–16 years", offLabel = "Not set"
+                unit = "", hint = "${SettingsLines.KID_AGES.first}–${SettingsLines.KID_AGES.last} years", offLabel = "Not set"
             )
         }
         Row(

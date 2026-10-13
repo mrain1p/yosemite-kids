@@ -22,6 +22,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -332,7 +335,10 @@ internal fun PairingPanel(configStore: ConfigStore, tv: Boolean = false) {
         while (true) {
             val snapshot = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 listOf(
-                    ConfigJson.fingerprint(configStore.load()),
+                    // Keyless, the number every face shows (VersionLine says
+                    // why): a TV holding the AI key showed a different one
+                    // from an in-step hub.
+                    ConfigJson.fingerprint(configStore.load(), includeSecrets = false),
                     configStore.updatedAt().toString(),
                     store.approvedPhones().size.toString(),
                     store.pendingRequests().size.toString()
@@ -419,7 +425,7 @@ internal fun PairingPanel(configStore: ConfigStore, tv: Boolean = false) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             Text(
-                "Updates live — after a push from the phone both devices show the same number.",
+                "Updates live. " + SettingsLines.FINGERPRINT_HINT,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1795,8 +1801,21 @@ private fun AdminScreen(
                     // edited — under the card as a footer, where a fingerprint
                     // being read out loud belongs.
                     Spacer(Modifier.height(11.dp))
+                    // The verdict leads it: whether every device holds these
+                    // settings, from what the last sweep left in the fleet,
+                    // judged by the same rule as the root's tile.
                     Column(Modifier.padding(horizontal = 4.dp)) {
-                        VersionLine(configStore, refreshKey = currentHash)
+                        VersionLine(
+                            configStore, refreshKey = currentHash,
+                            verdict = SettingsLines.syncVerdict(
+                                fleet.devices.size,
+                                fleet.anyAnswered(),
+                                fleet.outOfStep(
+                                    { d -> expectedHash(d, currentHash, currentSecretlessHash) }, localSyncHash
+                                ).map { it.name },
+                                fleet.unreached().map { it.name }
+                            )
+                        )
                     }
                 }
                 SettingsPage.Playback -> {
@@ -2112,7 +2131,7 @@ private fun AdminScreen(
             ) { page = SettingsPage.Devices }
             RootStatusTile(
                 "AI screening",
-                if (ai.enabled) "On" else "Off",
+                SettingsLines.screeningTile(ai.enabled),
                 tone = if (ai.enabled) SettingsSuccess else SettingsTextSecondary,
                 modifier = Modifier.weight(1f)
             ) { page = SettingsPage.Screening }
@@ -2126,36 +2145,31 @@ private fun AdminScreen(
             val kidsLine = profiles.joinToString(", ") { it.name }
                 .ifEmpty { "No kids yet" }
                 .let { if (profiles.isEmpty()) it else "$it · profiles, rules, bonus time" }
-            HubRow(YosemiteIcons.People, "Kids", kidsLine) { page = SettingsPage.Kids }
+            HubRow(YosemiteIcons.People, SettingsPage.Kids.title, kidsLine) { page = SettingsPage.Kids }
             SettingsDivider()
             HubRow(
-                YosemiteIcons.Channels, "Channels & playlists",
-                buildString {
-                    append("${entries.size} source${if (entries.size == 1) "" else "s"}")
-                    // Only when there is something new — a "0 with new videos"
-                    // is noise on every visit for the sake of the rare visit.
-                    if (newIds.isNotEmpty()) append(" · ${newIds.size} with new videos")
-                }
+                YosemiteIcons.Channels, SettingsPage.Channels.title,
+                // The new clause only when there is something new — a "0 with
+                // new videos" is noise on every visit for the sake of the rare one.
+                SettingsLines.channels(entries.size, newIds.size)
             ) { page = SettingsPage.Channels }
             SettingsDivider()
             HubRow(
-                YosemiteIcons.Shield, "Content screening",
-                // The count at 0 too: the row states the queue, and the banner
-                // above is the thing that stays conditional.
-                if (ai.enabled) "On · $heldForReview held for review" else "Off"
+                YosemiteIcons.Shield, SettingsPage.Screening.title,
+                // Never On or Off: the tile above says that. The row says what
+                // waits for a parent and what they blocked themselves — the
+                // queue at 0 too, since the banner is what stays conditional.
+                SettingsLines.screening(ai.enabled, heldForReview, blocked.size)
             ) { page = SettingsPage.Screening }
         }
 
         SectionTitle("App & devices")
         SettingsCard(padded = false) {
             HubRow(
-                YosemiteIcons.PlayArrow, "Playback",
-                listOf(
-                    if (autoplayNext) "Autoplay on" else "Autoplay off",
-                    // Two clauses always: a row that drops to "Autoplay on" at
-                    // Auto reads as a row that forgot half its state.
-                    qualityPhone?.takeIf { it > 0 }?.let { "up to ${it}p" } ?: "quality auto"
-                ).joinToString(" · ")
+                YosemiteIcons.PlayArrow, SettingsPage.Playback.title,
+                // Both ceilings when they differ, one when they agree: it
+                // named the phones' alone, and the console the TVs' alone.
+                SettingsLines.playback(autoplayNext, qualityTv, qualityPhone)
             ) { page = SettingsPage.Playback }
             SettingsDivider()
             HubRow(
@@ -2164,31 +2178,17 @@ private fun AdminScreen(
                 // and a parent hunting "show release dates" was reading a
                 // subtitle rather than seeing a destination.
                 YosemiteIcons.Playlist, SettingsPage.Listing.title,
-                listOf(
-                    // The hero leads when there is one: it is the only thing
-                    // on that page a parent set deliberately rather than left
-                    // at a default, so it is the one worth reading back.
-                    pins.size.takeIf { it > 0 }?.let { "$it pinned" },
-                    if (showVideoAge) "Dates on" else "Dates off",
-                    when (channelLayout) {
-                        CHANNEL_LAYOUT_POPULAR -> "popular first"
-                        else -> "newest first"
-                    },
-                    when (channelOrder) {
-                        CHANNEL_ORDER_ALPHA -> "A to Z"
-                        CHANNEL_ORDER_ALPHA_DESC -> "Z to A"
-                        CHANNEL_ORDER_RANDOM -> "random"
-                        CHANNEL_ORDER_LATEST -> "latest video"
-                        else -> "most watched"
-                    }
-                ).filterNotNull().joinToString(" · ")
+                // The hero leads when there is one: it is the only thing on
+                // that page a parent set deliberately rather than left at a
+                // default. The layout and order words are the chips' own.
+                SettingsLines.listing(pins.size, showVideoAge, channelLayout, channelOrder)
             ) { page = SettingsPage.Listing }
             SettingsDivider()
             HubRow(
                 // "Pairing" first, because that is what a parent setting up
                 // for the first time is hunting for, and nothing else on this
                 // screen hints at where it lives.
-                YosemiteIcons.Devices, "Devices & sync",
+                YosemiteIcons.Devices, SettingsPage.Devices.title,
                 // The offline clause comes from the sweep the tile above
                 // already started, never from a call made for this row: the
                 // settings screen must not block on the network to open, so
@@ -2197,7 +2197,7 @@ private fun AdminScreen(
             ) { page = SettingsPage.Devices }
             SettingsDivider()
             HubRow(
-                YosemiteIcons.Save, "App, hub & backup",
+                YosemiteIcons.Save, SettingsPage.Backup.title,
                 // The version and the one fact about backup a parent wants
                 // from the row: whether there has ever been one. The amber
                 // "Never backed up" tone stays on the page itself.
@@ -2211,58 +2211,14 @@ private fun AdminScreen(
         // One switch, not a sentence and a button: the state and the way to
         // change it are the same control, and the paragraph that explained
         // where the *other* pauses live folds behind the ? like every other
-        // explanation on these pages.
-        SectionTitle(
-            "Everyone at once",
-            help = "Bonus minutes and a single kid's pause are on that kid's page. This " +
-                "one stops every kid at once — until midnight, or until you turn it " +
-                "back on."
-        )
-        val pauseAllActive = (limits.pausedUntilMillis ?: 0L) > System.currentTimeMillis()
-        var confirmPauseAll by remember { mutableStateOf(false) }
-        if (confirmPauseAll) {
-            AlertDialog(
-                onDismissRequest = { confirmPauseAll = false },
-                title = { Text("Pause screen time for everyone?") },
-                text = {
-                    Text(
-                        "All watching stops right away on every device. Until midnight, " +
-                            "normal limits return tomorrow; the other way it stays off " +
-                            "until you turn it back on. You can resume any time."
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmPauseAll = false
-                        limits = limits.copy(
-                            pausedUntilMillis = io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
-                        )
-                    }) { Text("Until I turn it back on") }
-                },
-                dismissButton = {
-                    Button(onClick = {
-                        confirmPauseAll = false
-                        limits = limits.copy(pausedUntilMillis = endOfToday())
-                    }) { Text("Until midnight") }
-                }
-            )
-        }
+        // explanation on these pages. The same row and the same two-length
+        // question as a kid's page, in the same words (SettingsLines); it had
+        // a dialog and a sentence of its own.
+        SectionTitle("Everyone at once", help = SettingsLines.FAMILY_PAUSE_HELP)
         SettingsCard(padded = false) {
-            ToggleRow(
-                "Turn off all watching",
-                when {
-                    pauseAllActive && limits.pausedIndefinitely -> "Paused until you turn it back on"
-                    pauseAllActive -> "Paused until midnight"
-                    else -> "Every kid, every device"
-                },
-                checked = pauseAllActive,
-                // Stopping every device is worth a confirm; lifting it is not,
-                // so the switch only waits on the way on.
-                onCheckedChange = { on ->
-                    if (on) confirmPauseAll = true
-                    else limits = limits.copy(pausedUntilMillis = null)
-                }
-            )
+            PauseTodayRow(limits.pausedUntilMillis, SettingsLines.PauseFor.Everyone) {
+                limits = limits.copy(pausedUntilMillis = it)
+            }
         }
 
         // The build and the "changes apply as you make them" line, as a footer.
@@ -2535,6 +2491,11 @@ internal fun SegmentChip(
  * Both pauses apply: the family's "everyone at once" and this kid's own, later
  * wins. A card that said "watching" during a family pause would be worse than no
  * card, and a Resume that only lifted half of it would be worse than that.
+ *
+ * The whole card opens the kid's page, the way a list row does; the chevron
+ * says so and the two buttons keep their own taps. "Turn off watching" asks
+ * how long, as every other pause does: it used to pause straight to midnight
+ * and then say "Paused until midnight" even for a pause with no end.
  */
 @Composable
 private fun KidErrandCard(
@@ -2550,6 +2511,13 @@ private fun KidErrandCard(
     // Only this kid's own pause is the card's to lift; the family one is
     // released on the root's own switch.
     val ownPauseOnly = (familyPausedUntil ?: 0L) <= now
+    var asking by remember { mutableStateOf(false) }
+    if (asking) {
+        PauseChoiceDialog(SettingsLines.PauseFor.Kid(kid.name), onDismiss = { asking = false }) { until ->
+            asking = false
+            onPauseChanged(until)
+        }
+    }
 
     val guard = remember(kid.id) {
         io.yosemitekids.app.data.SessionGuard(
@@ -2590,12 +2558,17 @@ private fun KidErrandCard(
     // than the page's other cards, with a stronger border — because it is the
     // errand, not another destination.
     OutlinedCard(
+        onClick = onOpen,
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.outlinedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
         border = androidx.compose.foundation.BorderStroke(1.dp, SettingsStrongBorder),
-        modifier = Modifier.fillMaxWidth()
+        // What TalkBack says the card does. The action is the real one as well,
+        // so whichever click semantics win the merge, the card still opens.
+        modifier = Modifier.fillMaxWidth().semantics {
+            onClick(label = "Open ${kid.name}'s page") { onOpen(); true }
+        }
     ) {
       // No arrangement spacing: every gap in this card is an explicit spacer,
       // so the design's 7 / 7 / 9 rhythm is readable here rather than added to
@@ -2603,7 +2576,7 @@ private fun KidErrandCard(
       Column(Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
+            modifier = Modifier.fillMaxWidth()
                 .heightIn(min = 64.dp)
                 .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 10.dp)
         ) {
@@ -2618,8 +2591,9 @@ private fun KidErrandCard(
                 // Who they are, not how much is left: the budget states itself
                 // one line down, in the design's own wording, and printing it
                 // twice made the card read as two contradicting readouts.
+                val pauseLine = SettingsLines.pauseState(pausedUntil, now)
                 val (line, tone) = when {
-                    paused -> "Paused until midnight" to MaterialTheme.colorScheme.error
+                    pauseLine != null -> pauseLine to MaterialTheme.colorScheme.error
                     else -> (kid.age?.let { "Age $it" } ?: "Screen time on") to
                         MaterialTheme.colorScheme.onSurfaceVariant
                 }
@@ -2695,17 +2669,16 @@ private fun KidErrandCard(
                 }
                 Spacer(Modifier.width(7.dp))
                 OutlinedButton(
-                    onClick = {
-                        // Midnight tonight, like every other pause in the app: an
-                        // unbounded pause is one a parent forgets they set.
-                        onPauseChanged(if (paused) null else endOfToday())
-                    },
+                    // Resume lifts it; otherwise ask how long, as the kid's page
+                    // and the family switch do.
+                    onClick = { if (paused) onPauseChanged(null) else asking = true },
                     enabled = !paused || ownPauseOnly,
                     shape = RoundedCornerShape(8.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, SettingsStrongBorder),
                     // Teal only when the label reads "Resume": the accent is
-                    // for the action a parent is being offered, and "Pause
-                    // today" beside a teal "Add time" read as two primaries.
+                    // for the action a parent is being offered, and a teal
+                    // "Turn off watching" beside a teal "Add time" read as two
+                    // primaries.
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = MaterialTheme.colorScheme.background,
                         contentColor = if (paused) MaterialTheme.colorScheme.primary
@@ -2715,7 +2688,7 @@ private fun KidErrandCard(
                     modifier = Modifier.weight(1f).height(32.dp).tvFocusHighlight()
                 ) {
                     Text(
-                        if (paused) "Resume" else "Pause today",
+                        if (paused) SettingsLines.RESUME else SettingsLines.PAUSE_ACTION,
                         fontSize = 13.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium
                     )
                 }

@@ -176,9 +176,10 @@ moment after you make it and goes to the TV on its own.
 6. Nothing to press at the end — under *Devices & sync* the TV's row says
    **In sync** once it has everything.
 
-**Check it worked:** both screens show the same settings fingerprint
-(`Settings #a1b2c3d4`) — TV: ⚙ screen; phone: under *Devices & sync*.
-Matching numbers = provably in sync.
+**Check it worked:** at the foot of *Devices & sync* the phone says
+**Same on every device**, or names the device that differs. Under it is the
+settings fingerprint (`Settings #a1b2c3d4`), and the TV's ⚙ screen shows the
+same number: matching numbers = provably in sync.
 
 ---
 
@@ -186,9 +187,10 @@ Matching numbers = provably in sync.
 
 - **Give bonus time:** ⚙ → the kid's card at the top → **Add time** (or
   *Kids* → the kid → *Grant extra time*).
-- **Stop watching today:** ⚙ → the kid's card → **Pause today** (**Resume**
-  undoes it); for every kid at once, **Turn off all watching** under
-  *Everyone at once* on the same screen.
+- **Stop watching:** ⚙ → the kid's card → **Turn off watching**, then
+  **Until midnight** or **Until I turn it back on** (**Resume** undoes it);
+  for every kid at once, **Turn off all watching** under *Everyone at once*
+  on the same screen, which asks the same question.
 - **See what's playing / today's minutes:** ⚙ → *Devices & sync* → the TV →
   **Stats** — works even while the TV is off (it shows the last report).
 - **Approve a download** the kid requested: ⚙ → *Devices & sync* → this

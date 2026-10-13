@@ -13,8 +13,10 @@ import io.yosemitekids.app.ui.devicesRowLine
 import io.yosemitekids.app.ui.holdings
 import io.yosemitekids.app.ui.hubBehindText
 import io.yosemitekids.app.ui.otherParents
+import io.yosemitekids.app.ui.outOfStep
 import io.yosemitekids.app.ui.stillDiffersText
 import io.yosemitekids.app.ui.unpairStep
+import io.yosemitekids.app.ui.unreached
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -276,9 +278,33 @@ class DeviceFleetTest {
         )
         assertEquals("3 paired · 0 offline · 2 need pairing again", devicesRowLine(3, true, 0, 2, 0))
         assertEquals("2 paired · 0 offline", devicesRowLine(2, true, 0, 0, 0))
-        assertEquals("Nothing paired yet", devicesRowLine(0, true, 0, 0, 0))
+        // The tile says "Nothing paired"; the row says the way out.
+        assertEquals("Pair a TV or join a hub", devicesRowLine(0, true, 0, 0, 0))
         // Before anything has answered a count is not news.
         assertEquals("2 paired", devicesRowLine(2, false, 0, 1, 1))
+    }
+
+    @Test
+    fun theFleetNamesWhoIsOutOfStep() {
+        // The sync verdict's two lists, by the rule the root's tile counts
+        // with: a device that answered with other settings is out of step,
+        // and one that did not answer (off, or refusing this phone) is
+        // neither in nor out — it is named as not having answered. One still
+        // being asked is in no list yet.
+        val lounge = PairedDevice("Lounge TV", "10.0.0.4", 8765, "me", id = "lounge")
+        val kitchen = PairedDevice("Kitchen tablet", "10.0.0.5", 8765, "me", id = "kitchen")
+        val asking = PairedDevice("Den TV", "10.0.0.6", 8765, "me", id = "den")
+        val devices = listOf(tv, tablet, lounge, kitchen, asking)
+        val states = mapOf<String, DeviceSync>(
+            "tv" to DeviceSync.Reachable("same", 0L),
+            "tab" to DeviceSync.Reachable("other", 0L),
+            "lounge" to DeviceSync.Offline,
+            "kitchen" to DeviceSync.Revoked(403),
+            "den" to DeviceSync.Checking
+        )
+        assertEquals(listOf(tablet), outOfStep(devices, states, { "same" }, ""))
+        assertEquals(listOf(lounge, kitchen), unreached(devices, states))
+        assertEquals(emptyList<PairedDevice>(), outOfStep(listOf(asking), states, { "same" }, ""))
     }
 
     // --- what this phone holds ---------------------------------------------

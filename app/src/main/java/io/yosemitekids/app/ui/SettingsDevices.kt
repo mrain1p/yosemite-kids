@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +34,7 @@ import io.yosemitekids.app.data.PairingStore
 import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.RemoteUpdate
 import io.yosemitekids.app.data.Updater
+import io.yosemitekids.app.data.SettingsLines
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -40,23 +42,47 @@ import kotlinx.coroutines.withContext
 
 // --- Pairing ----------------------------------------------------------------
 
-/** "Settings #a1b2c3d4 · edited 3 Aug 2:14 pm" — the comparable version line. */
+/**
+ * The answer, then the evidence: [verdict] ("Same on every device", or the
+ * device that differs), then "Settings #a1b2c3d4 · edited 3 Aug 2:14 pm", then
+ * what the number is for. A bare hash told a parent nothing until they had
+ * walked to the television and compared it by eye.
+ *
+ * The number shown is the KEYLESS fingerprint, the form the hub has always
+ * shown. A phone or a television holding the AI key computed a different
+ * number from an in-step hub, so "every device in step shows this same
+ * number" would have been false exactly when screening was on. Only the
+ * display moved: the sweep still compares keyed against keyed
+ * ([expectedHash]).
+ */
 @Composable
-internal fun VersionLine(configStore: ConfigStore, refreshKey: Any? = null) {
+internal fun VersionLine(configStore: ConfigStore, refreshKey: Any? = null, verdict: SettingsLines.SyncVerdict? = null) {
     // refreshKey follows the live form fingerprint, i.e. every keystroke — the
     // disk re-read behind it must not ride the recomposition on the main thread.
     val text by produceState("", refreshKey) {
         value = withContext(kotlinx.coroutines.Dispatchers.IO) {
             val config = configStore.load()
-            val hash = ConfigJson.fingerprint(config)
+            val hash = ConfigJson.fingerprint(config, includeSecrets = false)
             val edited = configStore.updatedAt().takeIf { it > 0 }?.let {
                 java.text.SimpleDateFormat("d MMM h:mm a", java.util.Locale.US).format(java.util.Date(it))
             }
             "Settings #$hash" + (edited?.let { " · edited $it" } ?: "")
         }
     }
-    Text(text, style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    verdict?.let { v ->
+        Text(
+            v.text,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = when (v.state) {
+                SettingsLines.InStep.SAME -> SettingsSuccess
+                SettingsLines.InStep.DIFFERENT -> WarningAmber
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+        Spacer(Modifier.height(3.dp))
+    }
+    Text(text, style = MaterialTheme.typography.bodySmall, color = SettingsPlaceholder)
+    Text(SettingsLines.FINGERPRINT_HINT, style = MaterialTheme.typography.bodySmall, color = SettingsPlaceholder)
     Spacer(Modifier.height(4.dp))
 }
 
@@ -313,6 +339,13 @@ internal class DeviceFleet(private val pairingStore: PairingStore) {
 
     val hub: PairedDevice? get() = devices.firstOrNull { it.isHub }
 
+    /** Who answered with other settings. See [outOfStep]. */
+    fun outOfStep(expectedHashFor: (PairedDevice) -> String, localSyncHash: String): List<PairedDevice> =
+        outOfStep(devices, syncStates, expectedHashFor, localSyncHash)
+
+    /** Who the last sweep could not compare. See [unreached]. */
+    fun unreached(): List<PairedDevice> = unreached(devices, syncStates)
+
     /** Has any device said anything yet, in either direction? Before that, counts are not news. */
     fun anyAnswered(): Boolean = devices.any { d ->
         syncStates[d.key].let { it is DeviceSync.Reachable || it is DeviceSync.Offline || it is DeviceSync.Revoked }
@@ -495,6 +528,35 @@ internal fun askingCount(
     .flatMap { d -> pendingByDevice[d.key].orEmpty().map { (_, token) -> token } }
     .toSet().size
 
+/**
+ * The devices that answered with other settings, by the rule
+ * [DeviceFleet.inSyncCount] counts with, as names the sync verdict can say.
+ * A device that did not answer is not out of step; it is [unreached].
+ */
+internal fun outOfStep(
+    devices: List<PairedDevice>,
+    syncStates: Map<String, DeviceSync>,
+    expectedHashFor: (PairedDevice) -> String,
+    localSyncHash: String
+): List<PairedDevice> = devices.filter { d ->
+    (syncStates[d.key] as? DeviceSync.Reachable)
+        ?.let { !it.matches(d, expectedHashFor(d), localSyncHash) } == true
+}
+
+/**
+ * The devices the last sweep could not compare at all: asleep, unplugged, or
+ * refusing this phone. Named under "Same on every device that answered",
+ * because "the same everywhere" while one is off would be a promise nobody
+ * checked. A device still being asked is neither.
+ */
+internal fun unreached(devices: List<PairedDevice>, syncStates: Map<String, DeviceSync>): List<PairedDevice> =
+    devices.filter { d ->
+        when (syncStates[d.key]) {
+            is DeviceSync.Reachable, DeviceSync.Checking, null -> false
+            else -> true
+        }
+    }
+
 /** "1 needs pairing again", "2 need pairing again". */
 internal fun needsPairingText(n: Int): String = "$n ${if (n == 1) "needs" else "need"} pairing again"
 
@@ -505,7 +567,9 @@ internal fun needsPairingText(n: Int): String = "$n ${if (n == 1) "needs" else "
  * phone, a phone asking to manage one) only when there are any.
  */
 internal fun devicesRowLine(paired: Int, answered: Boolean, offline: Int, revoked: Int, asking: Int): String = when {
-    paired == 0 -> "Nothing paired yet"
+    // The Devices tile at the top of the page already says "Nothing paired";
+    // the row says the way out instead of the same fact twice.
+    paired == 0 -> "Pair a TV or join a hub"
     !answered -> "$paired paired"
     else -> listOfNotNull(
         "$paired paired",
@@ -1648,7 +1712,7 @@ internal fun DevicePage(
             } else {
                 PauseTodayRow(
                     pausedUntil = devicePaused[myToken],
-                    subject = PauseSubject.Device(device.name),
+                    who = SettingsLines.PauseFor.Device(device.name),
                     onChanged = { until -> onPauseDevice(myToken, until) }
                 )
             }

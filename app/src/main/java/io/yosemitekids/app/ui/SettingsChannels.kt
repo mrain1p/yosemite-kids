@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import androidx.compose.ui.semantics.selected
@@ -54,7 +55,6 @@ import io.yosemitekids.app.data.SettingsLines
 import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.SourceDoor
 import io.yosemitekids.app.data.SourceKind
-import io.yosemitekids.app.data.TIME_MULTIPLIERS
 import io.yosemitekids.app.data.WhitelistEntry
 import io.yosemitekids.app.data.WhitelistParser
 import io.yosemitekids.app.data.YouTubeRepository
@@ -987,9 +987,13 @@ internal fun SourcePage(
         Spacer(Modifier.height(16.dp))
 
         SettingsCard {
-            Text("Screen time", style = MaterialTheme.typography.labelLarge)
+            // What the chips set, said as what it does: "Screen time" over a
+            // row of multipliers left a parent to guess what 0.5x halves.
+            // Slowest-counting first, from core's list, plus any rate an older
+            // console stored, so the chip in force is always one you can see.
+            Text(SettingsLines.RATE_LABEL, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TIME_MULTIPLIERS.forEach { pct ->
+                SettingsLines.rateChoices(entry.timeMultiplierPercent).forEach { pct ->
                     FilterChip(
                         selected = entry.timeMultiplierPercent == pct,
                         onClick = { onChanged(entry.copy(timeMultiplierPercent = pct)) },
@@ -999,8 +1003,7 @@ internal fun SourcePage(
                 }
             }
             Text(
-                "How fast watching this uses up the day's minutes. 1x is normal, FREE " +
-                    "never counts. The kid sees the same tag on the tile.",
+                SettingsLines.RATE_HINT,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1377,12 +1380,14 @@ internal fun AddSourceSheet(
                     )
                 }
             }
-            SheetRow("Search YouTube", "By channel or playlist name", onSearch)
+            SheetRow(Icons.Filled.Search, "Search YouTube", "By channel or playlist name", onSearch)
             SheetRow(
+                YosemiteIcons.Link,
                 "Paste a channel or playlist link",
                 "Straight from the YouTube app", onPaste
             )
             SheetRow(
+                YosemiteIcons.People,
                 "Suggested channels",
                 "The directory other parents have vetted", onSuggested
             )
@@ -1391,11 +1396,14 @@ internal fun AddSourceSheet(
 }
 
 /**
- * No leading icon: three teal glyphs down the left of a sheet read as a
- * toolbar, and the words already say which way in each row is.
+ * One way in, with a leading icon on a quiet tile: a magnifier, a link, a
+ * pair of people. The rows had none, because three teal glyphs down the left
+ * of a sheet read as a toolbar; neutral tiles in the surface's own tone give
+ * the eye an anchor without making any row a primary action, and the words
+ * still say which way in each row is.
  */
 @Composable
-private fun SheetRow(title: String, summary: String, onClick: () -> Unit) {
+private fun SheetRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
     SettingsDivider()
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1406,6 +1414,20 @@ private fun SheetRow(title: String, summary: String, onClick: () -> Unit) {
             .heightIn(min = 64.dp)
             .padding(horizontal = 14.dp, vertical = 11.dp)
     ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        ) {
+            Icon(
+                icon, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
@@ -1658,8 +1680,9 @@ internal fun AddFromYouTubePage(
                 modifier = Modifier.padding(vertical = 12.dp)
             )
             visible == null -> Text(
-                "Type a name to search YouTube. Anything you add lands tagged NEW, " +
-                    "with your per-kid switches and screening applying as usual.",
+                "Type a name to search YouTube. Anything you add lands in your list under New" +
+                    (if (profiles.size >= 2) ", for the kids chosen above" else "") +
+                    ". If screening is on, it checks the videos first.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 12.dp)
@@ -1735,9 +1758,9 @@ internal fun AddFromYouTubePage(
                     }
                 }
                 Text(
-                    "Inspect anything in YouTube before you allow it. Added sources land " +
-                        "tagged NEW in your list, with your per-kid switches and screening " +
-                        "applying as usual.",
+                    "Inspect anything in YouTube before you allow it. Anything you add lands in " +
+                        "your list under New" + (if (profiles.size >= 2) ", for the kids chosen above" else "") +
+                        ". If screening is on, it checks the videos first.",
                     style = MaterialTheme.typography.bodySmall
                         .copy(fontSize = 12.sp, lineHeight = 18.6.sp),
                     color = SettingsPlaceholder,
