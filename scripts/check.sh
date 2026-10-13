@@ -3783,7 +3783,7 @@ grep -qF "PULL_FRESH_MS = YouTubeRepository.INFO_TTL_MS" <<<"$warm106" ||
   guard_fail "a cadence is written twice:$cad_miss
 SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the one five; PlaybackCache.TTL_MS is the one stream lifetime. Read them; never restate them."
 
-# 107. A file is written whole one way: AtomicWrite.
+# 107. A document a store reads back is written whole one way: AtomicWrite.
 #     A plain writeText truncates first, so a crash, a power cut or a stopped
 #     container leaves a file that parses as nothing - and every reader here
 #     is lenient, so the damage arrives as plausible emptiness, never as an

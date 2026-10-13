@@ -4212,7 +4212,7 @@ if ($cadMiss.Count -gt 0) {
     Fail-Guard "a cadence is written twice: $($cadMiss -join '; '). SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the one five; PlaybackCache.TTL_MS is the one stream lifetime. Read them; never restate them."
 }
 
-# 107. A file is written whole one way: AtomicWrite.
+# 107. A document a store reads back is written whole one way: AtomicWrite.
 #     (Same paragraph as check.sh: (a) AtomicWrite keeps its fsync and its
 #     atomic move; (b) nothing else renames or moves a file - File.moveOver is
 #     the move for a file already written whole; (c) nothing else names a .tmp
