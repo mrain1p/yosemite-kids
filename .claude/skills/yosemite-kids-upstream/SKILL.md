@@ -29,7 +29,9 @@ For each row fill the **Action** column with one of:
   `scripts/check.sh`. Typical: extractor bumps (`gradle/libs.versions.toml`),
   worker fixes, site/directory data, tests.
 - **port by hand** — touches a fork-modified file (PlayerActivity, HomeScreens,
-  YosemiteScreen, VideoGrid, Tiles, MainViewModel, Pairing, ConfigStore…).
+  YosemiteScreen, VideoGrid, Tiles, MainViewModel, Pairing (split in 10.8
+  into PairedDevice, PairingStore, PairingWindow, LanServer, LanClient,
+  SweepBackoff and DeviceKind), ConfigStore…).
   Read the upstream diff (`git show <sha>`), re-apply the intent in the fork's
   structure, note it in `docs/FORK-NOTES.md`.
 - **skip** — superseded by the fork (e.g. upstream tweaks to the stock Media3

@@ -439,7 +439,18 @@ object ConfigMerge {
          * stripped from both inputs before anything is compared, so no merge
          * result and no collision record can carry a credential.
          */
-        val apiKey: String
+        val apiKey: String,
+        /**
+         * The peer served a different key from [apiKey], or none. Neither
+         * [peerBehind] nor any hash a caller compares after the merge can see
+         * this, because the key is stripped before anything is compared. So a
+         * peer missing only the key, or tied with us on the `ai` stamp and
+         * holding the other key, was never pushed back to: the pair never
+         * converged, and the sweep re-merged it every pass. Whether it is owed
+         * a push is the caller's call - a peer that keeps no key (a phone's
+         * `secretless` hub) always serves none.
+         */
+        val keyBehind: Boolean = false
     )
 
     /** Both sides had edited one unit, and the local value lost. */
@@ -537,7 +548,8 @@ object ConfigMerge {
                 learned = ConfigMerge.syncFromJson(inRoot).log,
                 // We are adopting their document wholesale, but a key they
                 // never carried is not theirs to erase.
-                apiKey = incomingKey.ifBlank { localApiKey }
+                apiKey = incomingKey.ifBlank { localApiKey },
+                keyBehind = incomingKey.isBlank() && localApiKey.isNotBlank()
             )
         }
         // Whatever the local document happens to say, plus what the caller
@@ -1005,12 +1017,14 @@ object ConfigMerge {
 
         val changedLocally = !sameDoc(out, locRoot)
         val peerBehind = !sameDoc(out, inRoot)
+        val apiKey = pickKey(aiFromLocal, localKey, incomingKey)
         return Result(
             merged = if (changedLocally) out.toString(2) else null,
             peerBehind = peerBehind,
             collisions = collisions,
             learned = learned,
-            apiKey = pickKey(aiFromLocal, localKey, incomingKey)
+            apiKey = apiKey,
+            keyBehind = apiKey.isNotBlank() && apiKey != incomingKey
         )
     }
 

@@ -59,6 +59,14 @@ answers 400 on an unreadable body. An upstream device and a fork device remain
 interoperable in both directions, with the one documented gap that deletes do
 not cross a legacy hop.
 
+`Pairing.kt` itself no longer exists: ROADMAP 10.8 split it, byte for byte,
+into `PairedDevice.kt`, `PairingStore.kt`, `PairingWindow.kt`, `LanServer.kt`,
+`LanClient.kt`, `SweepBackoff.kt` and `DeviceKind.kt`. `scripts/upstream.sh`
+keeps the retired path in its list of fork files, so an upstream commit that
+touches `Pairing.kt` is still flagged, and it is a port by hand into whichever
+of the seven holds the code it changes, never a cherry-pick (which would bring
+the whole file back beside them).
+
 ## 2026-09-14 — upstream/main 9cee4fd, 5 new commit(s)
 
 Upstream version.json: `{ "versionCode": 30, "versionName": "0.8.1", "apkUrl": "https://github.com/itcon-pty-au/pickwick/releases/download/v0.8.1/pickwick.apk"}`

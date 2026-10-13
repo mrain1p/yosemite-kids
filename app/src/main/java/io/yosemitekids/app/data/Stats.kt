@@ -14,12 +14,12 @@ import java.io.File
  */
 class StatsCache(context: Context) {
 
-    private val dir = File(context.filesDir, "stats_cache").apply { mkdirs() }
-    private val digest = DigestStore(File(context.filesDir, "digest"))
+    private val dir = DeviceStores.STATS_CACHE.file(context).apply { mkdirs() }
+    private val digest = DigestStore(DeviceStores.DIGEST.file(context))
 
     fun save(deviceToken: String, statsJson: String) {
         runCatching {
-            File(dir, "$deviceToken.json").writeText(
+            File(dir, "$deviceToken.json").writeAtomically(
                 JSONObject()
                     .put("at", System.currentTimeMillis())
                     .put("stats", statsJson)

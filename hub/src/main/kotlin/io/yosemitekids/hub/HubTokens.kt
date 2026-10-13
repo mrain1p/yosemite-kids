@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.PairingToken
+import io.yosemitekids.app.data.writeAtomically
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -175,10 +176,17 @@ class HubTokens(dataDir: File) {
         runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
     }
 
+    /**
+     * Whole, through AtomicWrite (guard 107), and never over bytes that will
+     * not parse. [read] turns such a file into an empty document, so without
+     * the copy the boot's [adminToken] would write a fresh `{admin}` over a
+     * hand edit one comma from readable - the edit `docs/HUB.md` tells a
+     * locked-out parent to make - and every enrolment, the password and the
+     * self token would go with it. The damaged bytes are kept as
+     * `devices.json.unreadable` for the parent to fix and move back.
+     */
     private fun write(root: JSONObject) = synchronized(lock) {
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(root.toString(2))
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        file.writeAtomically(root.toString(2), keepUnreadable = { runCatching { JSONObject(it) }.isFailure })
     }
 
     fun devices(): List<Device> {

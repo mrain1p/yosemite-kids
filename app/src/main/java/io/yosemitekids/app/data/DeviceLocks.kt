@@ -19,8 +19,8 @@ import android.content.Context
  * would be worth five guesses per swipe. So each change is written to the
  * `guess_lock` prefs file, one key per instance, as [GuessLock.toJson].
  *
- * Never backed up — `backup_rules.xml` is include-mode and does not name this
- * file, so a restored phone forgives everyone — and never in `config.json`:
+ * Never backed up — [DeviceStores.GUESS_LOCK], so a restored phone forgives
+ * everyone — and never in `config.json`:
  * a count of wrong presses is a counter, which is sync prohibition 12.
  *
  * Both getters read prefs the first time, so call them off the main thread
@@ -30,7 +30,6 @@ object DeviceLocks {
     /** The parent instance's only key. */
     const val PARENT = "parent"
 
-    private const val PREFS = "guess_lock"
     private const val KIDS_KEY = "kids"
     private const val PARENT_KEY = "parent"
 
@@ -48,7 +47,7 @@ object DeviceLocks {
         }
 
     private fun build(context: Context, key: String, maxLockMs: Long): GuessLock {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = DeviceStores.GUESS_LOCK.prefs(context)
         return GuessLock(
             now = System::currentTimeMillis,
             initial = GuessLock.fromJson(prefs.getString(key, null)),

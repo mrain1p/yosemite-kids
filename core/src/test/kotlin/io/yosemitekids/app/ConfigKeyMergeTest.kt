@@ -9,6 +9,7 @@ import io.yosemitekids.app.data.Whitelist
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -107,6 +108,47 @@ class ConfigKeyMergeTest {
             ConfigMerge.pickKey(null, "sk-aaa", "sk-bbb"),
             ConfigMerge.pickKey(null, "sk-bbb", "sk-aaa")
         )
+    }
+
+    @Test
+    fun aPeerMissingOnlyTheKeyIsOwedIt() {
+        // Same rules, same stamps, and the TV lost its key (a Keystore wipe).
+        // The key is stripped before anything is compared, so `peerBehind`
+        // cannot say so; `keyBehind` is what tells the sweep to push it.
+        val onThePhone = doc(key = null, aiAt = T)
+        val r = ConfigMerge.merge(onThePhone, doc(key = null, aiAt = T), localApiKey = "sk-mine")
+        assertFalse("the documents agree", r.peerBehind)
+        assertTrue("but the peer has not got the key", r.keyBehind)
+
+        val same = ConfigMerge.merge(onThePhone, doc(key = "sk-mine", aiAt = T), localApiKey = "sk-mine")
+        assertFalse("a peer holding the same key is owed nothing", same.keyBehind)
+        assertFalse(
+            "and a phone holding no key owes nobody one",
+            ConfigMerge.merge(onThePhone, doc(key = null, aiAt = T), localApiKey = "").keyBehind
+        )
+    }
+
+    @Test
+    fun aTieOnTheAiStampWithDifferentKeysConverges() {
+        // Both orders of the two keys, swept again and again the way the
+        // fifteen-minute worker does: the side that keeps its own key must
+        // push it, once, and then the pair agrees and nobody is owed anything.
+        for ((phoneStart, tvStart) in listOf("sk-aaa" to "sk-bbb", "sk-bbb" to "sk-aaa")) {
+            val disk = doc(key = null, aiAt = T)
+            var phoneKey = phoneStart
+            var tvKey = tvStart
+            var pushes = 0
+            repeat(4) {
+                val m = ConfigMerge.merge(disk, doc(key = tvKey, aiAt = T), localApiKey = phoneKey)
+                phoneKey = m.apiKey
+                if (m.peerBehind || m.keyBehind) {
+                    pushes++
+                    tvKey = ConfigMerge.merge(disk, doc(key = phoneKey, aiAt = T), localApiKey = tvKey).apiKey
+                }
+            }
+            assertEquals("$phoneStart/$tvStart: both hold one key", phoneKey, tvKey)
+            assertTrue("$phoneStart/$tvStart: at most one push, then quiet", pushes <= 1)
+        }
     }
 
     @Test

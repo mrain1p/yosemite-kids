@@ -21,8 +21,7 @@ import org.json.JSONObject
  */
 class SyncNotices(context: Context) {
 
-    private val prefs =
-        context.applicationContext.getSharedPreferences("sync_notices", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.SYNC_NOTICES.prefs(context)
 
     /**
      * One unit where both parents had edited and this phone's value lost.

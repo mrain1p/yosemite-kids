@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.HubSelfToken
 import io.yosemitekids.app.data.MasterElection
 import io.yosemitekids.app.data.MasterElection.Decision
 import io.yosemitekids.app.data.MasterToken
+import io.yosemitekids.app.data.SyncCadence
 import io.yosemitekids.app.data.Whitelist
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -27,11 +28,11 @@ class HubMaster(
 ) {
     companion object {
         /**
-         * The device worker's period. Kept in step so the hub's heartbeat is
-         * never later than a phone's would have been, and a claim follows a
-         * device's first pull within the quarter hour.
+         * The device worker's period, read rather than restated. Kept in step
+         * so the hub's heartbeat is never later than a phone's would have
+         * been, and a claim follows a device's first pull within one period.
          */
-        const val TICK_MS = 15 * 60 * 1000L
+        const val TICK_MS = SyncCadence.BACKSTOP_MS
     }
 
     val me: HubSelfToken get() = tokens.selfToken()

@@ -35,8 +35,7 @@ import android.content.Context
  */
 class SourceFirstSeen(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("source_first_seen", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.SOURCE_FIRST_SEEN.prefs(context)
 
     /**
      * Fold the whitelist's URLs into the record and return the ones that are

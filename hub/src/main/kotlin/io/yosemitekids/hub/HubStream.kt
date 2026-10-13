@@ -1,6 +1,7 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.Http
+import io.yosemitekids.app.data.PlaybackCache
 import io.yosemitekids.app.data.StreamChunker
 import io.yosemitekids.app.data.YouTubeRepository
 import kotlinx.coroutines.runBlocking
@@ -63,7 +64,10 @@ class HubStream(
 
     companion object {
         /**
-         * How long a resolved URL is reused.
+         * How long a resolved URL is reused: the player's own stream cache's
+         * number, read rather than restated (guard 106), because how long a
+         * resolved googlevideo URL may be trusted is a property of the URL,
+         * not of which face resolved it.
          *
          * googlevideo signs these for hours, but a browser makes dozens of
          * range requests for one viewing and re-resolving each would put a
@@ -71,10 +75,13 @@ class HubStream(
          * minutes is well inside the signature's life and short enough that a
          * URL which does go stale is not held for a whole afternoon.
          */
-        const val URL_TTL_MS = 20 * 60_000L
+        const val URL_TTL_MS = PlaybackCache.TTL_MS
 
-        /** Resolved videos held at once. Allocated from request data, so bounded. */
-        const val MAX_CACHED = 64
+        /**
+         * Resolved videos held at once, the player's cache's cap for the same
+         * reason. Allocated from request data, so bounded.
+         */
+        const val MAX_CACHED = PlaybackCache.MAX_ENTRIES
 
         /** Copy buffer. Big enough that the write syscalls are not the cost. */
         private const val COPY_BYTES = 64 * 1024

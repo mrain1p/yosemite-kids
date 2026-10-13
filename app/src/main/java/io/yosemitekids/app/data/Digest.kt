@@ -26,17 +26,15 @@ class DigestStore(private val dir: File) {
     fun record(deviceToken: String, dayKey: String, channelMinutes: Map<String, Int>) {
         runCatching {
             synchronized(LOCK) {
-                dir.mkdirs()
-                val file = File(dir, "$deviceToken.json")
                 val rows = load(deviceToken).filterNot { it.day == dayKey }
                     .plus(Row(dayKey, channelMinutes))
                     .sortedBy { it.day }
                     .takeLast(KEEP_DAYS)
-                // Temp-then-rename: the sync loop, the digest screen and the AI
-                // settings poll all save stats concurrently, and a torn file
-                // reads back as "no baselines" — two weeks of history gone.
-                val tmp = File(dir, "$deviceToken.json.tmp")
-                tmp.writeText(JSONArray().apply {
+                // Whole, through AtomicWrite (guard 107): the sync loop, the
+                // digest screen and the AI settings poll all save stats
+                // concurrently, and a torn file reads back as "no baselines" —
+                // two weeks of history gone.
+                File(dir, "$deviceToken.json").writeAtomically(JSONArray().apply {
                     rows.forEach { row ->
                         put(JSONObject()
                             .put("day", row.day)
@@ -45,10 +43,6 @@ class DigestStore(private val dir: File) {
                             }))
                     }
                 }.toString())
-                if (!tmp.renameTo(file)) {
-                    file.delete()
-                    tmp.renameTo(file)
-                }
             }
         }
     }

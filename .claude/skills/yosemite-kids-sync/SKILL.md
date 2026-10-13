@@ -70,8 +70,13 @@ it. A phone out of a drawer claims to be brand new.
 7. **Never construct a `Whitelist(...)` in `Settings`.** Use
    `baseline.copy(...)`, or the next field added to the class is silently
    defaulted out of every save and every push. Guarded in `check.ps1`.
-8. **Never write `config.json` outside `ConfigStore.commit(json)`**, and never
-   hold `FILE_LOCK` across a Keystore round trip. Guarded in `check.ps1`.
+8. **Never write `config.json` outside `ConfigFile.commit(json)`** — a device
+   reaches it through `ConfigStore.commit`, the hub through `HubStore.commit`,
+   and a push on either face through `ConfigFile.merge` — and never hold
+   `FILE_LOCK` across a Keystore round trip. `ConfigFile` (`:crawl`) is the
+   one core both stores hold: the lock, the strip, damaged bytes kept as
+   `config.json.unreadable`, the atomic write, and what "not a config" and
+   "moved" mean. Guard 108.
 9. **Never put anything derived from the `ai` object into `sync.log` or a
    collision record.** `stripSecrets` removes exactly `root.ai.apiKey` and can
    never be taught to walk free text, and `config.json` is in all three backup
@@ -272,6 +277,7 @@ What that costs, and what a future session has to remember:
 | A `Whitelist(...)` in Settings | Every ordinary edit pushes a sync-less document; the merge never runs on the primary path |
 | Positional rank starting at 0 | Zero means "no stamp", so a legacy document's first channel silently disappears |
 | An empty container written differently from `toJson` | A document merges against itself as "changed", and the sweep pushes forever |
+| `changed` decided by whether bytes were written | A re-push of the same rules always writes (`toJson` stamps `updatedAt`), so every sweep from every peer redraws, rewrites every kid's mirror and pushes back. Both faces read `ConfigFile.Merge.changed`: the fingerprint or `syncHash` moved |
 | A settings-open guard | Reconciliation stops while a parent leaves Settings open, and it never covered `POST /config` anyway |
 | A kid list resolved by anything but `KidRefs.scrub` — an intersect with the kids left, in a face or in the merge | A list that lost its last kid comes out empty, `visibleTo` fails open, and a kid sees a channel meant for an older sibling. The stamper (`Whitelist.withKidRefsTo`) and the merge (`scrubReferences`) both call the rule, so every write and every merge write the sentinel instead (guard 85, `DeletedKidTest`) |
 | The form adopts a save as its baseline and not as its state | The next tap tombstones whatever the stamper carried in (a co-parent's channel), and "changed screening" appears in the feed on every tap |

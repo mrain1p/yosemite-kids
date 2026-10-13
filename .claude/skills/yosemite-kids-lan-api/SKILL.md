@@ -1,12 +1,15 @@
 ---
 name: yosemite-kids-lan-api
-description: Reference and safe-probing rules for Yosemite Kids' phone-to-device LAN HTTP API (LanServer/LanClient in data/Pairing.kt). Use when adding a route, debugging sync/pairing, or testing a device over the network.
+description: Reference and safe-probing rules for Yosemite Kids' phone-to-device LAN HTTP API (LanServer in data/LanServer.kt, LanClient in data/LanClient.kt). Use when adding a route, debugging sync/pairing, or testing a device over the network.
 ---
 
 # Yosemite Kids LAN API
 
-Full route table: `docs/LAN-API.md`. Code: `app/src/main/java/io/yosemitekids/app/data/Pairing.kt`
-(`LanServer.handle` is the router, `LanClient` the phone side).
+Full route table: `docs/LAN-API.md`. Code: `app/src/main/java/io/yosemitekids/app/data/LanServer.kt`
+and `LanClient.kt` beside it
+(`LanServer.Route` lists the routes and which are open, `LanServer.serve`
+answers them, `handle()` frames, bounds and applies the one token gate;
+`LanClient` is the phone side).
 
 ## Non-negotiables
 
@@ -39,7 +42,8 @@ Full route table: `docs/LAN-API.md`. Code: `app/src/main/java/io/yosemitekids/ap
 
 ## Adding a route (checklist)
 
-1. Branch in `LanServer.handle` below the auth gate.
+1. A `LanServer.Route` entry (`open = false`) and its arm in `serve()`, which
+   runs after the token gate. Guard 105 refuses a route answered anywhere else.
 2. `LanClient` function using the LAN client (1.5 s connect, no retry).
 3. Row in `docs/LAN-API.md`; note in `docs/ARCHITECTURE.md` if the UI uses it.
 4. If the route touches a store, the store call must be thread-safe: the

@@ -37,21 +37,17 @@ function Fail-Guard($message) {
 # being precisely the clock this rule exists to keep out.
 # ScreenTime joins them because it decides for a device and for a container
 # with no zone of its own, so the instant and the week arrive as parameters.
-foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger", "ScreenTime")) {
+# SyncCadence joins them because every face reads its periods (guard 106):
+# it is numbers, and a clock in it would be a period that differs by machine.
+foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger", "ScreenTime", "SyncCadence")) {
     $src = Get-Content "core\src\main\kotlin\io\yosemitekids\app\data\$clockless.kt" -Raw
     if ($src -match "currentTimeMillis|Instant\.now|System\.nanoTime") {
         Fail-Guard "$clockless.kt reads a clock. Take the time as a parameter (see ConfigStamp.stamped)."
     }
 }
 
-# Every config write must pass through commit(), which stashes the API key in
-# SecretStore and strips it from the bytes. Two write paths means the next one
-# added forgets.
-$storeLines = Get-Content "app\src\main\java\io\yosemitekids\app\data\ConfigStore.kt"
-$writers = ($storeLines | Select-String -Pattern "writeAtomically\(" -SimpleMatch).Count
-if ($writers -gt 2) {
-    Fail-Guard "ConfigStore.kt calls writeAtomically outside commit(). Every write goes through commit."
-}
+# Every config write goes through one commit, which strips the API key. That
+# is guard 108 now; it replaced the writer count that stood here.
 
 # buildCurrentConfig must copy the baseline, never construct a Whitelist: a
 # positional constructor silently defaults out any field the form does not
@@ -195,13 +191,14 @@ if (@(Get-ChildItem -Recurse -File hub/src/main | Select-String -Pattern 'secret
 # is this". Reading the first to answer the second fails silently and in four
 # directions at once: rediscovery sweeps the /24 for a NAS, the hub card
 # cannot find it, the index relay pushes at a peer that answers 405, and
-# POST /leave-hub removes nothing. Pairing.kt declares, parses and writes the
-# flag; ConfigSync picks the fingerprint to compare against and
+# POST /leave-hub removes nothing. PairedDevice.kt declares the flag,
+# PairingStore.kt parses and writes it, and LanClient.kt's DeviceStatus.hashFor
+# names it; ConfigSync picks the fingerprint to compare against and
 # SettingsDevices computes it. Anywhere else, someone meant isHub.
 $keylessReaders = @(Get-ChildItem -Recurse -File app/src/main |
     Select-String -Pattern '[A-Za-z_)]\.secretless' |
     ForEach-Object { $_.Path } | Sort-Object -Unique |
-    Where-Object { $_ -notmatch '[\\/](Pairing|ConfigSync|SettingsDevices)\.kt$' })
+    Where-Object { $_ -notmatch '[\\/](PairedDevice|PairingStore|LanClient|ConfigSync|SettingsDevices)\.kt$' })
 if ($keylessReaders.Count -ne 0) {
     Fail-Guard "$($keylessReaders -join ', ') reads PairedDevice.secretless. That flag only picks a fingerprint; to ask whether a peer is the hub, read isHub."
 }
@@ -409,40 +406,106 @@ if (Test-Path "docs/ROADMAP.md") {
         }
     }
 }
-# 9. The AI API key must never reach cloud backup.
+# 9. Every store the app opens is a DeviceStores row, and the AI API key never reaches a backup.
 #    Both XMLs are include-mode, so the key stays on the device only because
-#    its store is unlisted. Three comments say "Don't add it" and nothing
-#    enforced it. The failure is a real credential with a balance riding to
-#    Google from one plausible-looking line added by someone who never read
-#    the comment. Note secrets_plain is the Keystore-failure fallback and is
-#    NOT encrypted — it is the worse of the two to ship.
+#    no rule names its store. Three comments said "Don't add it" and nothing
+#    enforced it; the failure is a real credential with a balance riding to
+#    Google from one plausible-looking line. secrets_plain is the
+#    Keystore-failure fallback and is NOT encrypted, the worse of the two to
+#    ship. And the rules were the only record of what a backup carries: ten
+#    paths, while the app opened about forty stores, with nothing to say
+#    whether one left out was left out on purpose.
+#
+#    DeviceStores.kt is that record now, one row per store with its three
+#    decisions, and it is the only door. (a) Every row is written in one shape
+#    so its decisions can be read from its first line, no store is named
+#    twice (a file and a folder share filesDir, so they share names too), and
+#    there are enough rows for this to be the registry rather than a blind
+#    read. (b) secrets and secrets_plain are rows that are never backed up
+#    and never travel. (c) SecretStore opens exactly those two rows and no
+#    other, or (b) guards names nobody uses. (d) No rule includes either
+#    file, with or without the .xml the sharedpref domain actually needs, and
+#    however the element is wrapped: the XML is read whole. (e) Nothing
+#    outside DeviceStores.kt opens a prefs file or a path under filesDir: a
+#    store opened anywhere else is one nobody decided about. (f) The three
+#    rule blocks list the same files; DeviceStoresTest holds them to the
+#    rows, store by store. Case-sensitive throughout, as grep is.
+$storesPath = "app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt"
 $backupXml = "app/src/main/res/xml/backup_rules.xml"
 $extractXml = "app/src/main/res/xml/data_extraction_rules.xml"
-$secretStoreSrc = Get-Content "app/src/main/java/io/yosemitekids/app/data/SecretStore.kt" -Raw
-# Guard the guard: it hardcodes the store names, so a rename must fail here
-# rather than silently disarming the check below.
-if ($secretStoreSrc -notmatch 'FILE = "secrets"') {
-    Fail-Guard "SecretStore.FILE is no longer ""secrets"" - update guard 9 in check.ps1 and check.sh to match, or the backup check stops covering anything."
+$secretStorePath = "app/src/main/java/io/yosemitekids/app/data/SecretStore.kt"
+if (-not (Test-Path $storesPath)) {
+    Fail-Guard "$storesPath is gone. It is the registry of every store this device keeps and what a backup does with each; guard 9 reads its rows."
 }
-if ($secretStoreSrc -notmatch 'FALLBACK_FILE = "secrets_plain"') {
-    Fail-Guard "SecretStore.FALLBACK_FILE is no longer ""secrets_plain"" - update guard 9 in check.ps1 and check.sh to match."
+$rowRe = '^ *val [A-Z_]+ = store\("([^"]+)", Domain\.(PREFS|FILE|DIR), perKid = (true|false), backedUp = (true|false), travels = (true|false),'
+$storeLines = @(Get-Content $storesPath)
+$storeRows = @($storeLines | ForEach-Object {
+    if ($_ -cmatch $rowRe) { "$($Matches[1])|$($Matches[2])|$($Matches[3])|$($Matches[4])|$($Matches[5])" }
+})
+$storeCalls = @($storeLines | Where-Object { $_ -cmatch '= store\(' }).Count
+if ($storeRows.Count -lt 20) {
+    Fail-Guard "guard 9 read only $($storeRows.Count) DeviceStores rows, so it is blind: every prefs file and filesDir path the app opens is a row there."
+}
+if ($storeRows.Count -ne $storeCalls) {
+    Fail-Guard "a DeviceStores row is not written on one line in the row shape (name, Domain, perKid, backedUp, travels, then why), so guard 9 cannot read its decisions: $($storeRows.Count) rows read, $storeCalls store( calls."
+}
+# Store.file() is File(filesDir, name) for a FILE row and a DIR row alike, so
+# those two are one namespace; only a prefs file may share a name with a path
+# ("downloads", the quality prefs and the folder of videos).
+$storeDup = @($storeRows | ForEach-Object { $k = $_ -split '\|'; "$($k[0])|$(if ($k[1] -ceq 'PREFS') { 'prefs' } else { 'path' })" } |
+    Group-Object -CaseSensitive | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+if ($storeDup.Count) {
+    Fail-Guard "DeviceStores names a store twice: $($storeDup -join ' '). Two rows for one file are two backup decisions for one file."
+}
+foreach ($c in @('secrets', 'secrets_plain')) {
+    if ($storeRows -cnotcontains "$c|PREFS|false|false|false") {
+        Fail-Guard "DeviceStores must hold ""$c"" as a prefs store, one per device, that is neither backed up nor carried by a transfer. It holds the AI API key, a credential with a balance, and it stays on the install it was typed into."
+    }
+}
+# Code lines only: the KDoc names both rows, and would keep this green after
+# the code stopped opening them.
+$secretStoreSrc = (Get-Content $secretStorePath | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (($secretStoreSrc -cnotmatch 'DeviceStores\.SECRETS[^_]') -or ($secretStoreSrc -cnotmatch 'DeviceStores\.SECRETS_PLAIN')) {
+    Fail-Guard "SecretStore no longer opens DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN, so guard 9's credential rows guard names the AI key is not kept under. Open the key's store through those rows."
+}
+$otherRows = @([regex]::Matches($secretStoreSrc, 'DeviceStores\.[A-Z][A-Z0-9_]*\b') | ForEach-Object { $_.Value } |
+    Where-Object { $_ -cnotmatch '^DeviceStores\.SECRETS(_PLAIN)?$' } | Sort-Object -CaseSensitive -Unique)
+if ($otherRows.Count) {
+    Fail-Guard "SecretStore opens $($otherRows -join ' ') besides DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN. The AI key is kept in those two rows and no other: they are the two that no backup and no transfer carries."
 }
 foreach ($f in @($backupXml, $extractXml)) {
-    if ((Get-Content $f -Raw) -match 'path="secrets(_plain)?"') {
+    if ((Get-Content $f -Raw) -cmatch '<include[^>]*path="secrets(_plain)?(\.xml)?"') {
         Fail-Guard "$f backs up the AI API key store. Include-mode is the only thing keeping that credential on the device - remove the line."
     }
 }
+$storeDoor = @(Get-ChildItem app/src/main -Recurse -Filter *.kt | Where-Object { $_.Name -ne 'DeviceStores.kt' } |
+    Select-String -CaseSensitive -Pattern 'getSharedPreferences\(|EncryptedSharedPreferences\.create\(|\bfilesDir\b|openFileOutput\(' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } |
+    ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" })
+if ($storeDoor.Count) {
+    Fail-Guard "a store is opened outside DeviceStores. Every prefs file and every path under filesDir is a row there, with its backup decision; open it through the row (or add one): $($storeDoor -join '; ')"
+}
+if (-not (Select-String -Path $storesPath -CaseSensitive -SimpleMatch -Pattern 'getSharedPreferences(' -Quiet)) {
+    Fail-Guard "DeviceStores.kt no longer calls getSharedPreferences itself, so guard 9's door check is blind: it cannot tell the one door from no door."
+}
 # The two files say "keep the two files in lockstep" and nothing checked that
-# either. A rule added to one and not the other is backed up on some Android
-# versions and not others, which is the hardest kind of bug to notice.
+# either, and <device-transfer> was compared with nothing at all. A rule added
+# to one block and not another is backed up on some Android versions and not
+# others, which is the hardest kind of bug to notice.
 $bSet = ([regex]::Matches((Get-Content $backupXml -Raw), 'path="([^"]+)"') |
-    ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ","
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -CaseSensitive) -join ","
 $extractRaw = Get-Content $extractXml -Raw
 $cloudBlock = [regex]::Match($extractRaw, '(?s)<cloud-backup>(.*?)</cloud-backup>').Groups[1].Value
 $cSet = ([regex]::Matches($cloudBlock, 'path="([^"]+)"') |
-    ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ","
-if ($bSet -ne $cSet) {
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -CaseSensitive) -join ","
+$transferBlock = [regex]::Match($extractRaw, '(?s)<device-transfer>(.*?)</device-transfer>').Groups[1].Value
+$tSet = ([regex]::Matches($transferBlock, 'path="([^"]+)"') |
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -CaseSensitive) -join ","
+if ($bSet -cne $cSet) {
     Fail-Guard "backup_rules.xml and data_extraction_rules.xml <cloud-backup> list different files. They are the API<=30 and API31+ twins of one rule and must match."
+}
+if ($cSet -cne $tSet) {
+    Fail-Guard "data_extraction_rules.xml <device-transfer> lists different files from <cloud-backup>. No DeviceStores row decides a transfer differently from a backup today; change the row first, and DeviceStoresTest says which block must follow."
 }
 # 10. The two gate scripts must declare the same guards.
 #     They are mirrors by convention and nothing checked it, so they had
@@ -539,11 +602,18 @@ foreach ($copyLine in (Get-Content hub/Dockerfile | Where-Object { $_ -cmatch '^
 #     what a device does; a route added to LanServer.handle and not to the
 #     table exists for nobody but its author. /join-hub and /leave-hub had
 #     been missing for a whole round before this guard existed.
+#     Routes are read out of LanServer.kt in both spellings a route has had,
+#     a `path == "/x"` test and a `"GET", "/x"` LanServer.Route entry, and a
+#     read that finds none fails (the bash loop would otherwise pass over
+#     nothing). [regex]::Matches and -cnotmatch, because grep is
+#     case-sensitive and Select-String is not.
 $lanApi = Get-Content docs/LAN-API.md -Raw
-$routes = Select-String -Path app/src/main/java/io/yosemitekids/app/data/Pairing.kt -Pattern 'path == "(/[a-z0-9._-]+)"' -AllMatches |
-    ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+$lanSrv14 = Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt" -Raw
+$routes = @([regex]::Matches($lanSrv14, '(?:path == |"(?:GET|POST)", )"(/[a-z0-9._-]+)"') |
+    ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+if ($routes.Count -eq 0) { Fail-Guard "guard 14 read no routes out of LanServer.kt; it is blind." }
 foreach ($r in $routes) {
-    if ($lanApi -notmatch "(GET|POST) $([regex]::Escape($r))[^a-z-]") {
+    if ($lanApi -cnotmatch "(GET|POST) $([regex]::Escape($r))[^a-z-]") {
         Fail-Guard "LanServer answers $r and docs/LAN-API.md has no row for it. Add it to the route table."
     }
 }
@@ -682,9 +752,11 @@ if (@(Get-ChildItem -Recurse -File -Filter *.kt app/src/main/java | Select-Strin
 $hubSrvSrc = Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt" -Raw
 $deviceOnly = ([regex]::Match($hubSrvSrc, '(?s)val DEVICE_ONLY = setOf\((.*?)\)')).Groups[1].Value
 if (-not $deviceOnly) { Fail-Guard "HubServer.kt declares no DEVICE_ONLY set; guard 22 is blind." }
+# The device's routes, read as guard 14 reads them.
 $lanRoutes = @([regex]::Matches(
-    (Get-Content "app/src/main/java/io/yosemitekids/app/data/Pairing.kt" -Raw), 'path == "(/[a-z0-9._-]+)"') |
+    (Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt" -Raw), '(?:path == |"(?:GET|POST)", )"(/[a-z0-9._-]+)"') |
     ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+if ($lanRoutes.Count -eq 0) { Fail-Guard "guard 22 read no routes out of LanServer.kt; it is blind." }
 foreach ($r in $lanRoutes) {
     if ($hubSrvSrc -match [regex]::Escape('createContext("' + $r + '")')) { continue }
     if ($deviceOnly -notmatch [regex]::Escape('"' + $r + '"')) {
@@ -723,7 +795,7 @@ if (-not (Select-String -Path "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
 #     back to doing nothing at all, silently, because a map lookup that
 #     misses is indistinguishable from a device nobody assigned.
 foreach ($f in @(
-    "app/src/main/java/io/yosemitekids/app/data/Pairing.kt",
+    "app/src/main/java/io/yosemitekids/app/data/LanClient.kt",
     "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt")) {
     if (-not (Select-String -Path $f -Pattern '"X-Device-Id"' -SimpleMatch -Quiet)) {
         Fail-Guard "$f no longer names ""X-Device-Id"". Both ends must spell it the same, or the hub cannot key a device to a kid by anything the device will ever read."
@@ -987,9 +1059,11 @@ foreach ($word in @("yosemite-kids-backup", "pickwick-backup")) {
 #     someone thinks to call the route with no token.
 $hubSrvLines = Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt"
 $hubSrvText = ($hubSrvLines -join "`n")
+# The device's routes, read as guard 14 reads them.
 $lanRoutes29 = @([regex]::Matches(
-    (Get-Content "app/src/main/java/io/yosemitekids/app/data/Pairing.kt" -Raw), 'path == "(/[a-z0-9._-]+)"') |
+    (Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt" -Raw), '(?:path == |"(?:GET|POST)", )"(/[a-z0-9._-]+)"') |
     ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+if ($lanRoutes29.Count -eq 0) { Fail-Guard "guard 29 read no routes out of LanServer.kt; it is blind." }
 foreach ($r in $lanRoutes29) {
     $reg = @($hubSrvLines | Where-Object { $_.Contains('createContext("' + $r + '")') })
     if ($reg.Count -eq 0) { continue }
@@ -1007,7 +1081,7 @@ foreach ($r in $lanRoutes29) {
     }
 }
 # 30. Every route the HUB registers has a row in docs/LAN-API.md too.
-#     Guard 14 does this for LanServer by reading Pairing.kt, and has done
+#     Guard 14 does this for LanServer by reading LanServer.kt, and has done
 #     since /join-hub went a whole round undocumented. The hub's own routes
 #     were never covered by it, and the omission is not academic: /enrol,
 #     /pending, /health, /login, /logout and "/" had all been live for rounds
@@ -1060,14 +1134,14 @@ foreach ($r in $hubRoutes) {
 #     answer travelled onward under four different names (cards, rounded,
 #     greet, voice), so no call site could tell whether two screens were
 #     making the same decision or two different ones. FormFactor.kt is now the
-#     only place that asks, and Pairing.kt is the deliberate exception: it
+#     only place that asks, and DeviceKind.kt is the deliberate exception: it
 #     looks identical but answers "what kind of device is this on the LAN",
 #     which decides whether a device auto-assumes the KID role. Folding them
 #     together would couple pairing behaviour to a layout concern.
 $ffHits = @(Get-ChildItem -Recurse -Filter *.kt app/src/main |
     Where-Object { (Get-Content $_.FullName -Raw) -match "UI_MODE_TYPE_TELEVISION" } |
     ForEach-Object { $_.Name } | Sort-Object)
-$ffWant = @("FormFactor.kt", "Pairing.kt")
+$ffWant = @("DeviceKind.kt", "FormFactor.kt")
 if (($ffHits -join ",") -ne ($ffWant -join ",")) {
     Fail-Guard "the form factor is detected somewhere new. Call formFactorOf() (or read LocalFormFactor in a container) instead of asking UiModeManager again. Found in: $($ffHits -join ', ')"
 }
@@ -2982,14 +3056,14 @@ foreach ($page in @("hub/src/main/resources/web/kid.html", "hub/src/main/resourc
 
 
 # 75. A reply from somewhere else is read with a limit on it.
-#     `ResponseBody.string()` reads whatever arrives. The LAN server half of
-#     Pairing.kt has bounded every read since it was written — request line,
-#     header count, body, discard — with a comment saying why, because it
-#     faces the whole LAN before any token is checked. The CLIENT half faced
-#     the same LAN and read without a limit at fifteen call sites, and the
-#     hub enrolment at two more: a peer that answers with an endless body
-#     takes the phone down with it, and the phone is where a parent goes to
-#     fix things.
+#     `ResponseBody.string()` reads whatever arrives. The LAN server,
+#     LanServer.kt, has bounded every read since it was written — request
+#     line, header count, body, discard — with a comment saying why, because
+#     it faces the whole LAN before any token is checked. The client,
+#     LanClient.kt, faced the same LAN and read without a limit at fifteen
+#     call sites, and the hub enrolment at two more: a peer that answers with
+#     an endless body takes the phone down with it, and the phone is where a
+#     parent goes to fix things.
 #
 #     The exemptions are the clients that talk to the internet rather than to
 #     the house, and they are NAMED rather than pattern-matched away, so the
@@ -3672,7 +3746,7 @@ $idsSeams = @(
     @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "val token: EnrolmentToken,"),
     @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "val deviceId: PairingToken? = null,"),
     @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long"),
-    @("app/src/main/java/io/yosemitekids/app/data/Pairing.kt", "fun deviceToken(): PairingToken")
+    @("app/src/main/java/io/yosemitekids/app/data/PairingStore.kt", "fun deviceToken(): PairingToken")
 )
 foreach ($s in $idsSeams) {
     $hit = @(Get-Content $s[0] -ErrorAction SilentlyContinue | Where-Object { $_ -cnotmatch $idsCmt -and $_.Contains($s[1]) })
@@ -3716,13 +3790,15 @@ if ($idsMiss.Count -gt 0) {
 #     is read on the verdict's own line, which is how a line-based check knows
 #     the one is the other's argument.)
 # Case-sensitive throughout (.Contains, -cnotmatch), as grep is.
-$pairing89 = @(Get-Content "app/src/main/java/io/yosemitekids/app/data/Pairing.kt")
+$pairing89 = @(Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt")
+# The slice is the POST_PAIR_REQUEST arm of LanServer.serve, up to the next
+# arm or the close of the `when`; no end found is blind, as in check.sh.
 $prStart89 = -1; $prEnd89 = -1
 for ($i = 0; $i -lt $pairing89.Count; $i++) {
-    if ($prStart89 -lt 0 -and $pairing89[$i].Contains('path == "/pair-request"')) { $prStart89 = $i; continue }
-    if ($prStart89 -ge 0 -and $pairing89[$i].Contains('path == "/pair-status"')) { $prEnd89 = $i; break }
+    if ($prStart89 -lt 0) { if ($pairing89[$i].Contains('Route.POST_PAIR_REQUEST ->')) { $prStart89 = $i }; continue }
+    if ($pairing89[$i] -cmatch '^            Route\.' -or $pairing89[$i] -cmatch '^        \}') { $prEnd89 = $i; break }
 }
-if ($prStart89 -lt 0 -or $prEnd89 -lt 0) { Fail-Guard "guard 89 cannot find the /pair-request branch in Pairing.kt; it is blind." }
+if ($prStart89 -lt 0 -or $prEnd89 -lt 0) { Fail-Guard "guard 89 cannot find the /pair-request arm (Route.POST_PAIR_REQUEST) in LanServer.kt; it is blind." }
 $prBranch89 = ($pairing89[$prStart89..($prEnd89 - 1)] -join "`n")
 if (-not $prBranch89.Contains('pairVerdict(')) {
     Fail-Guard "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
@@ -3791,17 +3867,20 @@ if ($selfCallers90.Count -ne 1) {
     Fail-Guard "revokeSelf( is called $($selfCallers90.Count) time(s) under hub/src/main/kotlin (want 1, in the /unenrol handler): $($selfCallers90 -join '; '). Removing somebody else is the console's Remove, behind a session."
 }
 #    (b) /unenrol to a hub, /admin-leave to a television.
-$pairingPath90 = "app/src/main/java/io/yosemitekids/app/data/Pairing.kt"
-$leave90 = [regex]::Match(((Get-Content $pairingPath90) -join "`n"), '(?sm)^    suspend fun leave\(.*?^    \}$')
-if (-not $leave90.Success) { Fail-Guard "guard 90 cannot find LanClient.leave in Pairing.kt; it is blind." }
+$lanSrvPath90 = "app/src/main/java/io/yosemitekids/app/data/LanServer.kt"
+$lanCliPath90 = "app/src/main/java/io/yosemitekids/app/data/LanClient.kt"
+$leave90 = [regex]::Match(((Get-Content $lanCliPath90) -join "`n"), '(?sm)^    suspend fun leave\(.*?^    \}$')
+if (-not $leave90.Success) { Fail-Guard "guard 90 cannot find LanClient.leave in $lanCliPath90; it is blind." }
 foreach ($w in @('"/unenrol"', '"/admin-leave"', 'isHub')) {
     if (-not $leave90.Value.Contains($w)) {
         Fail-Guard "LanClient.leave no longer names $w. It sends /unenrol to a hub and /admin-leave to a device; a hub answers /admin-leave with a 404 and revokes nothing."
     }
 }
-$adminLeave90 = @(Code-Lines90 $pairingPath90 | Where-Object { $_.Contains('"/admin-leave"') })
+# Counted across both halves of what was one file: the route is in
+# LanServer.kt and the one sender in LanClient.kt.
+$adminLeave90 = @(@(Code-Lines90 $lanSrvPath90) + @(Code-Lines90 $lanCliPath90) | Where-Object { $_.Contains('"/admin-leave"') })
 if ($adminLeave90.Count -ne 2) {
-    Fail-Guard """/admin-leave"" appears on $($adminLeave90.Count) code lines of $pairingPath90 (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
+    Fail-Guard """/admin-leave"" appears on $($adminLeave90.Count) code lines of $lanSrvPath90 and $lanCliPath90 (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
 }
 #    (c) The disconnect tells the devices, and the sweep tells the ones that were off.
 foreach ($f in @("app/src/main/java/io/yosemitekids/app/data/HubEnrolment.kt", "app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt")) {
@@ -4173,6 +4252,148 @@ foreach ($f in @("HomeScreens", "ChannelShelves", "HomeShelves", "YouScreen", "T
 }
 $grid97 = @(Get-Content "$ui97/VideoGrid.kt" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*)' -and $_ -cmatch 'AlertDialog\(' }).Count
 if ($grid97 -ne 1) { Fail-Guard "VideoGrid.kt has $grid97 AlertDialog calls; only KidDialog's own may remain." }
+
+# 105. A device answers from one route table, and only the table's open routes come before the token.
+#     (Same paragraph as check.sh: every route is a LanServer.Route that says
+#     whether it is open; handle() frames and bounds a request and applies the
+#     one gate between the open routes and the rest; serve() answers, and
+#     LanRouteTest states the open set. (a) handle() looks the request up in
+#     Route; (b) the one `path ==` left in LanServer.kt is the body cap; (c)
+#     one gate, after the open routes and before the rest, and ex.serve
+#     called exactly twice: under the exact open test, and after the gate;
+#     (d) the test.)
+# Case-sensitive throughout (.Contains, -cmatch), as grep is.
+$lanSrvPath105 = "app/src/main/java/io/yosemitekids/app/data/LanServer.kt"
+$lanSrv105 = @(if (Test-Path $lanSrvPath105) { Get-Content $lanSrvPath105 })
+$h105s = -1; $h105e = -1
+for ($i = 0; $i -lt $lanSrv105.Count; $i++) {
+    if ($h105s -lt 0) { if ($lanSrv105[$i].StartsWith('    private fun handle(client: Socket)')) { $h105s = $i } }
+    if ($h105s -ge 0 -and $lanSrv105[$i] -cmatch '^    \}\s*$') { $h105e = $i; break }
+}
+if ($h105s -lt 0 -or $h105e -lt 0) { Fail-Guard "guard 105 cannot find LanServer.handle in $lanSrvPath105; it is blind." }
+$handle105 = @($lanSrv105[$h105s..$h105e])
+#    (a)
+if (-not (($handle105 -join "`n").Contains('Route.of(method, path)'))) {
+    Fail-Guard "LanServer.handle no longer looks the request up in LanServer.Route. Every route is declared there with whether it answers before the token; a branch in handle() is a route nobody declared."
+}
+#    (b)
+$stray105 = @($lanSrv105 | Where-Object { $_.Contains('path == "/') -and -not $_.Contains('val bodyCap = if (path == "/index")') -and $_ -cnotmatch '^\s*(//|\*|/\*)' })
+if ($stray105.Count -gt 0) {
+    Fail-Guard "LanServer.kt answers a path outside LanServer.Route: $(($stray105 | ForEach-Object { $_.Trim() }) -join '; '). Declare it as a Route entry - open = false unless it is the nudge or the pairing door - and give it an arm in serve(), behind the one token check."
+}
+#    (c)
+$gate105 = -1; $open105 = -1; $rest105 = -1
+for ($j = 0; $j -lt $handle105.Count; $j++) {
+    if ($gate105 -lt 0 -and $handle105[$j].Contains('if (reqToken == null || !pairingStore.isApproved(reqToken))')) { $gate105 = $j }
+    if ($open105 -lt 0 -and $handle105[$j].Contains('route.open')) { $open105 = $j }
+    if ($rest105 -lt 0 -and $handle105[$j].Contains('else ex.serve(route)')) { $rest105 = $j }
+}
+$nGate105 = @($lanSrv105 | Where-Object { $_.Contains('!pairingStore.isApproved(reqToken)') }).Count
+$exact105 = -1; $serves105 = @()
+for ($j = 0; $j -lt $handle105.Count; $j++) {
+    if ($exact105 -lt 0 -and $handle105[$j] -ceq '        if (route != null && route.open) {') { $exact105 = $j }
+    if ($handle105[$j].Contains('ex.serve(') -and $handle105[$j] -cnotmatch '^\s*(//|\*|/\*)') { $serves105 += $j }
+}
+$servesOk105 = $exact105 -ge 0 -and $open105 -eq $exact105 -and $serves105.Count -eq 2 -and $serves105[0] -eq ($exact105 + 1) -and $serves105[1] -eq $rest105
+if ($nGate105 -ne 1 -or $gate105 -lt 0 -or $open105 -lt 0 -or $rest105 -lt 0 -or $open105 -ge $gate105 -or $gate105 -ge $rest105 -or -not $servesOk105) {
+    Fail-Guard "LanServer.handle must serve the Route.open routes (ex.serve on the line under if (route != null && route.open) {), then check the token on one line (if (reqToken == null || !pairingStore.isApproved(reqToken))), then serve the rest (else ex.serve(route)) - in that order, once each, and call ex.serve nowhere else. Any other order answers an authenticated route before the token, or leaves a second gate a reader will trust instead of the first."
+}
+#    (d)
+$routeTest105 = "app/src/test/java/io/yosemitekids/app/LanRouteTest.kt"
+if (-not (Test-Path $routeTest105) -or -not ((Get-Content $routeTest105 -Raw).Contains('Route.entries'))) {
+    Fail-Guard "$routeTest105 is missing or no longer reads Route.entries. Which routes answer before the token is a value, and a test states it."
+}
+
+# 106. How often both faces check, and how long a resolved stream lives, are each written once.
+#     (Same paragraph as check.sh: SyncCadence holds fifteen and five minutes,
+#     PlaybackCache a stream's twenty, WarmPace's pull window is the extractor
+#     memo's own constant, and nothing restates them. Code lines only.)
+# Case-sensitive throughout (.Contains, -cmatch), as grep is.
+$cmt106 = '^\s*(//|[*]|/[*])'
+$cadMiss = @()
+foreach ($f106 in @("app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt", "app/src/main/java/io/yosemitekids/app/data/IndexCrawlWorker.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubMaster.kt")) {
+    $code106 = @(if (Test-Path $f106) { Get-Content $f106 | Where-Object { $_ -cnotmatch $cmt106 } })
+    if ($code106.Count -eq 0) { $cadMiss += "guard 106 cannot read $f106; it is blind" }
+    if (@($code106 | Where-Object { $_.Contains("SyncCadence.BACKSTOP_MS") }).Count -eq 0) { $cadMiss += "$f106 does not read SyncCadence.BACKSTOP_MS" }
+    $own106 = @($code106 | Where-Object { $_ -cmatch '(^|[^0-9])15L? *[*] *60|[(]15L?, *TimeUnit|toMillis[(]15[)]|(^|[^0-9_])900_?000([^0-9_]|$)' })
+    if ($own106.Count -gt 0) { $cadMiss += "$f106 spells fifteen minutes itself: $(($own106 | ForEach-Object { $_.Trim() }) -join ' | ')" }
+}
+$vm106 = @(Get-Content "app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt" | Where-Object { $_ -cnotmatch $cmt106 })
+if (@($vm106 | Where-Object { $_.Contains("delay(SyncCadence.IN_APP_MS)") }).Count -eq 0) { $cadMiss += "MainViewModel.kt's in-app sweep does not wait SyncCadence.IN_APP_MS" }
+$stream106 = @(Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt" | Where-Object { $_ -cnotmatch $cmt106 })
+if (@($stream106 | Where-Object { $_.Contains("URL_TTL_MS = PlaybackCache.TTL_MS") }).Count -eq 0) { $cadMiss += "HubStream.kt restates a stream's lifetime instead of reading PlaybackCache.TTL_MS" }
+$ttl106 = @($stream106 | Where-Object { $_ -cmatch '(^|[^0-9])20L? *[*] *60' })
+if ($ttl106.Count -gt 0) { $cadMiss += "HubStream.kt restates a stream's lifetime: $(($ttl106 | ForEach-Object { $_.Trim() }) -join ' | ')" }
+$warm106 = @(Get-Content "crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt" | Where-Object { $_ -cnotmatch $cmt106 })
+if (@($warm106 | Where-Object { $_.Contains("PULL_FRESH_MS = YouTubeRepository.INFO_TTL_MS") }).Count -eq 0) { $cadMiss += "WarmPace.kt's pull window is not the extractor memo's own constant" }
+if ($cadMiss.Count -gt 0) {
+    Fail-Guard "a cadence is written twice: $($cadMiss -join '; '). SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the one five; PlaybackCache.TTL_MS is the one stream lifetime. Read them; never restate them."
+}
+
+# 107. A document a store reads back is written whole one way: AtomicWrite.
+#     (Same paragraph as check.sh: (a) AtomicWrite keeps its fsync and its
+#     atomic move; (b) nothing else renames or moves a file - File.moveOver is
+#     the move for a file already written whole; (c) nothing else names a .tmp
+#     sibling; (d) nothing in :app, :crawl or :hub writes a file whole with
+#     writeText but DataDir's write probe. Code lines only.)
+# Case-sensitive throughout (.Contains, -CaseSensitive), as grep is.
+$cmt107 = '^\s*(//|[*]|/[*])'
+$aw107 = "crawl/src/main/kotlin/io/yosemitekids/app/data/AtomicWrite.kt"
+$awMiss = @()
+if (Test-Path $aw107) {
+    $awCode = (Get-Content $aw107 | Where-Object { $_ -cnotmatch $cmt107 }) -join "`n"
+    if (-not $awCode.Contains("fd.sync()")) { $awMiss += "$aw107 no longer syncs the bytes before the move" }
+    if (-not $awCode.Contains("ATOMIC_MOVE")) { $awMiss += "$aw107 no longer asks for an atomic move" }
+} else { $awMiss += "$aw107 is gone" }
+$kt107 = @(Get-ChildItem app/src/main, core/src/main, crawl/src/main, hub/src/main/kotlin -Recurse -File -Filter *.kt | Where-Object { $_.Name -ne "AtomicWrite.kt" })
+#    (b)
+$moves107 = @($kt107 | Select-String -CaseSensitive -Pattern 'renameTo[(]|Files[.]move[(]|ATOMIC_MOVE' | Where-Object { $_.Line -cnotmatch $cmt107 })
+if ($moves107.Count -gt 0) { $awMiss += "something renames a file outside AtomicWrite: $(($moves107 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+#    (c)
+$temps107 = @($kt107 | Select-String -CaseSensitive -Pattern '[.]tmp"' | Where-Object { $_.Line -cnotmatch $cmt107 })
+if ($temps107.Count -gt 0) { $awMiss += "something names a temp file outside AtomicWrite: $(($temps107 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+#    (d)
+$whole107 = @(Get-ChildItem app/src/main, crawl/src/main, hub/src/main/kotlin -Recurse -File -Filter *.kt | Select-String -CaseSensitive -Pattern '[.]writeText[(]' | Where-Object { $_.Line -cnotmatch $cmt107 -and -not ($_.Path -like '*DataDir.kt' -and $_.Line -cmatch '^\s*probe[.]writeText[(]') })
+if ($whole107.Count -gt 0) { $awMiss += "something writes a file whole outside AtomicWrite: $(($whole107 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+if ($awMiss.Count -gt 0) {
+    Fail-Guard "a file is written past AtomicWrite: $($awMiss -join '; '). Use File.writeAtomically, or File.moveOver for a file already written whole. A torn document reads as an empty family, never as an error."
+}
+
+# 108. config.json reaches disk through one core, on both faces.
+#     (Same paragraph as check.sh: (a) ConfigFile strips the key in one
+#     place, writes the file in one place, and keeps damaged bytes aside; (b)
+#     ConfigStore and HubStore hold their file through ConfigFile and never
+#     write, strip or merge it themselves; (c) nothing else in :app, :crawl or
+#     :hub opens config.json, by its name or through DeviceStores.CONFIG. It
+#     replaces the unnumbered writer count, whose
+#     -SimpleMatch pattern held a backslash and so matched nothing. Code
+#     lines only.)
+# Case-sensitive throughout (.Contains, -cmatch, -CaseSensitive), as grep is.
+$cmt108 = '^\s*(//|[*]|/[*])'
+$cf108 = "crawl/src/main/kotlin/io/yosemitekids/app/data/ConfigFile.kt"
+$cfMiss = @()
+if (Test-Path $cf108) {
+    $cfCode = @(Get-Content $cf108 | Where-Object { $_ -cnotmatch $cmt108 })
+    if (@($cfCode | Where-Object { $_.Contains("ConfigJson.stripSecrets(") }).Count -ne 1) { $cfMiss += "$cf108 must strip the key in exactly one place" }
+    if (@($cfCode | Where-Object { $_.Contains("file.writeAtomically(") }).Count -ne 1) { $cfMiss += "$cf108 must write config.json in exactly one place" }
+    if (@($cfCode | Where-Object { $_.Contains("keepUnreadable") }).Count -eq 0) { $cfMiss += "$cf108 no longer keeps damaged bytes aside" }
+} else { $cfMiss += "$cf108 is gone" }
+#    (b)
+foreach ($f108 in @("app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt")) {
+    $code108 = @(if (Test-Path $f108) { Get-Content $f108 | Where-Object { $_ -cnotmatch $cmt108 } })
+    if ($code108.Count -eq 0) { $cfMiss += "guard 108 cannot read $f108; it is blind" }
+    if (@($code108 | Where-Object { $_.Contains("ConfigFile(") }).Count -eq 0) { $cfMiss += "$f108 does not hold its file through ConfigFile" }
+    $own108 = @($code108 | Where-Object { $_ -cmatch 'writeAtomically[(]|stripSecrets[(]|ConfigMerge[.]merge[(]' })
+    if ($own108.Count -gt 0) { $cfMiss += "$f108 reaches config.json past ConfigFile: $(($own108 | ForEach-Object { $_.Trim() }) -join ' | ')" }
+}
+#    (c)
+$opened108 = @(Get-ChildItem app/src/main, crawl/src/main, hub/src/main/kotlin -Recurse -File -Filter *.kt | Where-Object { $_.FullName.Replace("\", "/") -notlike "*/app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt" -and $_.FullName.Replace("\", "/") -notlike "*/hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt" } | Select-String -CaseSensitive -Pattern 'File[(].*"config[.]json' | Where-Object { $_.Line -cnotmatch $cmt108 })
+if ($opened108.Count -gt 0) { $cfMiss += "something else opens config.json: $(($opened108 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+$row108 = @(Get-ChildItem app/src/main -Recurse -File -Filter *.kt | Where-Object { $_.Name -ne 'DeviceStores.kt' -and $_.FullName.Replace("\", "/") -notlike "*/app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt" } | Select-String -CaseSensitive -Pattern 'DeviceStores[.]CONFIG\b' | Where-Object { $_.Line -cnotmatch $cmt108 })
+if ($row108.Count -gt 0) { $cfMiss += "something else opens config.json through DeviceStores.CONFIG: $(($row108 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+if ($cfMiss.Count -gt 0) {
+    Fail-Guard "config.json is reached past its one core: $($cfMiss -join '; '). Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
+}
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 

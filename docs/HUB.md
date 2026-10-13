@@ -139,7 +139,10 @@ keeps:
 - `crawl-paused` — present only while a parent has paused the crawl;
 - `config.json.unreadable` — present only after a restore, or a device's
   push, wrote over a `config.json` that would not parse: its bytes, which
-  nothing serves.
+  nothing serves;
+- `devices.json.unreadable`, `browsers.json.unreadable` — present only after
+  the hub had to write over a copy of that file it could not parse (a hand
+  edit with a typo, say): the bytes it replaced, which nothing reads.
 
 Keep it, and every enrolled device and the whole configuration survive a move
 between projects; lose it, and `config.json` refills from the first device
@@ -309,7 +312,11 @@ enrolment tokens and never see this one.
    in an old log is dead.
 4. Stop the container and delete the `"password"` object from `/data/devices.json`
    by hand. The hub is then unclaimed again and the page offers to claim it.
-   Leave the rest of that file alone: it holds every device's enrolment.
+   Leave the rest of that file alone: it holds every device's enrolment. If
+   the edit leaves the file unreadable (a stray comma), the hub keeps your
+   edited copy as `devices.json.unreadable` and starts with a fresh recovery
+   token and no enrolments; stop the container, fix that copy, move it back
+   over `devices.json` and start again.
 
 There is deliberately **no reset route**. A `/forgot` endpoint on a box whose
 stated future is facing the internet is a second front door, and guard 25 fails
@@ -515,6 +522,9 @@ is the same envelope the phone's own export writes, so the file opens on a
 phone — which on the day the NAS is gone is the only thing left to open it
 with. It carries no API key: the hub strips secrets on every write, so what is
 served is what is on disk, and a test asserts that at every depth of the file.
+It carries the settings and nothing else: what a kid's browser holds
+(favorites, watch later, hearted channels, history and searches) is not in
+it, and has no copy anywhere off this box, so losing the volume loses it.
 
 Restoring either one is a **deliberate edit, never a file copy**, and the
 distinction is not cosmetic. A restored document carries the stamps it had when
@@ -541,6 +551,13 @@ that old copy, and anything your devices changed after the backup was taken
 wins on their next sync. The console says so after the restore; check the
 channels, the kids, the rules and the blocked videos, and set again anything
 you did not want.
+
+**Download a backup** still works on that day, which is when you most want a
+file. The hub cannot hand out what it cannot read, so it hands out the newest
+version in the history that still reads (the same one a restore is applied on
+top of), and the card says when that version is from. If no version reads
+either, it says there is nothing to download and points you at restoring a
+phone's file.
 
 A device's push is the other way out, and it is not refused: a phone that saves
 while the hub cannot read its file sends its whole document, and the hub takes

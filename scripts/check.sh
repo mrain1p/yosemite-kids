@@ -43,19 +43,17 @@ q='"'
 # being precisely the clock this rule exists to keep out.
 # ScreenTime joins them because it decides for a device and for a container
 # with no zone of its own, so the instant and the week arrive as parameters.
-for clockless in Budget ConfigMerge MasterElection UsageLedger ScreenTime; do
+# SyncCadence joins them because every face reads its periods (guard 106):
+# it is numbers, and a clock in it would be a period that differs by machine.
+for clockless in Budget ConfigMerge MasterElection UsageLedger ScreenTime SyncCadence; do
   if grep -qE "currentTimeMillis|Instant\.now|System\.nanoTime" \
       "core/src/main/kotlin/io/yosemitekids/app/data/$clockless.kt"; then
     guard_fail "$clockless.kt reads a clock. Take the time as a parameter (see ConfigStamp.stamped)."
   fi
 done
 
-# Every config write goes through commit(), which stashes the API key and
-# strips it from the bytes. Two write paths means the next one added forgets.
-writers=$(grep -c "writeAtomically(" app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt || true)
-if [ "$writers" -gt 2 ]; then
-  guard_fail "ConfigStore.kt calls writeAtomically outside commit(). Every write goes through commit."
-fi
+# Every config write goes through one commit, which strips the API key. That
+# is guard 108 now; it replaced the writer count that stood here.
 
 # buildCurrentConfig must copy the baseline: a positional constructor silently
 # defaults out any field the form does not name, erasing the sync blob from
@@ -231,10 +229,11 @@ fi
 # is this". Reading the first to answer the second fails silently and in four
 # directions at once: rediscovery sweeps the /24 for a NAS, the hub card
 # cannot find it, the index relay pushes at a peer that answers 405, and
-# POST /leave-hub removes nothing. Pairing.kt declares, parses and writes the
-# flag; ConfigSync picks the fingerprint to compare against and
+# POST /leave-hub removes nothing. PairedDevice.kt declares the flag,
+# PairingStore.kt parses and writes it, and LanClient.kt's DeviceStatus.hashFor
+# names it; ConfigSync picks the fingerprint to compare against and
 # SettingsDevices computes it. Anywhere else, someone meant isHub.
-keyless_readers=$(grep -rl '[A-Za-z_)]\.secretless' app/src/main | grep -vE '/(Pairing|ConfigSync|SettingsDevices)\.kt$' || true)
+keyless_readers=$(grep -rl '[A-Za-z_)]\.secretless' app/src/main | grep -vE '/(PairedDevice|PairingStore|LanClient|ConfigSync|SettingsDevices)\.kt$' || true)
 if [ -n "$keyless_readers" ]; then
   guard_fail "$keyless_readers reads PairedDevice.secretless. That flag only picks a fingerprint; to ask whether a peer is the hub, read isHub."
 fi
@@ -403,34 +402,87 @@ if [ -f "$roadmap" ]; then
     esac
   done < <(grep -E "^\| §" "$roadmap" || true)
 fi
-# 9. The AI API key must never reach cloud backup.
+# 9. Every store the app opens is a DeviceStores row, and the AI API key never reaches a backup.
 #    Both XMLs are include-mode, so the key stays on the device only because
-#    its store is unlisted. Three comments say "Don't add it" and nothing
-#    enforced it. The failure is a real credential with a balance riding to
-#    Google from one plausible-looking line added by someone who never read
-#    the comment. Note secrets_plain is the Keystore-failure fallback and is
-#    NOT encrypted — it is the worse of the two to ship.
+#    no rule names its store. Three comments said "Don't add it" and nothing
+#    enforced it; the failure is a real credential with a balance riding to
+#    Google from one plausible-looking line. secrets_plain is the
+#    Keystore-failure fallback and is NOT encrypted, the worse of the two to
+#    ship. And the rules were the only record of what a backup carries: ten
+#    paths, while the app opened about forty stores, with nothing to say
+#    whether one left out was left out on purpose.
+#
+#    DeviceStores.kt is that record now, one row per store with its three
+#    decisions, and it is the only door. (a) Every row is written in one shape
+#    so its decisions can be read from its first line, no store is named
+#    twice (a file and a folder share filesDir, so they share names too), and
+#    there are enough rows for this to be the registry rather than a blind
+#    read. (b) secrets and secrets_plain are rows that are never backed up
+#    and never travel. (c) SecretStore opens exactly those two rows and no
+#    other, or (b) guards names nobody uses. (d) No rule includes either
+#    file, with or without the .xml the sharedpref domain actually needs, and
+#    however the element is wrapped: the XML is read joined. (e) Nothing
+#    outside DeviceStores.kt opens a prefs file or a path under filesDir: a
+#    store opened anywhere else is one nobody decided about. (f) The three
+#    rule blocks list the same files; DeviceStoresTest holds them to the
+#    rows, store by store.
+stores=app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt
 backup_xml=app/src/main/res/xml/backup_rules.xml
 extract_xml=app/src/main/res/xml/data_extraction_rules.xml
 secretstore=app/src/main/java/io/yosemitekids/app/data/SecretStore.kt
-# Guard the guard: it hardcodes the store names, so a rename must fail here
-# rather than silently disarming the check below.
-grep -q "FILE = ${q}secrets${q}" "$secretstore" ||
-  guard_fail "SecretStore.FILE is no longer \"secrets\" — update guard 9 in check.sh and check.ps1 to match, or the backup check stops covering anything."
-grep -q "FALLBACK_FILE = ${q}secrets_plain${q}" "$secretstore" ||
-  guard_fail "SecretStore.FALLBACK_FILE is no longer \"secrets_plain\" — update guard 9 in check.sh and check.ps1 to match."
+[ -f "$stores" ] ||
+  guard_fail "$stores is gone. It is the registry of every store this device keeps and what a backup does with each; guard 9 reads its rows."
+row_re="^ *val [A-Z_]+ = store[(]${q}([^${q}]+)${q}, Domain[.](PREFS|FILE|DIR), perKid = (true|false), backedUp = (true|false), travels = (true|false),"
+rows=$(tr -d '\r' < "$stores" | grep -E "$row_re" | sed -E "s/${row_re}.*/\1|\2|\3|\4|\5/" || true)
+n_rows=$(grep -c . <<<"$rows" || true)
+n_calls=$(tr -d '\r' < "$stores" | grep -cE "= store[(]" || true)
+[ "$n_rows" -ge 20 ] ||
+  guard_fail "guard 9 read only $n_rows DeviceStores rows, so it is blind: every prefs file and filesDir path the app opens is a row there."
+[ "$n_rows" -eq "$n_calls" ] ||
+  guard_fail "a DeviceStores row is not written on one line in the row shape (name, Domain, perKid, backedUp, travels, then why), so guard 9 cannot read its decisions: $n_rows rows read, $n_calls store( calls."
+# Store.file() is File(filesDir, name) for a FILE row and a DIR row alike, so
+# those two are one namespace; only a prefs file may share a name with a path
+# ("downloads", the quality prefs and the folder of videos).
+dup=$(awk -F'|' '{ print $1 "|" ($2 == "PREFS" ? "prefs" : "path") }' <<<"$rows" | LC_ALL=C sort | uniq -d || true)
+[ -z "$dup" ] ||
+  guard_fail "DeviceStores names a store twice: $dup. Two rows for one file are two backup decisions for one file."
+for c in secrets secrets_plain; do
+  grep -qx "$c|PREFS|false|false|false" <<<"$rows" ||
+    guard_fail "DeviceStores must hold $q$c$q as a prefs store, one per device, that is neither backed up nor carried by a transfer. It holds the AI API key, a credential with a balance, and it stays on the install it was typed into."
+done
+# Code lines only: the KDoc names both rows, and would keep this green after
+# the code stopped opening them.
+secret_code=$(grep -vE '^[[:space:]]*(//|[*]|/[*])' "$secretstore" || true)
+if ! grep -q 'DeviceStores[.]SECRETS[^_]' <<<"$secret_code" || ! grep -q 'DeviceStores[.]SECRETS_PLAIN' <<<"$secret_code"; then
+  guard_fail "SecretStore no longer opens DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN, so guard 9's credential rows guard names the AI key is not kept under. Open the key's store through those rows."
+fi
+other_rows=$(grep -oE 'DeviceStores[.][A-Z][A-Z0-9_]*\b' <<<"$secret_code" | grep -vxE 'DeviceStores[.]SECRETS(_PLAIN)?' | LC_ALL=C sort -u | tr '\n' ' ' || true)
+[ -z "$other_rows" ] ||
+  guard_fail "SecretStore opens ${other_rows}besides DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN. The AI key is kept in those two rows and no other: they are the two that no backup and no transfer carries."
 for f in "$backup_xml" "$extract_xml"; do
-  if grep -qE "path=${q}secrets(_plain)?${q}" "$f"; then
+  # Joined, as the PowerShell mirror reads it: an include wrapped across two
+  # lines is still an include.
+  if tr '\n' ' ' < "$f" | grep -qE "<include[^>]*path=${q}secrets(_plain)?([.]xml)?${q}"; then
     guard_fail "$f backs up the AI API key store. Include-mode is the only thing keeping that credential on the device — remove the line."
   fi
 done
+door_all=$(grep -rnE "getSharedPreferences[(]|EncryptedSharedPreferences[.]create[(]|\bfilesDir\b|openFileOutput[(]" app/src/main --include='*.kt' || true)
+door=$(grep -v '/DeviceStores.kt:' <<<"$door_all" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$door" ] ||
+  guard_fail "a store is opened outside DeviceStores. Every prefs file and every path under filesDir is a row there, with its backup decision; open it through the row (or add one): $door"
+grep -q 'getSharedPreferences(' "$stores" ||
+  guard_fail "DeviceStores.kt no longer calls getSharedPreferences itself, so guard 9's door check is blind: it cannot tell the one door from no door."
 # The two files say "keep the two files in lockstep" and nothing checked that
-# either. A rule added to one and not the other is backed up on some Android
-# versions and not others, which is the hardest kind of bug to notice.
-b_set=$(grep -oE "path=${q}[^${q}]+${q}" "$backup_xml" | sort | tr "\n" " " || true)
-c_set=$(sed -n "/<cloud-backup>/,/<\/cloud-backup>/p" "$extract_xml" | grep -oE "path=${q}[^${q}]+${q}" | sort | tr "\n" " " || true)
+# either, and <device-transfer> was compared with nothing at all. A rule added
+# to one block and not another is backed up on some Android versions and not
+# others, which is the hardest kind of bug to notice.
+b_set=$(grep -oE "path=${q}[^${q}]+${q}" "$backup_xml" | LC_ALL=C sort | tr "\n" " " || true)
+c_set=$(sed -n "/<cloud-backup>/,/<\/cloud-backup>/p" "$extract_xml" | grep -oE "path=${q}[^${q}]+${q}" | LC_ALL=C sort | tr "\n" " " || true)
+t_set=$(sed -n "/<device-transfer>/,/<\/device-transfer>/p" "$extract_xml" | grep -oE "path=${q}[^${q}]+${q}" | LC_ALL=C sort | tr "\n" " " || true)
 [ "$b_set" = "$c_set" ] ||
   guard_fail "backup_rules.xml and data_extraction_rules.xml <cloud-backup> list different files. They are the API<=30 and API31+ twins of one rule and must match."
+[ "$c_set" = "$t_set" ] ||
+  guard_fail "data_extraction_rules.xml <device-transfer> lists different files from <cloud-backup>. No DeviceStores row decides a transfer differently from a backup today; change the row first, and DeviceStoresTest says which block must follow."
 # 10. The two gate scripts must declare the same guards.
 #     They are mirrors by convention and nothing checked it, so they had
 #     already drifted once. CI runs only the bash one — which makes the
@@ -509,7 +561,15 @@ done
 #     what a device does; a route added to LanServer.handle and not to the
 #     table exists for nobody but its author. /join-hub and /leave-hub had
 #     been missing for a whole round before this guard existed.
-for r in $(grep -oE 'path == "/[a-z0-9._-]+"' app/src/main/java/io/yosemitekids/app/data/Pairing.kt | grep -oE '/[a-z0-9._-]+' | sort -u); do
+#     Routes are read out of LanServer.kt in both spellings a route has had,
+#     a `path == "/x"` test and a `"GET", "/x"` LanServer.Route entry, and a
+#     read that finds none fails: a for-loop over an empty list says nothing,
+#     so when Pairing.kt was split (ROADMAP 10.8) a stale path would have
+#     left this guard passing over no routes at all.
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+lan_routes14=$(grep -oE '(path == |"(GET|POST)", )"/[a-z0-9._-]+"' "$lansrv" | grep -oE '/[a-z0-9._-]+' | sort -u || true)
+[ -n "$lan_routes14" ] || guard_fail "guard 14 read no routes out of $lansrv; it is blind."
+for r in $lan_routes14; do
   grep -qE "(GET|POST) $r[^a-z-]" docs/LAN-API.md ||
     guard_fail "LanServer answers $r and docs/LAN-API.md has no row for it. Add it to the route table."
 done
@@ -637,7 +697,11 @@ fi
 hubsrv=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
 device_only=$(sed -n '/val DEVICE_ONLY = setOf(/,/)$/p' "$hubsrv")
 [ -n "$device_only" ] || guard_fail "HubServer.kt declares no DEVICE_ONLY set; guard 22 is blind."
-for r in $(grep -oE 'path == "/[a-z0-9._-]+"' app/src/main/java/io/yosemitekids/app/data/Pairing.kt | grep -oE '/[a-z0-9._-]+' | sort -u); do
+# The device's routes, read as guard 14 reads them.
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+lan_routes22=$(grep -oE '(path == |"(GET|POST)", )"/[a-z0-9._-]+"' "$lansrv" | grep -oE '/[a-z0-9._-]+' | sort -u || true)
+[ -n "$lan_routes22" ] || guard_fail "guard 22 read no routes out of $lansrv; it is blind."
+for r in $lan_routes22; do
   if grep -qF "createContext(${q}$r${q})" "$hubsrv"; then continue; fi
   grep -qF "${q}$r${q}" <<<"$device_only" ||
     guard_fail "LanServer answers $r and the hub neither implements it nor names it in HubServer.DEVICE_ONLY — its catch-all would hand a device the admin page with a 200."
@@ -671,7 +735,7 @@ grep -q "Profile.newId(" hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt ||
 #     compiles, every test still passes, and "this device is for Emma" goes
 #     back to doing nothing at all, silently, because a map lookup that
 #     misses is indistinguishable from a device nobody assigned.
-for f in app/src/main/java/io/yosemitekids/app/data/Pairing.kt \
+for f in app/src/main/java/io/yosemitekids/app/data/LanClient.kt \
          hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt; do
   grep -qF "${q}X-Device-Id${q}" "$f" ||
     guard_fail "$f no longer names ${q}X-Device-Id${q}. Both ends must spell it the same, or the hub cannot key a device→kid assignment by anything the device will ever read."
@@ -909,7 +973,11 @@ done
 #     passes every other check here, and is invisible from outside unless
 #     someone thinks to call the route with no token.
 hubsrv=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
-for r in $(grep -oE 'path == "/[a-z0-9._-]+"' app/src/main/java/io/yosemitekids/app/data/Pairing.kt | grep -oE '/[a-z0-9._-]+' | sort -u); do
+# The device's routes, read as guard 14 reads them.
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+lan_routes29=$(grep -oE '(path == |"(GET|POST)", )"/[a-z0-9._-]+"' "$lansrv" | grep -oE '/[a-z0-9._-]+' | sort -u || true)
+[ -n "$lan_routes29" ] || guard_fail "guard 29 read no routes out of $lansrv; it is blind."
+for r in $lan_routes29; do
   reg=$(grep -F "createContext(${q}$r${q})" "$hubsrv" || true)
   [ -n "$reg" ] || continue
   fn=$(printf "%s" "$reg" | sed -nE "s/.*guarded\(ex\) \{ ([a-zA-Z]+)\(ex\).*/\1/p")
@@ -921,7 +989,7 @@ for r in $(grep -oE 'path == "/[a-z0-9._-]+"' app/src/main/java/io/yosemitekids/
 done
 
 # 30. Every route the HUB registers has a row in docs/LAN-API.md too.
-#     Guard 14 does this for LanServer by reading Pairing.kt, and has done
+#     Guard 14 does this for LanServer by reading LanServer.kt, and has done
 #     since /join-hub went a whole round undocumented. The hub's own routes
 #     were never covered by it, and the omission is not academic: /enrol,
 #     /pending, /health, /login, /logout and "/" had all been live for rounds
@@ -966,12 +1034,12 @@ done
 #     answer travelled onward under four different names (cards, rounded,
 #     greet, voice), so no call site could tell whether two screens were
 #     making the same decision or two different ones. FormFactor.kt is now the
-#     only place that asks, and Pairing.kt is the deliberate exception: it
+#     only place that asks, and DeviceKind.kt is the deliberate exception: it
 #     looks identical but answers "what kind of device is this on the LAN",
 #     which decides whether a device auto-assumes the KID role. Folding them
 #     together would couple pairing behaviour to a layout concern.
 ffhits=$(grep -rl "UI_MODE_TYPE_TELEVISION" --include=*.kt app/src/main | sort || true)
-ffwant="app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+ffwant="app/src/main/java/io/yosemitekids/app/data/DeviceKind.kt
 app/src/main/java/io/yosemitekids/app/ui/FormFactor.kt"
 [ "$ffhits" = "$ffwant" ] ||
   guard_fail "the form factor is detected somewhere new. Call formFactorOf() (or read LocalFormFactor in a container) instead of asking UiModeManager again. Found in:
@@ -2659,14 +2727,14 @@ done
 
 
 # 75. A reply from somewhere else is read with a limit on it.
-#     `ResponseBody.string()` reads whatever arrives. The LAN server half of
-#     Pairing.kt has bounded every read since it was written - request line,
-#     header count, body, discard - with a comment saying why, because it
-#     faces the whole LAN before any token is checked. The CLIENT half faced
-#     the same LAN and read without a limit at fifteen call sites, and the
-#     hub enrolment at two more: a peer that answers with an endless body
-#     takes the phone down with it, and the phone is where a parent goes to
-#     fix things.
+#     `ResponseBody.string()` reads whatever arrives. The LAN server,
+#     LanServer.kt, has bounded every read since it was written - request
+#     line, header count, body, discard - with a comment saying why, because
+#     it faces the whole LAN before any token is checked. The client,
+#     LanClient.kt, faced the same LAN and read without a limit at fifteen
+#     call sites, and the hub enrolment at two more: a peer that answers with
+#     an endless body takes the phone down with it, and the phone is where a
+#     parent goes to fix things.
 #
 #     `peekBody(cap)` is the bound, and it is one call.
 #
@@ -3306,7 +3374,7 @@ core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt|fun limitsFor(profile
 hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|val token: EnrolmentToken,
 hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|val deviceId: PairingToken? = null,
 hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt|fun noteSeen(token: EnrolmentToken, host: String?, port: Int, deviceId: PairingToken?, now: Long
-app/src/main/java/io/yosemitekids/app/data/Pairing.kt|fun deviceToken(): PairingToken
+app/src/main/java/io/yosemitekids/app/data/PairingStore.kt|fun deviceToken(): PairingToken
 SEAMS
 for hdr in "X-Token|EnrolmentToken.parse(" "X-Device-Id|PairingToken.parse("; do
   h=${hdr%%|*}; via=${hdr#*|}
@@ -3341,12 +3409,15 @@ the code is about to file something under a key nothing reads."
 #     and a third caller of approvePhone (a grant nobody decided). The window
 #     is read on the same line as the verdict on purpose: that is how this
 #     line-based check knows the one is the other's argument.
-pairing=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
-# The slice is printed only once the end marker is seen: without it awk ran
-# to the end of the file, took in pairVerdict's own declaration and answered
-# for (a) whatever the route did, while the PowerShell half failed as blind.
-pr_branch=$(awk -v a="path == ${q}/pair-request${q}" -v b="path == ${q}/pair-status${q}" 'index($0, a) { f = 1 } f && index($0, b) { e = 1; exit } f { s = s $0 "\n" } END { if (e) printf "%s", s }' "$pairing")
-[ -n "$pr_branch" ] || guard_fail "guard 89 cannot find the /pair-request branch in $pairing; it is blind."
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+# The slice is the POST_PAIR_REQUEST arm of LanServer.serve: from its
+# `Route.POST_PAIR_REQUEST ->` up to the next arm, or the close of the
+# `when`, whichever comes first. It is printed only once that end is seen:
+# without it awk ran to the end of the file, took in pairVerdict's own
+# declaration and answered for (a) whatever the route did, while the
+# PowerShell half failed as blind.
+pr_branch=$(awk 'index($0, "Route.POST_PAIR_REQUEST ->") { f = 1; s = $0 "\n"; next } f && (/^            Route[.]/ || /^        }/) { e = 1; exit } f { s = s $0 "\n" } END { if (e) printf "%s", s }' "$lansrv")
+[ -n "$pr_branch" ] || guard_fail "guard 89 cannot find the /pair-request arm (Route.POST_PAIR_REQUEST) in $lansrv; it is blind."
 grep -qF "pairVerdict(" <<<"$pr_branch" ||
   guard_fail "the /pair-request branch no longer asks LanServer.pairVerdict. The first-admin bootstrap is the one grant made to a caller holding nothing: decide it in the pure function PairBootstrapTest pins, never inline in the route."
 window_reads=$(grep -rnF --include=*.kt "PairingWindow.isOpen(" app/src/main | grep -vE "^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
@@ -3379,7 +3450,8 @@ boot_test=app/src/test/java/io/yosemitekids/app/PairBootstrapTest.kt
 #     callers of clearHub; (d) a refusal is read on both paths that ask;
 #     (e) no console control mints a credential nobody collects.
 hubsrv=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
-pairing=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+lancli=app/src/main/java/io/yosemitekids/app/data/LanClient.kt
 code_only() { grep -vE "^[[:space:]]*(//|[*]|/[*])" "$1" || true; }
 #    (a) Registered in guard 29's one-line shape, so the handler can be found.
 unenrol_reg=$(grep -F "createContext(${q}/unenrol${q})" "$hubsrv" || true)
@@ -3398,15 +3470,17 @@ n_self=$(grep -cF "revokeSelf(" <<<"$self_callers" || true)
 $self_callers
 Removing somebody else is the console's Remove, behind a session."
 #    (b) /unenrol to a hub, /admin-leave to a television.
-leave_body=$(awk 'index($0, "    suspend fun leave(") == 1 { f = 1 } f { print; if (/^    }$/) exit }' "$pairing")
-[ -n "$leave_body" ] || guard_fail "guard 90 cannot find LanClient.leave in $pairing; it is blind."
+leave_body=$(awk 'index($0, "    suspend fun leave(") == 1 { f = 1 } f { print; if (/^    }$/) exit }' "$lancli")
+[ -n "$leave_body" ] || guard_fail "guard 90 cannot find LanClient.leave in $lancli; it is blind."
 for w in "${q}/unenrol${q}" "${q}/admin-leave${q}" "isHub"; do
   grep -qF "$w" <<<"$leave_body" ||
     guard_fail "LanClient.leave no longer names $w. It sends /unenrol to a hub and /admin-leave to a device; a hub answers /admin-leave with a 404 and revokes nothing."
 done
-n_admin_leave=$(code_only "$pairing" | grep -cF "${q}/admin-leave${q}" || true)
+# Counted across both halves of what was one file: the route is in
+# LanServer.kt and the one sender in LanClient.kt.
+n_admin_leave=$( { code_only "$lansrv"; code_only "$lancli"; } | grep -cF "${q}/admin-leave${q}" || true)
 [ "$n_admin_leave" -eq 2 ] ||
-  guard_fail "${q}/admin-leave${q} appears on $n_admin_leave code lines of $pairing (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
+  guard_fail "${q}/admin-leave${q} appears on $n_admin_leave code lines of $lansrv and $lancli (want 2: the device's route and LanClient.leave). Anything else sending it is a Disconnect that might be pointed at a hub."
 #    (c) The disconnect tells the devices, and the sweep tells the ones that were off.
 for f in app/src/main/java/io/yosemitekids/app/data/HubEnrolment.kt app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt; do
   grep -qF "LanClient.clearHub(" <<<"$(code_only "$f")" ||
@@ -3722,6 +3796,206 @@ KidDialog carries the shape, the poster and the primary row; a bare AlertDialog 
 done
 grid97=$(grep -vE "^[[:space:]]*(//|\*)" "$ui97/VideoGrid.kt" | grep -cE "AlertDialog\(" || true)
 [ "$grid97" = "1" ] || guard_fail "VideoGrid.kt has $grid97 AlertDialog calls; only KidDialog's own may remain."
+
+# 105. A device answers from one route table, and only the table's open routes come before the token.
+#     LanServer.handle answered twenty-nine routes from one long `when`, and
+#     three of them were open to every device on the LAN only because they sat
+#     above the token check in the file. Nothing said which three: a branch
+#     added a few lines too high was an unauthenticated route that read like
+#     any other. Since ROADMAP 10.8 every route is a LanServer.Route that says
+#     whether it is open; handle() frames and bounds a request and applies the
+#     one gate, and serve() answers. LanRouteTest states which three are open,
+#     and the compiler holds every Route to an arm in serve(). This holds the
+#     shape around them: (a) handle() looks the request up in Route; (b)
+#     nothing is answered outside it - the one `path ==` left in LanServer.kt
+#     is the body cap, a bound and not a route; (c) the token is checked on
+#     one line, after the open routes are served and before the rest are, and
+#     ex.serve is called exactly twice: on the line under the exact open test,
+#     and after the gate - a third call above the gate kept the order of the
+#     first lines and answered an authenticated route before the token; (d)
+#     the test exists.
+lansrv=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+handle105=$(awk 'index($0, "    private fun handle(client: Socket)") == 1 { f = 1 } f { print } f && /^    }[[:space:]]*$/ { exit }' "$lansrv" 2>/dev/null || true)
+[ -n "$handle105" ] || guard_fail "guard 105 cannot find LanServer.handle in $lansrv; it is blind."
+#    (a)
+grep -qF "Route.of(method, path)" <<<"$handle105" ||
+  guard_fail "LanServer.handle no longer looks the request up in LanServer.Route. Every route is declared there with whether it answers before the token; a branch in handle() is a route nobody declared."
+#    (b)
+stray105=$(grep -nF "path == ${q}/" "$lansrv" | grep -vF "val bodyCap = if (path == ${q}/index${q})" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*])" || true)
+[ -z "$stray105" ] ||
+  guard_fail "LanServer.kt answers a path outside LanServer.Route:
+$stray105
+Declare it as a Route entry - open = false unless it is the nudge or the pairing door - and give it an arm in serve(), behind the one token check."
+#    (c)
+gate105=$(grep -nF "if (reqToken == null || !pairingStore.isApproved(reqToken))" <<<"$handle105" | cut -d: -f1 | head -1 || true)
+open105=$(grep -nF "route.open" <<<"$handle105" | cut -d: -f1 | head -1 || true)
+rest105=$(grep -nF "else ex.serve(route)" <<<"$handle105" | cut -d: -f1 | head -1 || true)
+n_gate105=$(grep -cF "!pairingStore.isApproved(reqToken)" "$lansrv" || true)
+exact105=$(grep -nxF "        if (route != null && route.open) {" <<<"$handle105" | cut -d: -f1 | head -1 || true)
+serves105=$(grep -nF "ex.serve(" <<<"$handle105" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*])" | cut -d: -f1 | tr '\n' ' ' || true)
+want105=""
+[ -z "$exact105" ] || [ -z "$rest105" ] || want105="$((exact105 + 1)) $rest105 "
+if [ "$n_gate105" != "1" ] || [ -z "$gate105" ] || [ -z "$open105" ] || [ -z "$rest105" ] || [ "$open105" -ge "$gate105" ] || [ "$gate105" -ge "$rest105" ] ||
+   [ -z "$exact105" ] || [ "$open105" != "$exact105" ] || [ "$serves105" != "$want105" ]; then
+  guard_fail "LanServer.handle must serve the Route.open routes (ex.serve on the line under if (route != null && route.open) {), then check the token on one line (if (reqToken == null || !pairingStore.isApproved(reqToken))), then serve the rest (else ex.serve(route)) - in that order, once each, and call ex.serve nowhere else. Any other order answers an authenticated route before the token, or leaves a second gate a reader will trust instead of the first."
+fi
+#    (d)
+route_test105=app/src/test/java/io/yosemitekids/app/LanRouteTest.kt
+[ -f "$route_test105" ] && grep -qF "Route.entries" "$route_test105" ||
+  guard_fail "$route_test105 is missing or no longer reads Route.entries. Which routes answer before the token is a value, and a test states it."
+
+# 106. How often both faces check, and how long a resolved stream lives, are each written once.
+#     Fifteen minutes is WorkManager's floor for periodic work. The device's
+#     sync worker and index crawl run at it, and the hub's crawl and master
+#     tick keep step on purpose, so a hub's footprint on YouTube is one
+#     phone's and its heartbeat is never later than a phone's. It was spelled
+#     four times, each KDoc vouching for the others, and a stream URL's twenty
+#     minutes twice the same way. SyncCadence (:core, no clock) holds fifteen
+#     and the in-app sweep's five; PlaybackCache (:crawl) holds a stream's
+#     twenty and HubStream reads it; a pull's freshness window is the
+#     extractor memo's own constant. Code lines only, in every file: a
+#     comment that names the constant is not a read of it.
+cmt106='^[[:space:]]*(//|[*]|/[*])'
+cad_miss=""
+for f106 in app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt app/src/main/java/io/yosemitekids/app/data/IndexCrawlWorker.kt hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt hub/src/main/kotlin/io/yosemitekids/hub/HubMaster.kt; do
+  code106=$(grep -vE "$cmt106" "$f106" || true)
+  [ -n "$code106" ] || cad_miss="$cad_miss
+  guard 106 cannot read $f106; it is blind"
+  grep -qF "SyncCadence.BACKSTOP_MS" <<<"$code106" ||
+    cad_miss="$cad_miss
+  $f106 does not read SyncCadence.BACKSTOP_MS"
+  own106=$(grep -E '(^|[^0-9])15L? *[*] *60|[(]15L?, *TimeUnit|toMillis[(]15[)]|(^|[^0-9_])900_?000([^0-9_]|$)' <<<"$code106" || true)
+  [ -z "$own106" ] || cad_miss="$cad_miss
+  $f106 spells fifteen minutes itself: $own106"
+done
+vm106=$(grep -vE "$cmt106" app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt || true)
+grep -qF "delay(SyncCadence.IN_APP_MS)" <<<"$vm106" ||
+  cad_miss="$cad_miss
+  MainViewModel.kt's in-app sweep does not wait SyncCadence.IN_APP_MS"
+stream106=$(grep -vE "$cmt106" hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt || true)
+grep -qF "URL_TTL_MS = PlaybackCache.TTL_MS" <<<"$stream106" ||
+  cad_miss="$cad_miss
+  HubStream.kt restates a stream's lifetime instead of reading PlaybackCache.TTL_MS"
+ttl106=$(grep -E '(^|[^0-9])20L? *[*] *60' <<<"$stream106" || true)
+[ -z "$ttl106" ] || cad_miss="$cad_miss
+  HubStream.kt restates a stream's lifetime: $ttl106"
+warm106=$(grep -vE "$cmt106" crawl/src/main/kotlin/io/yosemitekids/app/data/WarmPace.kt || true)
+grep -qF "PULL_FRESH_MS = YouTubeRepository.INFO_TTL_MS" <<<"$warm106" ||
+  cad_miss="$cad_miss
+  WarmPace.kt's pull window is not the extractor memo's own constant"
+[ -z "$cad_miss" ] ||
+  guard_fail "a cadence is written twice:$cad_miss
+SyncCadence.BACKSTOP_MS is the one fifteen minutes and SyncCadence.IN_APP_MS the one five; PlaybackCache.TTL_MS is the one stream lifetime. Read them; never restate them."
+
+# 107. A document a store reads back is written whole one way: AtomicWrite.
+#     A plain writeText truncates first, so a crash, a power cut or a stopped
+#     container leaves a file that parses as nothing - and every reader here
+#     is lenient, so the damage arrives as plausible emptiness, never as an
+#     error. Twelve stores hand-rolled temp-and-rename with a delete-then-rename
+#     fallback (seven with nothing behind the second rename) and none synced
+#     the bytes, while AtomicWrite - fsync, then ATOMIC_MOVE - sat beside them
+#     used by the index alone; thirteen more wrote whole files with no temp
+#     file at all - a kid's lists, a restore slot, the pause marker. (a)
+#     AtomicWrite keeps its fsync and its atomic move; (b) nothing else
+#     renames or moves a file - File.moveOver is the move for a file already
+#     written whole; (c) nothing else names a .tmp sibling; (d) nothing writes
+#     a file whole with writeText, except DataDir's probe, which must create
+#     the very file to learn whether the volume takes a write. :core is
+#     outside (d): it has no disk, and its one writer is the build-time
+#     stylesheet generator. Code lines only: a comment that says "rename" is
+#     not one.
+aw107=crawl/src/main/kotlin/io/yosemitekids/app/data/AtomicWrite.kt
+cmt107='^[[:space:]]*(//|[*]|/[*])'
+grepcmt107='^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])'
+aw_miss=""
+if [ -f "$aw107" ]; then
+  aw_code=$(grep -vE "$cmt107" "$aw107" || true)
+  grep -qF "fd.sync()" <<<"$aw_code" || aw_miss="$aw_miss
+  $aw107 no longer syncs the bytes before the move"
+  grep -qF "ATOMIC_MOVE" <<<"$aw_code" || aw_miss="$aw_miss
+  $aw107 no longer asks for an atomic move"
+else
+  aw_miss="$aw_miss
+  $aw107 is gone"
+fi
+#    (b)
+aw_moves=$(grep -rnE --include=*.kt 'renameTo[(]|Files[.]move[(]|ATOMIC_MOVE' app/src/main core/src/main crawl/src/main hub/src/main/kotlin | grep -vE "$grepcmt107" | grep -vF "/AtomicWrite.kt:" || true)
+[ -z "$aw_moves" ] || aw_miss="$aw_miss
+  something renames a file outside AtomicWrite:
+$aw_moves"
+#    (c)
+aw_temps=$(grep -rnE --include=*.kt "[.]tmp${q}" app/src/main core/src/main crawl/src/main hub/src/main/kotlin | grep -vE "$grepcmt107" | grep -vF "/AtomicWrite.kt:" || true)
+[ -z "$aw_temps" ] || aw_miss="$aw_miss
+  something names a temp file outside AtomicWrite:
+$aw_temps"
+#    (d)
+aw_whole=$(grep -rnE --include=*.kt '[.]writeText[(]' app/src/main crawl/src/main hub/src/main/kotlin | grep -vE "$grepcmt107" | grep -vE '^hub/src/main/kotlin/io/yosemitekids/hub/DataDir.kt:[0-9]+:[[:space:]]*probe[.]writeText[(]' || true)
+[ -z "$aw_whole" ] || aw_miss="$aw_miss
+  something writes a file whole outside AtomicWrite:
+$aw_whole"
+[ -z "$aw_miss" ] ||
+  guard_fail "a file is written past AtomicWrite:$aw_miss
+Use File.writeAtomically, or File.moveOver for a file already written whole. A torn document reads as an empty family, never as an error."
+
+# 108. config.json reaches disk through one core, on both faces.
+#     ConfigStore (a device) and HubStore (the hub) hand-maintained the same
+#     discipline - one lock across read, merge and write, the key stripped on
+#     every write, what an unreadable file means, and "did it move" - and the
+#     copies drifted: they refused different bodies as not a config, read a
+#     blank file differently, disagreed about what a merge that moved only
+#     updatedAt was, and only one hub path kept damaged bytes. ConfigFile
+#     (:crawl) is that discipline once. The stores keep what is genuinely
+#     theirs: a device's last good copy and Keystore, the hub's parse cache,
+#     version ring and 503. (a) ConfigFile strips the key in one place,
+#     writes the file in one place, and keeps damaged bytes aside; (b)
+#     ConfigStore and HubStore hold their file through ConfigFile and never
+#     write, strip or merge it themselves; (c) nothing else in :app, :crawl
+#     or :hub opens config.json - by its name, or on a device through its
+#     DeviceStores row, the one way a device opens that file since the
+#     registry. This replaces the unnumbered writer count
+#     that stood at the top of this file, whose PowerShell half matched the
+#     literal text 'writeAtomically\(' and so counted nothing. Code lines
+#     only: a comment that names writeAtomically is not a write.
+cf108=crawl/src/main/kotlin/io/yosemitekids/app/data/ConfigFile.kt
+cs108=app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt
+hs108=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
+cmt108='^[[:space:]]*(//|[*]|/[*])'
+cf_miss=""
+if [ -f "$cf108" ]; then
+  cf_code=$(grep -vE "$cmt108" "$cf108" || true)
+  [ "$(grep -cF "ConfigJson.stripSecrets(" <<<"$cf_code" || true)" = 1 ] || cf_miss="$cf_miss
+  $cf108 must strip the key in exactly one place"
+  [ "$(grep -cF "file.writeAtomically(" <<<"$cf_code" || true)" = 1 ] || cf_miss="$cf_miss
+  $cf108 must write config.json in exactly one place"
+  grep -qF "keepUnreadable" <<<"$cf_code" || cf_miss="$cf_miss
+  $cf108 no longer keeps damaged bytes aside"
+else
+  cf_miss="$cf_miss
+  $cf108 is gone"
+fi
+#    (b)
+for f108 in "$cs108" "$hs108"; do
+  code108=$(grep -vE "$cmt108" "$f108" || true)
+  [ -n "$code108" ] || cf_miss="$cf_miss
+  guard 108 cannot read $f108; it is blind"
+  grep -qF "ConfigFile(" <<<"$code108" || cf_miss="$cf_miss
+  $f108 does not hold its file through ConfigFile"
+  own108=$(grep -E 'writeAtomically[(]|stripSecrets[(]|ConfigMerge[.]merge[(]' <<<"$code108" || true)
+  [ -z "$own108" ] || cf_miss="$cf_miss
+  $f108 reaches config.json past ConfigFile: $own108"
+done
+#    (c)
+cf_opened=$(grep -rnE --include=*.kt "File[(].*${q}config[.]json" app/src/main crawl/src/main hub/src/main/kotlin | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' | grep -vE "^($cs108|$hs108):" || true)
+[ -z "$cf_opened" ] || cf_miss="$cf_miss
+  something else opens config.json:
+$cf_opened"
+cf_row=$(grep -rnE --include=*.kt 'DeviceStores[.]CONFIG\b' app/src/main | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' | grep -vE "^($cs108|app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt):" || true)
+[ -z "$cf_row" ] || cf_miss="$cf_miss
+  something else opens config.json through DeviceStores.CONFIG:
+$cf_row"
+[ -z "$cf_miss" ] ||
+  guard_fail "config.json is reached past its one core:$cf_miss
+Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

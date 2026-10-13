@@ -11,8 +11,7 @@ import org.json.JSONObject
  */
 class ProfileNamespace(context: Context) {
 
-    private val prefs =
-        context.applicationContext.getSharedPreferences("profile_ns", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.PROFILE_NS.prefs(context)
 
     /**
      * Ensure every profile has a suffix. Call whenever a config with profiles
@@ -76,8 +75,7 @@ class ProfileNamespace(context: Context) {
  */
 class ActiveProfileStore(context: Context) {
 
-    private val prefs =
-        context.applicationContext.getSharedPreferences("active_profile", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.ACTIVE_PROFILE.prefs(context)
 
     fun activeId(): String? = prefs.getString("active", null)
 

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.AiScreener
 import io.yosemitekids.app.data.ConfigMerge
 import io.yosemitekids.app.data.ConfigStore
+import io.yosemitekids.app.data.DeviceStores
 import io.yosemitekids.app.data.Digest
 import io.yosemitekids.app.data.DigestStore
 import io.yosemitekids.app.data.LanClient
@@ -27,7 +28,6 @@ import io.yosemitekids.app.data.StatsCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,7 +87,7 @@ fun WeeklyDigestScreen(
                 .filter { (it.shownAt.takeIf { s -> s > 0 } ?: it.at) >= weekStart }
                 .reversed()
             val statsCache = StatsCache(appContext)
-            val digestStore = DigestStore(File(appContext.filesDir, "digest"))
+            val digestStore = DigestStore(DeviceStores.DIGEST.file(appContext))
             val fmt = SimpleDateFormat("yyyyMMdd", Locale.US)
             pairingStore.paired().mapNotNull { device ->
                 val live = LanClient.stats(device)?.also { statsCache.save(device.key, it) }

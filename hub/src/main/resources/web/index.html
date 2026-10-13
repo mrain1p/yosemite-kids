@@ -3765,10 +3765,16 @@
       "this box — it is what a phone restores from if the hub is ever gone."
     );
     var err = el("p", "error");
+    // Said only when the file handed out is the last version the hub could
+    // read rather than what it last held: the parent keeps the file, and
+    // should know it is older.
+    var stale = el("p", "sub");
+    stale.hidden = true;
 
     var row = el("div", "line");
     row.appendChild(button("Download a backup", "primary", function () {
       err.textContent = "";
+      stale.hidden = true;
       return fetch("/api/backup", {
         // The session is a header, never a cookie (HubSessions), so an /api
         // call without it is a 401 - which signed the parent out and handed
@@ -3781,8 +3787,24 @@
           err.textContent = "There are no settings on this hub yet.";
           return;
         }
+        // The hub cannot read its file and has no earlier version that
+        // reads. A restore is the way out, and it is in this card. Named
+        // rather than pointed at: this line is drawn under the file picker.
+        if (r.status === 503) {
+          err.textContent = "This hub cannot read its settings file and has no earlier version " +
+            "it can read, so there is nothing to download. Restore a backup from a phone with " +
+            "Restore from a file to repair it.";
+          return;
+        }
         if (!r.ok) { err.textContent = "The hub said no (HTTP " + r.status + ")."; return; }
         return r.text().then(function (text) {
+          var env = null;
+          try { env = JSON.parse(text); } catch (e) { env = null; }
+          if (env && env.versionAt) {
+            stale.textContent = "This hub cannot read its settings file, so this backup holds the " +
+              "last version it could read, from " + new Date(env.versionAt).toLocaleString() + ".";
+            stale.hidden = false;
+          }
           // Named by the browser, because a date in the filename needs a
           // calendar and the container deliberately reads none.
           var url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -3798,6 +3820,7 @@
       }).catch(function () { err.textContent = "Could not reach the hub."; });
     }));
     c.appendChild(row);
+    c.appendChild(stale);
 
     var restore = el("div");
     restore.style.marginTop = "16px";
@@ -3834,8 +3857,17 @@
           err.textContent = "That file is not a Yosemite Kids backup.";
           return;
         }
+        // A stand-in a hub handed out while it could not read its own file
+        // says when its settings were taken (BackupFile.versionAt). The
+        // phone's restore dialog dates it the same way, so neither face calls
+        // days-old rules today's.
+        var standIn = typeof doc.versionAt === "number" && doc.versionAt > 0
+          ? "This file holds the last settings a hub could read, from " +
+            new Date(doc.versionAt).toLocaleString() + ". Anything changed since then " +
+            "is replaced too.\n\n"
+          : "";
         if (!window.confirm(
-          "Restore every setting on this hub from " + chosen.name + "?\n\n" +
+          "Restore every setting on this hub from " + chosen.name + "?\n\n" + standIn +
           "Channels, kids, rules and blocked times are replaced, here and then " +
           "on every device. The version history below keeps what is there now."
         )) return;

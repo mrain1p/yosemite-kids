@@ -377,11 +377,21 @@ object ConfigSync {
                             }
                         )
                     }
-                    if (outcome.changed || outcome.peerBehind) {
+                    // The key is judged as the hashes above judge it: a
+                    // peer that keeps none is never owed one, and any other
+                    // is owed ours when it served another or none. Neither
+                    // `changed` nor `peerBehind` sees the key (it is stripped
+                    // before the merge compares), so without this a TV
+                    // missing only the key, or tied with us on the `ai`
+                    // stamp, was never sent it and took the merge arm on
+                    // every sweep.
+                    val keyBehind = outcome.keyBehind && !device.secretless
+                    if (outcome.changed || outcome.peerBehind || keyBehind) {
                         val ok = LanClient.pushConfig(device, store.rawJson())
                         android.util.Log.i("YosemiteKids",
                             "config sync: merged with ${device.name} " +
-                                "(learned=${outcome.changed} theyLagged=${outcome.peerBehind}) " +
+                                "(learned=${outcome.changed} theyLagged=${outcome.peerBehind} " +
+                                "keyLagged=$keyBehind) " +
                                 "→ pushed back ${if (ok) "accepted" else "REJECTED"}"
                         )
                     }

@@ -1,6 +1,7 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.RecentSearches
+import io.yosemitekids.app.data.writeAtomically
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -56,12 +57,6 @@ class HubKidSearches(dataDir: File) {
         runCatching { if (file.exists()) JSONObject(file.readText()) else JSONObject() }.getOrDefault(JSONObject())
 
     private fun write(root: JSONObject) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(root.toString())
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        }
+        file.writeAtomically(root.toString())
     }
 }

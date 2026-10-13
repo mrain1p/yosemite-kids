@@ -1,7 +1,6 @@
 package io.yosemitekids.app.data
 
 import android.content.Context
-import java.io.File
 
 /**
  * The device's AI verdicts live at filesDir/screening.json.
@@ -13,4 +12,4 @@ import java.io.File
  */
 @Suppress("FunctionName")
 fun ScreeningStore(context: Context): ScreeningStore =
-    ScreeningStore(File(context.filesDir, "screening.json"))
+    ScreeningStore(DeviceStores.SCREENING.file(context))

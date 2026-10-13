@@ -607,8 +607,8 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
         if (text.isBlank()) return emptyList()
         parseSourceOrNull(text, sourceId)?.let { return it }
         val bad = File(dir, f.name + ".corrupt")
-        bad.delete()
-        f.renameTo(bad)
+        // Over an older quarantined copy, in one move (guard 107).
+        runCatching { f.moveOver(bad) }
         Parsed.invalidate(f.absolutePath)
         dropCursor(sourceId)
         System.err.println(

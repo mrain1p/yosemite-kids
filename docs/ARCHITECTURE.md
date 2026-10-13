@@ -47,9 +47,9 @@ app/src/main/java/io/yosemitekids/app/
 ├── data/                     Everything that isn't a screen
 │   ├── Whitelist.kt          Domain model: WhitelistEntry, Source, Limits, TimeWindow,
 │   │                         Profile visibility, AiConfig. Whitelist = the family config.
-│   ├── ConfigStore.kt        config.json on disk (atomic writes, secret stripping,
-│   │                         fingerprint for sync). Pure JSON (de)serializers live in
-│   │                         its companion — unit-testable without Android.
+│   ├── ConfigStore.kt        config.json on a device, over ConfigFile (:crawl), which
+│   │                         holds the lock, the strip and the write; here the last
+│   │                         good copy, the Keystore stash and a kid's restyle overlay.
 │   ├── Profiles.kt           Kid profiles, ProfileNamespace (per-kid store suffix),
 │   │                         ActiveProfileStore (who's watching on this device)
 │   ├── KidPrefs.kt           What one kid chose on the chips (sort, order).
@@ -65,11 +65,29 @@ app/src/main/java/io/yosemitekids/app/
 │   │                         (sitting, lock, pass, tallies, grants); the rules
 │   │                         are ScreenTime's. Its rules mirror has one writer,
 │   │                         mirrorEveryKid (guard 81).
-│   ├── Pairing.kt            PairingStore (tokens, paired devices), LanServer (the
-│   │                         token-gated HTTP listener, bounded reads and a whole-
-│   │                         request deadline), LanClient (the phone side, replies
-│   │                         read through peekBody), re-discovery sweep.
-│   │                         See docs/LAN-API.md.
+│   ├── PairedDevice.kt       A peer this device administers or syncs with: its
+│   │                         token, its identity, isHub vs secretless, and the
+│   │                         list operations keyed by it (upsertPaired,
+│   │                         removePaired, renamePaired)
+│   ├── PairingStore.kt       This device's pairing prefs: role, its own pairing
+│   │                         token, the phones it approved or has pending, the
+│   │                         paired list; PairingEvents, bumped on every change
+│   │                         to that list
+│   ├── PairingWindow.kt      The first-admin window, open only while the TV's QR
+│   │                         is on screen
+│   ├── LanServer.kt          The token-gated HTTP listener every device runs
+│   │                         (bounded reads, a whole-request deadline), and
+│   │                         ConfigEvents, fired by an accepted push. handle()
+│   │                         frames and bounds; Route lists every route and
+│   │                         whether it answers before the token; serve()
+│   │                         answers (guard 105). See docs/LAN-API.md.
+│   ├── LanClient.kt          The phone side of every LAN call (replies read
+│   │                         through peekBody), the re-discovery sweep, and
+│   │                         LanPushScope, which outlives the settings screen
+│   ├── SweepBackoff.kt       How long before the /24 is swept again for a
+│   │                         device that has gone missing
+│   ├── DeviceKind.kt         tv / tablet / phone as /status reports it (guard
+│   │                         31's one exception to FormFactor)
 │   ├── ConfigSync.kt         The config reconcile, off the ViewModel: the backstop
 │   │                         behind Settings.pushAll; SweepGate, so a nudge that
 │   │                         lands mid-sweep is owed a pass (guard 95)
@@ -132,7 +150,11 @@ app/src/main/java/io/yosemitekids/app/
 │   ├── Http.kt               The shared internet OkHttpClient (resilient DNS)
 │   ├── Updater.kt            Self-update from version.json + GitHub releases
 │   ├── Directory.kt / DirectorySubmitter.kt   Community channel directory
-│   ├── SecretStore.kt        Keystore-encrypted AI API key
+│   ├── SecretStore.kt        Keystore-encrypted AI API key, in DeviceStores.SECRETS:
+│   │                         never backed up, never carried by a transfer (guard 9)
+│   ├── DeviceStores.kt       Every store this device keeps and three decisions about
+│   │                         each (per kid, backed up, travels). The only door to a
+│   │                         prefs file or filesDir (guard 9)
 │   └── TimeWindows.kt / Tsv.kt   Pure helpers
 └── ui/
     ├── MainActivity.kt       Host: config preload, LanServer start, profile
@@ -213,6 +235,9 @@ core/src/main/kotlin/io/yosemitekids/app/data/     the pure rules: no disk, no c
 │                       level, and it reads no clock (guard, and the sync skill)
 ├── ConfigStamp.kt      What a save records: per-unit stamp, tombstone, log line
 ├── SyncDecision.kt     What the sweep does about one peer
+├── SyncCadence.kt      Every timer a sync depends on: the backstop (WorkManager's
+│                       floor; the hub's crawl and master tick keep step) and
+│                       the in-app sweep. No clock (guard 106)
 ├── SettingsSurface.kt  The settings manifest: groups, controls, words, and
 │                       which face each belongs to. Guards 1-3, 11 and 26 read it
 ├── SettingsLines.kt    The sentences a parent reads on both faces, built from
@@ -317,8 +342,15 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                         for a watching child), rendered by HubWeb, called by the phone
 ├── PlaybackCache.kt / PlaybackBreaker.kt   resolved streams held 20 min, and the
 │                                           stop after two failures in a row
-├── AtomicWrite.kt        writeAtomically - temp file, fsync, atomic rename: the
-│                         one way every store in the product writes a document
+├── AtomicWrite.kt        writeAtomically / moveOver - temp file, fsync, atomic
+│                         move; bytes a store cannot parse kept as
+│                         <name>.unreadable when it asks. The one way a
+│                         document a store reads back is written whole (guard
+│                         107); thumbnails, subtitles and the APK stream past it
+├── ConfigFile.kt         config.json on disk for both faces: the store's lock, the
+│                         one strip and write, damaged bytes kept as
+│                         config.json.unreadable, the merge's not-a-config and
+│                         moved rules (guard 108). ConfigStore and HubStore hold it
 ├── ChannelIndex.kt / IndexCrawler.kt / IndexCrawlRun.kt / IndexPull.kt
 │                       The index keeps each video's date and view count (roadmap
 │                       2M); a source YouTube refuses is marked gone, skipped for
@@ -382,7 +414,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       channel's tally (bySource)
 ├── HubQr.kt            The claim QR the console draws
 ├── HubSavedLists.kt    The kid's four lists, over :crawl's store
-├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump
+├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump;
+│                       held as long as PlaybackCache holds them (guard 106)
 ├── HubWatchMeter.kt    Minutes for a browser, the kid's sitting (one per kid
 │                       across their browsers, in memory, moved by
 │                       ScreenTime.afterTick), and whether anyone is watching
@@ -404,19 +437,23 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubBrowsers.kt      browsers.json: the one-shot codes a parent mints (the
 │                       QR's payload) and the browsers that got in. A
 │                       credential that can do nothing but play video, bound
-│                       to one kid when it was minted
-├── HubStore.kt         config.json on the volume. Stamped writes, key stripped,
-│                       the ring rotated on the edit's own clock; configOk is
-│                       answered without the lock. Only a restore or a device's
-│                       push writes over a file that will not parse (its bytes
-│                       kept aside)
+│                       to one kid when it was minted. A copy that will not
+│                       parse is kept as browsers.json.unreadable, not lost
+├── HubStore.kt         config.json on the volume, over ConfigFile (:crawl), the
+│                       core a device's ConfigStore holds too. Stamped writes,
+│                       the ring rotated on the write's hook and the edit's own
+│                       clock; configOk is answered without the lock. Only a
+│                       restore or a device's push writes over a file that will
+│                       not parse (its bytes kept aside by the write)
 ├── HubSecrets.kt       secrets.json: the AI key, served to a parent, never merged
 ├── HubUsage.kt         usage.json: the watch ledger. Its own file and its own
 │                       lock — HubStore, the fingerprint, sync.log and the
 │                       version ring are untouched by watch traffic (guard 44).
 │                       The one calendar this box reads is the family's own
 │                       (Whitelist.homeZone), never the container's (guard 27)
-├── HubTokens.kt        devices.json: enrolments, their kind, address, last seen
+├── HubTokens.kt        devices.json: enrolments, their kind, address, last seen.
+│                       A hand edit that will not parse is kept as
+│                       devices.json.unreadable before anything writes
 ├── HubPassword.kt      PBKDF2 verify/derive, shared shape with the phone's PIN
 ├── HubSessions.kt      Browser sessions and the escalating sign-in lockout
 ├── HubRate.kt          The window in front of /enrol, which checks no credential
@@ -585,9 +622,10 @@ Settings.kt SettingsFlow
 
 The sync has four triggers, and the in-app one is not role-gated:
 
-- `syncConfigState` in `MainViewModel` every 5 minutes while the UI is up, on
-  any screen and on any device (a TV sits on its home for hours);
-  `ConfigSyncWorker` every 15 minutes whether or not the app is open; a
+- `syncConfigState` in `MainViewModel` every 5 minutes
+  (`SyncCadence.IN_APP_MS`) while the UI is up, on any screen and on any
+  device (a TV sits on its home for hours); `ConfigSyncWorker` every 15
+  minutes (`SyncCadence.BACKSTOP_MS`) whether or not the app is open; a
   parent's save, which pushes at once; and the hub's `POST /sync-now` nudge.
   All four run `ConfigSync.reconcile`: between two sectioned peers
   `syncAction` answers only "nothing" or "merge" — it pushes a whole document
@@ -605,6 +643,7 @@ The sync has four triggers, and the in-app one is not role-gated:
 | File / prefs | Contents | Per kid? |
 | --- | --- | --- |
 | `files/config.json` | The family config (see `ConfigStore.toJson`) | no (kids inside) |
+| `files/config.json.unreadable` | Only after a write displaced a `config.json` that would not parse (a save on the last good copy, a push adopted whole): those bytes, read by nothing and not backed up (`ConfigFile.commit`) | no |
 | `files/screening.json` | AI verdict cache | no (per-kid verdicts inside) |
 | `files/usage.json` (+ `usage-day.txt`) | The watch ledger: `(kid, day, device) → minutes`, this device's own cells and what it has learned from peers. Its own file and its own lock — a counter is **not** curation and never enters `config.json` (guard 44) | no (kids inside) |
 | `files/watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`, `channels{sfx}.tsv`, each with a `<name>_removed{sfx}.tsv` twin | Favorites, Watch later and hearted channels, with their tombstones (`SavedListStore`) | yes |
@@ -635,16 +674,21 @@ The sync has four triggers, and the in-app one is not role-gated:
 | `prefs: diag` | The diagnostics ring the next hub contact drains (`Diag`) | no |
 | `prefs: backup` | When a backup was last exported | no |
 | `prefs: player` | Subtitles on or off | no |
+| `prefs: androidx.work.util.preferences`, `androidx.work.util.id` | WorkManager's own, opened only while its database migrates; listed because the registry is the whole of `shared_prefs/` | no |
 | `EncryptedSharedPreferences: secrets` (`secrets_plain` when the Keystore is unusable) | AI API key (never backed up) | no |
 
 `{sfx}` is `""` for the first kid a device ever registered (it inherits the
 pre-profile stores) and `"_<profileId>"` for the rest — see `ProfileNamespace`.
 
-Cloud backup and device-to-device transfer carry ten of these, the first
-kid's only: `config.json`, `screening.json`, `watchlist.tsv` and its
+Which of these ride Google backup and device-to-device transfer is decided
+once, store by store, in `DeviceStores.kt`: every row above is a row there
+with its decisions and why, and nothing else in the app opens a prefs file or
+a path under `filesDir` (guard 9). `DeviceStoresTest` holds
+`backup_rules.xml` and both blocks of `data_extraction_rules.xml` to the
+rows. The rules are include-mode and today name ten paths, the first kid's
+only: `config.json`, `screening.json`, `watchlist.tsv` and its
 `_removed` twin, and the `pairing`, `settings`, `watch_history`, `usage`,
-`channel_usage` and `limits` prefs (`backup_rules.xml`,
-`data_extraction_rules.xml`), never `secrets`. `cacheDir` holds only what can
+`channel_usage` and `limits` prefs; never `secrets`. `cacheDir` holds only what can
 be thrown away: Coil's thumbnails and `updates/`, the APK being downloaded.
 The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 
@@ -692,7 +736,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what a kid's minutes are measured against | `SessionGuard.spentTodayMs()` — the only place the own tally and the peers' figure are added, and guard 45 keeps it the only reader of `dailyWatchedMs` |
 | Change how a day is decided anywhere a counter buckets by one | `FamilyDay` in `:core` (guard 43 makes it the only such place); the hub gets its zone from `Whitelist.homeZone` through `FamilyDay.zoneOrNull` and reads no calendar of its own (guard 27) |
 | Carry watch minutes between devices | `UsageLedger` in `:core` (the join: grow-only cells, per-cell `max`, no clock), `WatchLedgerStore` on a device, `HubUsage` on the hub, `GET\|POST /usage` on both faces |
-| Add a LAN route | `LanServer.handle` (bound every read!) + `LanClient` + `docs/LAN-API.md` (guard 14 checks the row is there) |
+| Add a LAN route | a `LanServer.Route` entry and its arm in `LanServer.serve` (bound every read!) + `LanClient` + `docs/LAN-API.md` (guard 14 checks the row is there; guard 105 that nothing is answered outside the table, and LanRouteTest which routes are open) |
 | Add a route to the **hub** | `HubServer.start` + a `private fun <name>(ex)` beside the others + `docs/LAN-API.md`'s hub table (guard 30). If it is a route a device also answers, `authorised(ex)` first (guard 29) and take it off `DEVICE_ONLY` (guard 22). Answer through `respond()`; a route that writes its own headers must call `securityHeaders(ex)` itself, and guard 41 counts |
 | Key something by a device, or read who a caller is | `PairingToken` names a screen (`PairingStore.deviceToken()`, `X-Device-Id`, `deviceProfiles`/`devicePaused`, `limitsFor`); `EnrolmentToken` is a hub credential (`X-Token` at the hub, `HubTokens.Device.token`); `HubSelfToken` names the hub in `masterDeviceToken` — all in `:core` `Identities.kt`. The hub reads each header once (`HubServer.enrolmentOf` / `announcedId`); `MasterElection.decide` and `MasterToken.heldBy` are the typed ways into the master slot (guard 88). On the wire, on disk and in `config.json` they are the plain strings they always were (`IdentityWireTest`) |
 | Unmake a credential (unpair, disconnect, a device leaving a hub), or change what a refusal reads as | `LanClient.leave` (one word per kind of peer, dispatched on `isHub`; `LeaveAnswer` through `leaveAnswer`), `HubEnrolment.leave` (devices first, then this phone; `hub_leave_owed` in `PairingStore`, settled in `ConfigSync.sweep`, or by "Connect my TVs" through `hubAfterDebt` before it hands the device a hub), the hub's `unenrol` and `HubTokens.revokeSelf` (guard 90). A refusal is `LanClient.StatusAnswer.Refused` → `DeviceSync.Revoked` (`syncStateOf`, `revokedLine`); one sweep and one Diag line per episode is `LanClient.RefusalEpisodes`. The phone's words: `DisconnectHubDialog` and `hubLeaveText` ("everywhere" or "just this phone", "told 2 of 3"), `rejoinPrompt` and `HubEnrolment.rejoin` in `SettingsHub.kt`; `UnpairDialog` and `unpairStep` (a 409 keeps the device), `holdings`/`HoldingsCard` ("What this phone holds") and `askingCount` in `SettingsDevices.kt` (`DeviceFleetTest`, `HubLeaveTextTest`). The first-admin bootstrap is `LanServer.pairVerdict` (guard 89, `PairBootstrapTest`) |
@@ -703,7 +747,9 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | A channel YouTube says is gone | `IndexCrawlRun.goneReason` decides (a `ContentNotAvailableException` in the cause chain), `ChannelIndex.markGone` remembers it with YouTube's words and `GONE_RETRY_MS` says when to try again; it shows on the console's Channels row and Search index card (`state.index.gone`) and in the phone's index list. `IndexCrawlRun` finds it while a source is crawled, `RefreshRun` once it is finished. A page that arrives clears it |
 | How the hub keeps a finished channel's new uploads in the index | `RefreshRun` in `:crawl` (`REFRESH_MS`, `QUIET_MS`, `RETRY_MS`, `PER_RUN`, `due`, `absorb`, `nextAfter`), `IndexCrawler.refreshOnce`, `ChannelIndex.refreshDue` / `setRefreshDue` (`refresh.json`, hub bookkeeping like `probes.json`); run by `HubCrawl` after the index pass, out of the playlist pass's twelve. A page merges on top as `harvestPage1` does and leaves `complete` alone, except for a gap (a full page sharing nothing with the index), which sends the crawl back. `CrawlPacingTest` models the day and pins the numbers; guard 72 holds `HubCrawl` to running it |
 | How often a device asks YouTube for a channel's page 1 | `WarmPace` in `:crawl` (`DELAY_MS`, `PER_RUN`, `FRESH_MS`, `PULL_FRESH_MS`, `pick`, `walk`; `CrawlPacingTest` pins the numbers, guard 72 holds the callers to them); `ContentWarm.run` (the worker) and `MainViewModel.warmPass` / `warmCaches` / `warmNew` (the home) are the walks; only `ContentWarm.run` and `warmCaches` take `ContentWarm.walking`, and both stamp a failed unit (`VideoCache.touch`) as they stamp a gone one. One write: `VideoCache.mergePage1`, which takes the fetched page and replaces the cache when it is the whole list (`UploadsPage.whole`, decided in `YouTubeRepository.wholeFirstPage`), and `saveBrowsed` for scrolled depth. Tiles paint from `source_cache` through `ContentWarm.tileFor`; only `needsTile` ones are resolved, each at most once per `FRESH_MS` (`tileTriedAt`) |
-| Change how long the player keeps a resolved stream | `PlaybackCache` in `:crawl` (`TTL_MS`, `MAX_ENTRIES`), in front of `YouTubeRepository.resolvePlayback`; `HubStream` keeps its own for the browser with the same numbers. `PlaybackBreaker.MAX_CONSECUTIVE` is the other knob on that path |
+| Change how long the player keeps a resolved stream | `PlaybackCache` in `:crawl` (`TTL_MS`, `MAX_ENTRIES`), in front of `YouTubeRepository.resolvePlayback`; `HubStream` keeps its own cache for the browser and reads both numbers from `PlaybackCache` (guard 106). `PlaybackBreaker.MAX_CONSECUTIVE` is the other knob on that path |
+| Change how config.json is read, written or merged on disk | `ConfigFile` in `:crawl`, on both faces (guard 108): `raw`, `commit` (the strip, damaged bytes kept, the atomic write, a hook the hub's ring hangs on), `merge` (the not-a-config rule, `changed` by `moved`) and `updatedAt`. What only one face does stays in its store: `ConfigStore` (last good copy, Keystore, restyle overlay), `HubStore` (parse cache, `configOk`, ring, the 503) |
+| Change how often devices sync or the hub ticks | `SyncCadence` in `:core`: `BACKSTOP_MS` (both device workers, `HubCrawl.PERIOD_MS`, `HubMaster.TICK_MS`) and `IN_APP_MS` (`MainViewModel`'s sweep). Guard 106 holds every caller to it; the backstop is WorkManager's floor, so on a device only a longer period is possible |
 | The recent-search chips, on any face | `RecentSearches` in `:core` is the rule; the phone's `SearchHistoryStore` and the hub's `HubKidSearches` hold the lists; the page's `renderSearchPage` draws the hub's and posts the × to `/kid/search` |
 | A playlist in the browser, or the playlist crawl's pace | `PlaylistCrawlRun` (`PLAYLISTS_PER_SOURCE`, `FETCHES_PER_RUN`, `RELIST_MS`, `REFETCH_MS`, `MOVED_RELIST_MIN`, `relistDue`, `unchanged`), run by `HubCrawl` after each successful index run with what `RefreshRun` left of its twelve, the refresh's channels first while their info is warm; a listing keeps the page 1 it was taken against (`newest`, key `nw`) and each playlist when it was read (`fetchedAt`, key `f`); `ChannelIndex.loadPlaylists`/`savePlaylists`; `HubKidHome.playlists`/`playlist` answer `/kid/playlists` and `/kid/playlist` with the rows the kid may see; the page's `playlistCard`, `renderPlaylists`, `renderPlaylist`. The phone lists playlists live and is untouched |
 | HD in a browser, or the most a browser is offered | `HubDash` (`MAX_HEIGHT`, `mpd`) writes the manifest from `YouTubeRepository.dashStreams`; `HubStream.dash` and `stream` hold and resolve the renditions; `HubKidServer.dash` serves it and `media` takes the rendition's `s=`; the page's `attachStream` plays it through dash.js (`/kid/dash.js`, vendored) and falls back to the muxed stream on any error. The gate is `HubPolicy.mayPlay` in both, per chunk |
@@ -713,7 +759,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what a stale hub warns | `BuildSkew` in `:core` (`BuildSkewTest`) is the rule and the sentence. Phone: `LanClient.fullStatus` folds `hubVersion` into `versionName`; `DeviceSync.Reachable.behind` (judged by name when this phone filed the peer as the hub), `DeviceFleet.hubBehind`, `hubBehindText` / `stillDiffersText` and `HubBehindBanner` in `SettingsDevices.kt`, the Version row in `SettingsHub.kt`. Console: every device sends `X-Device-Build` (`LanClient.raw`), `HubTokens.noteSeen` keeps it per enrolment, `HubWeb.behindJson` puts the newest one above the hub's own in `/api/state` as `hub.behind`, and `index.html` draws `#stalehub` (`stateBanners`). Neither face blocks a sync on it |
 | Change what the hub's page shows | `HubWeb.state` (what `GET /api/state` carries) then `hub/src/main/resources/web/index.html` — one file, no build step, nothing fetched from a CDN, because a NAS may have no outbound access. Pages are the `ROUTES` map (guard 11); a control drawn from the manifest needs no markup at all |
 | Change how the hub is signed in to | `HubPassword` (the KDF), `HubTokens.hasPassword`/`setPassword`/`verifyAdminSecret`, `HubSessions` (the escalating lockout), and the one `HubServer.adminGate()` every presentation of the secret goes through (guard 25) |
-| Change where the hub keeps the AI key | `HubSecrets` (`/data/secrets.json`) and the two functions that overlay it, `HubStore.forPeers`/`fingerprintWithKey`. It is deliberately *not* in the config document: `HubStore.commit` strips it on every write, which is what keeps it out of `versions/`, `/api/state` and a downloaded backup |
+| Change where the hub keeps the AI key | `HubSecrets` (`/data/secrets.json`) and the two functions that overlay it, `HubStore.forPeers`/`fingerprintWithKey`. It is deliberately *not* in the config document: `HubStore.commit` strips it on every write (through `ConfigFile.commit`, as a device's write does), which is what keeps it out of `versions/`, `/api/state` and a downloaded backup |
 | Change what "Update now" does to a device, or says on the phone | `RemoteUpdate` in `data/Updater.kt` (the device's decision, over lambdas) + `POST /check-updates` + `LanClient.checkUpdates`; on the phone `DeviceFleet.updateNow` and `updateOutcomeText` in `SettingsDevices.kt` |
 | Add a parent setting | See "Adding one setting" below — eight steps, and the build fails on any of them you skip |
 | Change kid-facing wording | grep the string; every kid string is inline (no `strings.xml` yet) |

@@ -1,5 +1,6 @@
 package io.yosemitekids.hub
 
+import io.yosemitekids.app.data.writeAtomically
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -134,10 +135,15 @@ class HubBrowsers(dataDir: File) {
         runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
     }
 
+    /**
+     * Whole, through AtomicWrite (guard 107), keeping bytes that will not
+     * parse as `browsers.json.unreadable` instead of writing over them, for
+     * the reason `HubTokens.write` gives: [read] turns them into an empty
+     * document, and the next mint would otherwise sign every tablet out with
+     * no copy of what it held.
+     */
     private fun write(root: JSONObject) = synchronized(lock) {
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(root.toString(2))
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        file.writeAtomically(root.toString(2), keepUnreadable = { runCatching { JSONObject(it) }.isFailure })
     }
 
     /**

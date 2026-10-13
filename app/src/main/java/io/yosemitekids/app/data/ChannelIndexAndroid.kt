@@ -1,7 +1,6 @@
 package io.yosemitekids.app.data
 
 import android.content.Context
-import java.io.File
 
 /**
  * The app's search index lives under filesDir/search-index.
@@ -18,4 +17,4 @@ import java.io.File
  */
 @Suppress("FunctionName")
 fun ChannelIndex(context: Context): ChannelIndex =
-    ChannelIndex(File(context.filesDir, "search-index"), memoise = false)
+    ChannelIndex(DeviceStores.SEARCH_INDEX.file(context), memoise = false)

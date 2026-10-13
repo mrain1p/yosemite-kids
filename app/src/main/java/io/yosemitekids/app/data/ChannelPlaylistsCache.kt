@@ -15,7 +15,7 @@ import java.io.File
  */
 class ChannelPlaylistsCache(context: Context) {
 
-    private val dir = File(context.filesDir, "playlist_cache").apply { mkdirs() }
+    private val dir = DeviceStores.PLAYLIST_CACHE.file(context).apply { mkdirs() }
 
     // Source ids can be "user/<name>" or "c/<name>" — a slash would be a
     // directory, and the write would silently fail every visit.
@@ -35,17 +35,11 @@ class ChannelPlaylistsCache(context: Context) {
     }
 
     fun save(sourceId: String, playlists: List<PlaylistRef>) {
-        // Write beside, then rename: an empty file is a real answer here ("no
-        // playlists", honoured for a day), so a crash mid-write must not
-        // leave one behind.
+        // Whole, through AtomicWrite (guard 107): an empty file is a real
+        // answer here ("no playlists", honoured for a day), so a crash
+        // mid-write must not leave one behind.
         runCatching {
-            val target = fileFor(sourceId)
-            val tmp = File(target.path + ".tmp")
-            tmp.writeText(playlists.joinToString("\n") { formatRow(it) })
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                tmp.renameTo(target)
-            }
+            fileFor(sourceId).writeAtomically(playlists.joinToString("\n") { formatRow(it) })
         }
     }
 

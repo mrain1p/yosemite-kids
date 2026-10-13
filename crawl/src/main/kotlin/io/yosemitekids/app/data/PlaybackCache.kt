@@ -8,9 +8,10 @@ package io.yosemitekids.app.data
  * Every extraction is a request YouTube's bot detection watches and a
  * multi-second wait in front of a child; the hub has cached its own since
  * 1.4.0 (`HubStream`, twenty minutes, sixty-four entries) and the app never
- * did. Same numbers here, for the same reasons: googlevideo URLs are good
- * for hours, twenty minutes is well inside that, and sixty-four is more
- * videos than a sitting holds.
+ * did. [TTL_MS] and [MAX_ENTRIES] are those numbers, for the same reasons:
+ * googlevideo URLs are good for hours, twenty minutes is well inside that,
+ * and sixty-four is more videos than a sitting holds. `HubStream` reads
+ * these two rather than keeping its own (guard 106).
  *
  * **Keyed on the page URL AND the ceiling**, never the id alone. The quality
  * picker re-resolves at a new `maxHeight`; a cache that answered by id would

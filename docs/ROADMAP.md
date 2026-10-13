@@ -1064,7 +1064,8 @@ row below is one half of something already right.
   copy of `PlaybackCache`; the `/status` contract authored twice; the console
   re-derives `homeSections` in JavaScript; the hold menu typed twice in
   different orders; the kid's look decided twice with different defaults;
-  eleven atomic-write implementations in three variants ✅ (one now shared);
+  eleven atomic-write implementations in three variants ✅ (all on
+  `AtomicWrite` since 10.8, guard 107);
   the phone's ledger file and the hub's written twice; two spellings of "time
   left"; two constants re-typed from `KidCap`; two different megabytes; 17 dead
   declarations ✅ (thirteen deleted; two kept, with reasons).
@@ -1583,17 +1584,52 @@ says what the workflow does.
 Every finding of this kind has the same shape — a correct edit to one copy
 produces a wrong system — and the fixes are mechanical: a `SyncCadence`
 object in `:core` for the four spellings of fifteen minutes (and the two
-20-minute URL TTLs); `AtomicWrite` for the eleven hand-rolled temp-and-rename
-writes, including both `config.json` copies and `devices.json`; one
+20-minute URL TTLs) — **done** (e7a1590:
+`SyncCadence.BACKSTOP_MS` and `IN_APP_MS`, read by both device workers, the
+hub's crawl and master tick and the in-app sweep; `HubStream` reads
+`PlaybackCache`'s lifetime and cap, and a pull's window is the extractor
+memo's own constant, a third pair the map had missed; guard 106;
+deliberately left, `HubCrawl.PERIOD_MS` and `HubMaster.TICK_MS` stay as
+named aliases of it, because the hub's backoff starts from one and its
+tests read it); `AtomicWrite` for the eleven hand-rolled temp-and-rename
+writes, including both `config.json` copies and `devices.json` — **done**
+(34eb4ba and the commit carrying this note: twelve, not eleven, and a finished download
+and the index's quarantine, all through `writeAtomically` or `moveOver`; then
+the thirteen plain `writeText` writers, so nothing but the hub's write probe
+writes a document whole any other way (thumbnails, subtitles and the update
+APK stream to their own names, and a torn one is a broken picture, never an
+empty document);
+`devices.json` and `browsers.json` keep bytes they cannot parse as
+`<name>.unreadable`, so a hand edit with a stray comma is no longer
+overwritten by the boot's admin token; guard 107; deliberately left, the
+ledgers, the screening cache, the kid's history and searches and the key
+file do not keep damaged bytes yet, which is one argument each); one
 `DocumentStore` core under `ConfigStore` and `HubStore` (lock, strip-on-commit,
-degraded read, fingerprint before/after); one `RateWindow` for the four
+degraded read, fingerprint before/after) — **done** (871ce1c, and the
+commit carrying this note for one meaning of "changed": a device now calls
+a merge news by the hub's rule, so a re-push that moves only `updatedAt`
+is written and redraws nothing; named `ConfigFile`, in `:crawl` because
+it touches the disk; it holds the store's lock, one raw read in which a blank file is absent, the
+one strip-and-write, which now keeps damaged bytes as
+`config.json.unreadable` on both faces, the merge's one not-a-config rule
+and `moved`, and `updatedAt`; the hub's ring and cache clearing hang on the
+write's hook; guard 108 replaced the unnumbered writer count, whose
+PowerShell half matched nothing; deliberately left, the degraded read stays
+each face's own, because a TV playing on its last good copy and a console
+refusing a save with a 503 is the design, not drift); one `RateWindow` for the four
 throttles still hand-rolled on the hub (`GuessLock` in `:core` already serves
 the per-kid door on both faces and the parent PIN, 10.14); one two-phase code
 machine for `HubTokens` and `HubBrowsers`;
 `KidCap` read by `:app` instead of three private constants (and `SAVED_MAX`
 either applied or deleted); `KidSurface.emptyText` read by `:app`;
 `KidSurface.forTv()` wired into what builds the rail; `Pairing.kt` split
-along its five responsibilities with `LanServer.handle` as a route table;
+along its seams with `LanServer.handle` as a route table — **done** (4f800a6
+and the commit carrying this note: seven files, moved byte for byte;
+`LanServer.Route` lists every route and whether it answers before the token,
+LanRouteTest pins the three open ones and guard 105 the shape; deliberately
+left, the arms stay one exhaustive `when` in `serve()` rather than a function
+per route, which would re-indent every body and change nothing about the
+gate);
 `CHANNEL_LAYOUT_PLAYLISTS` retired; a guard for a KDoc detached from its
 declaration (10.15 moved the displaced ones; the fifteen comment-on-KDoc
 pairs left are file-level notes or same-declaration splits, and the guard
@@ -1701,16 +1737,33 @@ inside the 5 % overscan band (the 33 dp rule is written and unhonoured).
 
 ### 10.13 Backup that covers what it says
 
-`backup_rules.xml` includes ten paths and claims to cover "the precious,
-hand-curated state"; it misses every sibling's suffixed stores and the
-watch-later and channels lists for everyone. A `DeviceStores` registry in
-`:app` naming every prefs file and path with its three decisions (backed up?
-suffixed? travels?) gives guard 9 something to check completeness against;
-the `<device-transfer>` block joins the comparison. Decide `pairing.xml`
-(convenience versus two phones on one identity) and write the decision where
-the AI key's is written three times. On the hub, either `GET /api/backup`
-grows `kid-lists`, `kid-history.json` and `kid-searches.json`, or `HUB.md`
-says plainly that a browser's state has no backup.
+**Partly done** (17003c8, 8130ac3). A hub that cannot read its `config.json`
+hands out the newest version in its ring that still reads, marked
+`versionAt`, or a 503 with a reason, never a 500, and the console says how old
+the file is (`HubVersions.backupSource`). `DeviceStores.kt` in `:app` is the
+registry: forty-one rows, one per prefs file and path under `filesDir` (two of
+them WorkManager's), each with its three decisions (per kid, backed up,
+travels) and a why, and the only door to a store. Guard 9 holds the door, the
+row shape and the AI key's two rows, and compares `<device-transfer>` with the
+other two blocks now; `DeviceStoresTest` holds both XML files to the rows,
+store by store. No backup behaviour changed: the rows record today's
+include-mode rules.
+
+Still open. The rules name ten paths, the first kid's only, so every
+sibling's suffixed stores, every kid's watch later and hearted channels, and
+`profile_ns` (so the first kid listed inherits the unsuffixed stores after a
+restore) stay behind; the rows say which. The planned next step is the
+prefs domain root with named excludes (the grammar's only rule that reaches
+a sibling's prefs file), the lists in a `files/lists/` folder adopted on
+first open, and the rules derived from the rows. `pairing.xml` keeps riding
+backup and transfer, as before: a restored phone keeps its TVs and its hub,
+and two live phones restored from one backup share one identity (two
+masters, one set of device rules and pause, peers' bearer tokens in a Google
+backup). The trade is written on the `DeviceStores.PAIRING` row, the
+PairingStore KDoc and HOW-IT-WORKS §2.3, and **the owner decides** whether to
+keep it. On the hub, `GET /api/backup` still carries the config only;
+`HUB.md` now says plainly that a browser's lists, history and searches have
+no second copy, and whether the file should carry them is the open half.
 
 ### 10.14 Small, sharp, profile and hub
 
@@ -1749,7 +1802,8 @@ found, so a rename cannot take one out of its sight.
 
 Deliberately left: `GET /api/backup` on a degraded hub still answers 500,
 because it parses the damaged bytes, and what a backup should carry is
-10.13's ground; the picker and PIN-gate wiring has no JVM test, since `:app`
+10.13's ground (closed there since, 17003c8: it hands out the newest readable
+version); the picker and PIN-gate wiring has no JVM test, since `:app`
 has no Robolectric (`GuessLockTest` holds the arithmetic, guard 83 the
 wiring); an escalation is forgotten only on a right answer, never by
 time, as the hub's always was; and a restore over an unreadable file still

@@ -14,7 +14,7 @@ private val FILE_LOCK = Any()
  * Feeds the same Whitelist pipeline as the (advanced) URL-based lists.
  */
 class ConfigStore internal constructor(
-    private val file: File,
+    file: File,
     /**
      * Null only in JVM unit tests. Everything reached through it is an Android
      * service — the Keystore ([secrets]), the per-kid namespace and the kid's
@@ -25,7 +25,7 @@ class ConfigStore internal constructor(
 ) {
 
     constructor(context: Context) : this(
-        File(context.applicationContext.filesDir, "config.json"),
+        DeviceStores.CONFIG.file(context),
         context.applicationContext
     )
 
@@ -37,6 +37,13 @@ class ConfigStore internal constructor(
      * drive two stores against two temp files from one JVM test.
      */
     internal constructor(file: File) : this(file, null)
+
+    /**
+     * The file itself: its lock, its one read and its one write, shared with
+     * the hub's `HubStore` (guard 108). What stays here is what only a device
+     * has - the last good copy, the Keystore, a kid's restyle laid over reads.
+     */
+    private val doc = ConfigFile(file, FILE_LOCK)
 
     // Lazy on purpose: opening this is a Keystore round trip and load() sits on
     // the cold-start path, so a family that never turns on AI screening never
@@ -76,7 +83,7 @@ class ConfigStore internal constructor(
         private set
 
     fun load(): Whitelist {
-        val text = synchronized(FILE_LOCK) { if (file.exists()) file.readText() else null }
+        val text = doc.raw()
         val parsed = text?.let {
             runCatching { withSecrets(ConfigJson.fromJson(it)) }.getOrElse { e ->
                 Diag.e(
@@ -87,7 +94,8 @@ class ConfigStore internal constructor(
             }
         }
         // Only a non-empty file that failed to parse is a degraded read. A
-        // missing file is a fresh install, which is a legitimate empty config.
+        // missing file is a fresh install, which is a legitimate empty config,
+        // and so is a blank one, which `raw` reads as absent.
         degraded = parsed == null && !text.isNullOrBlank()
         if (parsed != null) lastGood = parsed
         val base = parsed ?: lastGood ?: Whitelist(emptyList(), emptySet())
@@ -115,7 +123,7 @@ class ConfigStore internal constructor(
      * the copy on disk never has it.
      */
     fun loadForPeers(): Whitelist {
-        val text = synchronized(FILE_LOCK) { if (file.exists()) file.readText() else null }
+        val text = doc.raw()
         val parsed = text?.let {
             runCatching { withSecrets(ConfigJson.fromJson(it)) }.getOrNull()
         }
@@ -131,31 +139,6 @@ class ConfigStore internal constructor(
      * a kid. See [ProfileLooks].
      */
     private val looks by lazy { appContext?.let { ProfileLooks(it) } }
-
-    /**
-     * Every write goes through here: to a sibling temp file, then an atomic
-     * rename over the real one. The LAN server's worker threads, the
-     * ViewModel and the push scope all read this file while the settings
-     * form saves it; a plain writeText truncates first and fills in after,
-     * and a read in that gap parses as an *empty* whitelist — which on a TV
-     * blanks the home screen, and on a phone is what the next reconcile
-     * would happily push to every device. [FILE_LOCK] serializes the
-     * process's own readers and writers; the rename covers everything else.
-     */
-    private fun writeAtomically(text: String) {
-        synchronized(FILE_LOCK) {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) {
-                // Some filesystems refuse to rename over an existing file.
-                file.delete()
-                if (!tmp.renameTo(file)) {
-                    file.writeText(text)
-                    tmp.delete()
-                }
-            }
-        }
-    }
 
     /**
      * A lapsed pass is spent and must fall out of the config, not linger.
@@ -196,7 +179,7 @@ class ConfigStore internal constructor(
             // Written by a build that still stored the key on disk. Move it and
             // rewrite the file without it, once — even when AI isn't set up,
             // because the key rides cloud backup for as long as it sits there.
-            runCatching { commit(file.readText()) }
+            runCatching { doc.raw()?.let { commit(it) } }
             return w
         }
         if (!aiInUse(w)) return w
@@ -213,23 +196,36 @@ class ConfigStore internal constructor(
     }
 
     /**
-     * The one place config bytes reach disk.
+     * The one place config bytes reach disk on a device.
      *
      * Every write must stash a key it carries and then strip it, so the file
      * never holds a credential — and there must be exactly one code path that
-     * does so, or the next writer added anywhere forgets. `writeAtomically` is
-     * called from here and nowhere else, and `scripts/check.ps1` fails the
-     * build if that stops being true.
+     * does so, or the next writer added anywhere forgets. The stash is here,
+     * because the Keystore is a device's; the strip and the write are
+     * `ConfigFile.commit`, the hub's too, and guard 108 fails the build if
+     * this file writes, strips or merges config.json any other way.
      *
      * Stripped surgically rather than re-serialized, so a field a newer phone
      * knows about and this build does not still survives the round trip.
+     * Bytes that would not parse are kept as `config.json.unreadable` by the
+     * write that displaces them: a save on a degraded read, made from the
+     * last good copy, used to destroy the only copy of the damaged file.
+     *
+     * Written through `AtomicWrite` (guard 107): a sibling temp file, synced,
+     * then moved over the real one. The LAN server's worker threads, the
+     * ViewModel and the push scope all read this file while the settings form
+     * saves it; a plain writeText truncates first and fills in after, and a
+     * read in that gap parses as an *empty* whitelist — which on a TV blanks
+     * the home screen, and on a phone is what the next reconcile would
+     * happily push to every device. [FILE_LOCK] serializes the process's own
+     * readers and writers; the move covers everything else.
      */
     private fun commit(json: String) {
         runCatching {
             val incoming = JSONObject(json).optJSONObject("ai")?.optString("apiKey").orEmpty()
             if (incoming.isNotBlank()) secrets?.setAiApiKey(incoming)
         }
-        writeAtomically(ConfigJson.stripSecrets(json))
+        doc.commit(json)
     }
 
     /**
@@ -280,7 +276,7 @@ class ConfigStore internal constructor(
             // kid's pending restyle over the profiles, so stamping against it
             // would attribute a clock tick to the parent as an edit.
             val onDisk = runCatching {
-                if (file.exists()) withSecrets(ConfigJson.fromJson(file.readText())) else null
+                doc.raw()?.let { withSecrets(ConfigJson.fromJson(it)) }
             }.getOrNull() ?: Whitelist(emptyList(), emptySet())
             val handed = registered(whitelist)
             rememberSecrets(handed)
@@ -391,8 +387,20 @@ class ConfigStore internal constructor(
         val peerBehind: Boolean,
         val collisions: List<ConfigMerge.Collision>,
         val learned: List<ConfigMerge.Change>,
-        /** False when the peer told us nothing new; nothing was written. */
-        val changed: Boolean
+        /**
+         * The rules, or the stamps and tombstones that order them, moved
+         * (`ConfigFile.moved`, the hub's rule). False for a push that moved
+         * only `updatedAt` or brought only change-log lines: those bytes are
+         * written, but a redraw, a rewrite of every kid's mirror and a push
+         * back are not owed for them.
+         */
+        val changed: Boolean,
+        /**
+         * The peer served another key than the one this device now holds, or
+         * none (`ConfigMerge.Result.keyBehind`). Neither flag above sees the
+         * key, so without this a peer missing only the key was never sent it.
+         */
+        val keyBehind: Boolean = false
     )
 
     /**
@@ -402,13 +410,14 @@ class ConfigStore internal constructor(
      * so two parents pushing to the same TV meant one of them lost everything
      * they had changed — silently, with nothing to look at afterwards.
      *
-     * Read, merge and write happen under one lock. Two pushes arrive on two
-     * different LAN worker threads (a pool of up to eight), and an unlocked
-     * read-modify-write would interleave and lose one side, reintroducing
-     * exactly the bug being fixed. The raw bytes are read rather than [load]:
-     * `load` scrubs lapsed passes and lays a kid's un-adopted restyle over the
-     * profiles, so merging from it would read a clock tick and a kid's private
-     * choice as parent edits.
+     * Read, merge and write happen under one lock, inside `ConfigFile.merge`
+     * (the hub's merge too). Two pushes arrive on two different LAN worker
+     * threads (a pool of up to eight), and an unlocked read-modify-write
+     * would interleave and lose one side, reintroducing exactly the bug being
+     * fixed. The raw bytes are read rather than [load]: `load` scrubs lapsed
+     * passes and lays a kid's un-adopted restyle over the profiles, so
+     * merging from it would read a clock tick and a kid's private choice as
+     * parent edits.
      */
     fun mergeIncoming(json: String, from: String? = null): MergeOutcome? {
         // Read before the lock: the Keystore is a slow round trip and holding
@@ -421,32 +430,25 @@ class ConfigStore internal constructor(
         val heldKey = secrets?.aiApiKey().orEmpty()
         var carriedKey = ""
         val outcome = runCatching {
-            synchronized(FILE_LOCK) {
-                val localRaw = if (file.exists()) file.readText() else null
-                val result = ConfigMerge.merge(localRaw, json, localApiKey = heldKey)
-                carriedKey = result.apiKey
-                // A payload we cannot read at all: the route answers 400 and
-                // nothing here is touched, exactly as before.
-                if (result.merged == null && !result.peerBehind && result.collisions.isEmpty()) {
-                    if (runCatching { ConfigJson.fromJson(json) }.isFailure) return@synchronized null
-                }
-                val before = runCatching { localRaw?.let { ConfigJson.fromJson(it) } }.getOrNull()
-                    ?: Whitelist(emptyList(), emptySet())
-                val merged = result.merged
-                val after = if (merged == null) before else {
-                    val w = registered(ConfigJson.fromJson(merged))
-                    // commit strips the key on the way to disk; the merge
-                    // output never carried one to begin with.
-                    commit(merged)
-                    w
-                }
+            // A payload we cannot read at all comes back null: the route
+            // answers 400 and nothing here is touched, exactly as before. The
+            // merge output never carries a key, so there is none to stash.
+            doc.merge(json, heldKey)?.let { m ->
+                carriedKey = m.result.apiKey
+                val before = m.before ?: Whitelist(emptyList(), emptySet())
                 MergeOutcome(
                     before = before,
-                    after = after,
-                    peerBehind = result.peerBehind,
-                    collisions = result.collisions,
-                    learned = result.learned,
-                    changed = merged != null
+                    after = if (m.result.merged == null) before else registered(m.after),
+                    peerBehind = m.result.peerBehind,
+                    collisions = m.result.collisions,
+                    learned = m.result.learned,
+                    // By the hub's rule, not by whether bytes were written.
+                    // `toJson` stamps `updatedAt` as it serializes, so a
+                    // re-push of identical rules always writes, and calling
+                    // that news redrew the screen, rewrote every mirror and
+                    // pushed back on every sweep from every peer.
+                    changed = m.changed,
+                    keyBehind = m.result.keyBehind
                 )
             }
         }.getOrElse { e ->
@@ -456,7 +458,10 @@ class ConfigStore internal constructor(
 
         // Outside the lock: the Keystore is a slow round trip and a LAN worker
         // holding the config lock across it would stall every other reader.
-        if (carriedKey.isNotBlank()) secrets?.setAiApiKey(carriedKey)
+        // Only a key that differs from the one held: storing the same key
+        // again is a Keystore write per merge for nothing, and the hub has
+        // always skipped it.
+        if (carriedKey.isNotBlank() && carriedKey != heldKey) secrets?.setAiApiKey(carriedKey)
 
         android.util.Log.i("YosemiteKids",
             "config merged from ${from ?: "a peer"} → #${ConfigJson.fingerprint(outcome.after)} " +
@@ -495,10 +500,7 @@ class ConfigStore internal constructor(
     fun rawJson(): String = ConfigJson.toJson(loadForPeers())
 
     /** When this device's config last changed (locally or via push). */
-    fun updatedAt(): Long = runCatching {
-        val text = synchronized(FILE_LOCK) { if (file.exists()) file.readText() else null }
-        text?.let { JSONObject(it).optLong("updatedAt", 0L) } ?: 0L
-    }.getOrDefault(0L)
+    fun updatedAt(): Long = doc.updatedAt()
 
     /**
      * The bookkeeping's fingerprint, for `/status`. Same cheap raw-peek shape
@@ -511,8 +513,7 @@ class ConfigStore internal constructor(
      * the reconcile short-circuits on hash equality and never fetches a body.
      */
     fun syncHash(): String = runCatching {
-        val text = synchronized(FILE_LOCK) { if (file.exists()) file.readText() else null }
-            ?: return@runCatching ConfigMerge.syncHash(SyncMeta.EMPTY)
+        val text = doc.raw() ?: return@runCatching ConfigMerge.syncHash(SyncMeta.EMPTY)
         ConfigMerge.syncHash(ConfigMerge.syncFromJson(JSONObject(text)))
     }.getOrDefault(ConfigMerge.syncHash(SyncMeta.EMPTY))
 

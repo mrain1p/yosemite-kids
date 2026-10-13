@@ -155,7 +155,7 @@ class SavedListStore(
 
     private fun saveEntries(entries: List<Entry>) {
         runCatching {
-            file.writeText(entries.take(MAX_ROWS).joinToString("\n") { e ->
+            file.writeAtomically(entries.take(MAX_ROWS).joinToString("\n") { e ->
                 listOf(
                     e.video.url,
                     e.video.title.tsvCell(),
@@ -189,7 +189,7 @@ class SavedListStore(
             )
             val rows = kept.map { "${it.key}\t${it.value}" } +
                 if (floor > 0) listOf("$FLOOR_KEY\t$floor") else emptyList()
-            removedFile.writeText(rows.joinToString("\n"))
+            removedFile.writeAtomically(rows.joinToString("\n"))
         }
     }
 

@@ -22,8 +22,7 @@ import org.json.JSONObject
  */
 class ProfileLooks(context: Context) {
 
-    private val prefs =
-        context.applicationContext.getSharedPreferences("profile_looks", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.PROFILE_LOOKS.prefs(context)
 
     data class Look(val avatar: String, val colorArgb: Long, val at: Long)
 

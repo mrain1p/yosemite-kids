@@ -25,8 +25,7 @@ data class WatchProgress(
  */
 class WatchHistoryStore(context: Context, profileSuffix: String = "") {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("watch_history$profileSuffix", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.WATCH_HISTORY.prefs(context, profileSuffix)
 
     fun progress(videoUrl: String): WatchProgress? {
         val raw = prefs.getString(videoUrl, null) ?: return null

@@ -11,7 +11,9 @@ import io.yosemitekids.app.data.PlaylistCrawlRun
 import io.yosemitekids.app.data.RefreshRun
 import io.yosemitekids.app.data.Source
 import io.yosemitekids.app.data.SourceKind
+import io.yosemitekids.app.data.SyncCadence
 import io.yosemitekids.app.data.YouTubeRepository
+import io.yosemitekids.app.data.writeAtomically
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
@@ -58,8 +60,12 @@ class HubCrawl(
     private val now: () -> Long = { System.currentTimeMillis() }
 ) {
     companion object {
-        /** The device worker's period; the hub keeps its footprint on YouTube identical to a phone's. */
-        const val PERIOD_MS = 15 * 60 * 1000L
+        /**
+         * The device worker's period, read rather than restated: the hub
+         * keeps its footprint on YouTube identical to a phone's. Named here
+         * as well because the backoff starts from it.
+         */
+        const val PERIOD_MS = SyncCadence.BACKSTOP_MS
 
         /** Six hours: a wall that lasts longer than this is a wall for the day, and a parent will see the red dot. */
         const val MAX_BACKOFF_MS = 6 * 60 * 60 * 1000L
@@ -151,7 +157,7 @@ class HubCrawl(
     val paused: Boolean get() = pausedFile.exists()
 
     fun pause(on: Boolean) {
-        if (on) { pausedFile.parentFile?.mkdirs(); pausedFile.writeText("paused by a parent") }
+        if (on) pausedFile.writeAtomically("paused by a parent")
         else pausedFile.delete()
     }
 

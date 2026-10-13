@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class VideoCache(context: Context) {
 
-    private val dir = File(context.filesDir, "video_cache").apply { mkdirs() }
+    private val dir = DeviceStores.VIDEO_CACHE.file(context).apply { mkdirs() }
 
     private fun fileFor(sourceId: String) = File(dir, "$sourceId.tsv")
 
@@ -107,7 +107,7 @@ class VideoCache(context: Context) {
     private fun write(sourceId: String, videos: List<Video>) {
         runCatching {
             val file = fileFor(sourceId)
-            file.writeText(videos.joinToString("\n") { formatRow(it) })
+            file.writeAtomically(videos.joinToString("\n") { formatRow(it) })
             MEMO[file.path] = (file.lastModified() to file.length()) to videos
         }
     }

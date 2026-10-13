@@ -5,6 +5,7 @@ import io.yosemitekids.app.data.IndexCrawler
 import io.yosemitekids.app.data.PlaylistCrawlRun
 import io.yosemitekids.app.data.RefreshRun
 import io.yosemitekids.app.data.WarmPace
+import io.yosemitekids.app.data.YouTubeRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +54,7 @@ class CrawlPacingTest {
         // closed go staler than one that is.
         assertTrue("a page is asked for again after one to six hours", WarmPace.FRESH_MS in 60 * 60_000L..6 * 60 * 60_000L)
         assertTrue("a pull asks no sooner than the extractor's ten-minute memo", WarmPace.PULL_FRESH_MS >= 10 * 60_000L)
+        assertEquals("a pull's window is the memo's own constant, not a copy of it", YouTubeRepository.INFO_TTL_MS, WarmPace.PULL_FRESH_MS)
         assertTrue("a walk stops after a few failures in a row, not twelve", WarmPace.STOP_AFTER_FAILURES in 1..3)
     }
 

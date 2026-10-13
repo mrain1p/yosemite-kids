@@ -11,8 +11,7 @@ import android.content.Context
  * who never touches a chip gets. Synchronous prefs: call off-main.
  */
 class KidPrefs(context: Context, profileSuffix: String) {
-    private val prefs =
-        context.applicationContext.getSharedPreferences("kid_prefs$profileSuffix", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.KID_PREFS.prefs(context, profileSuffix)
 
     /** Null = the parent's channel row order. */
     fun channelSort(): String? = prefs.getString("channel_sort", null)?.takeIf { it in KID_CHANNEL_SORTS }

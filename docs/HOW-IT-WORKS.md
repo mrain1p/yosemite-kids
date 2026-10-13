@@ -178,6 +178,12 @@ preflight) and rate-limits one per caller per 10 s. The same JSON-and-no-Origin
 check is the whole drive-by defence on `/pair-request` and on the hub's
 `/enrol`, `/approve`, `/login`, `/password` and `/recovery`.
 
+Which of a device's routes answer a caller holding no token is one value, not
+a position in a file: the `open` entries of `LanServer.Route`, which are this
+nudge and the pairing door's two halves, `POST /pair-request` and
+`GET /pair-status`. `LanServer.handle` serves those, then applies the one
+token check, then serves the rest (guard 105; `LanRouteTest` pins the three).
+
 ### 2.3 Unmaking
 
 Minting is exercised every time anyone develops; unmaking is what a family
@@ -266,9 +272,13 @@ What still does not unmake:
 Also worth knowing: `pairing.xml` and `settings.xml` ride Google cloud backup
 and device-to-device transfer (`backup_rules.xml`). The AI key is excluded
 three times over; the pairing tokens are not. A restored phone keeps its device
-token and every peer's bearer token; a transfer to a new phone produces two
+token and every peer's bearer token, so it keeps its TVs and its hub without
+pairing again; a transfer to a new phone produces two
 phones with one identity, which the hub shows as `idConflict` and a hubless
-family never sees.
+family never sees. That trade, and what it costs (both phones claim the master
+slot and share one set of device rules and pause), is written on the
+`DeviceStores.PAIRING` row, beside the AI key's rows that never ride, and it
+is the owner's open decision (ROADMAP 10.13).
 
 ---
 
@@ -330,16 +340,22 @@ There is no Save button. A change in the form → 1.5 s debounce →
    do not yet get the per-channel half: the form's copy of a kid this parent
    did not touch is still written over a co-parent's edit to them, under
    the co-parent's stamp (`ROADMAP.md` §10.4).
-3. `commit()` strips `ai.apiKey` and writes temp-then-rename. The returned
-   bytes are the wire copy and carry the key; the disk copy never does.
+3. `commit()` stashes a carried key in the Keystore and hands the bytes to
+   `ConfigFile.commit`, the hub's write too (guard 108): it strips
+   `ai.apiKey`, keeps bytes on disk that would not parse as
+   `config.json.unreadable`, and writes through `AtomicWrite` (a synced temp
+   file moved over the document). The returned bytes are the wire copy and
+   carry the key; the disk copy never does.
 4. The screen adopts the **stamped** document as both its state and its
    baseline, in one snapshot (guard 15). Adopting only one half is what once
    tombstoned a co-parent's channel on the very next tap.
 5. `pushAll` POSTs those exact bytes to every paired device, retrying misses
    twice at 20 s. Each device **merges, never replaces** (`POST /config` →
-   `ConfigStore.mergeIncoming` from the raw bytes) and answers
-   `{changed, peerBehind, hash, syncHash}`.
-6. On a device that changed: `ConfigSync.applyArrived` →
+   `ConfigStore.mergeIncoming` from the raw bytes, through `ConfigFile.merge`,
+   the hub's merge too) and answers `{changed, peerBehind, hash, syncHash}`.
+6. On a device whose rules or stamps moved (`ConfigFile.moved`, the hub's
+   rule; a push that moved only `updatedAt` is written but is not news, so a
+   re-push of the same rules redraws nothing): `ConfigSync.applyArrived` →
    `SessionGuard.mirrorEveryKid` rewrites every kid's enforcer mirror from
    the file as it now stands (§7), screen or no screen, before the kid's pill
    is posted; `ConfigEvents.onConfigChanged` → `MainViewModel.refresh()`
@@ -351,10 +367,12 @@ There is no Save button. A change in the form → 1.5 s debounce →
 unreadable (503 `config-unreadable`; a save over an unparseable file is what
 every device would merge next — the two restores are let through, §8) →
 `HubStore.edit` under the hub's one lock, stamping with `previous == base`
-(the hub holds no form open across a push) → `commit` strips the key,
-rotates the displaced copy into `versions/` when the *fingerprint* moved
-(ten-minute coalesce on the edit's own clock, five slots; bytes always
-differ) → `outcome` compares fingerprint and syncHash → on a real change
+(the hub holds no form open across a push) → `commit` hands the document to
+`ConfigFile.commit`, the device's write too, which strips the key and, on
+the hub's hook, rotates the displaced copy into `versions/` when the
+*fingerprint* moved (ten-minute coalesce on the edit's own clock, five
+slots; bytes always differ) → `outcome` compares fingerprint and syncHash
+(`ConfigFile.moved`) → on a real change
 `HubNudge.changed()` coalesces a burst into one round and POSTs `{}` to
 `/sync-now` on every enrolled device whose `host:port` it learned from that
 device's own authenticated calls → each device runs its ordinary reconcile and
@@ -394,7 +412,11 @@ already carries it. Per peer:
   `applyArrived` (every kid's enforcer mirror, rewritten from the file first;
   config-carried grants applied idempotently by id; the peer usage mirror;
   the kid's "your rules moved" pill), then push back when
-  `changed || peerBehind`. A peer with no `syncV` (legacy) → push whole if its
+  `changed || peerBehind`, or when the peer served another key or none and is
+  judged on the full form (`keyBehind && !secretless`): the key is stripped
+  before the merge compares, so neither flag sees a TV missing only the key,
+  or tied with this phone on the `ai` stamp and holding the other one. A peer
+  with no `syncV` (legacy) → push whole if its
   `updatedAt` is older, else leave it for the parent.
 
 After the loop: the master election against the peers that *answered this
@@ -432,15 +454,15 @@ path, and is incomplete there:
 
 | Trigger | Where | When | Refreshes |
 | --- | --- | --- | --- |
-| `ConfigSyncWorker` | every device | 15 min — WorkManager's floor, not a chosen number; Doze stretches it | config reconcile, and on a merge every kid's enforcer mirror (`applyArrived`); master election (parents, never while degraded); index pull from a hub; ledger trade |
-| in-app sweep | any device with the UI up — not role-gated | 5 min while `uiActive`, on any screen | the same reconcile with `onChanged = refresh()`, a redraw (the merge has already rewritten the mirror); on Home, a refresh as well; re-anchors the time pill |
+| `ConfigSyncWorker` | every device | 15 min (`SyncCadence.BACKSTOP_MS`) — WorkManager's floor, not a chosen number; Doze stretches it | config reconcile, and on a merge every kid's enforcer mirror (`applyArrived`); master election (parents, never while degraded); index pull from a hub; ledger trade |
+| in-app sweep | any device with the UI up — not role-gated | 5 min (`SyncCadence.IN_APP_MS`) while `uiActive`, on any screen | the same reconcile with `onChanged = refresh()`, a redraw (the merge has already rewritten the mirror); on Home, a refresh as well; re-anchors the time pill |
 | launch / return to Home | device | `refreshIfIdle` (Home only), first composition | config reload → every kid's mirror; foreground warm; screening kick; one update check per process |
 | `POST /sync-now` | a device, nudged by the hub | after any console edit that moved the fingerprint; 10 s per caller | reconcile with no `onChanged`; a merge still rewrites every kid's mirror (`applyArrived`), and redraws through `ConfigEvents` if a screen is up |
 | `POST /config` | a device, pushed by a phone | on a phone's save, +2 retries at 20 s | merge → `applyArrived` → every kid's mirror; `onConfigChanged` → refresh, if a screen is up |
 | `POST /grant` | a device, from a phone | the tap | immediate lift; the config copy arrives later and dedups by id (guard 21) |
-| `IndexCrawlWorker` | device, master only | 15 min; stands aside while something plays | 60 pages, 4 s apart (`CrawlPacingTest`, guard 72) |
-| `HubCrawl` | hub, master only | 60 s after boot, then 15 min after each run **ends**; stands aside while any browser beat is under 2 min old, counted on the console's Search index card and on the phone's hub row (`/status` `crawlWaits`) in one sentence (`CrawlWords`), and after 8 ticks in a row takes one 12-page index-only turn anyway; pause file; backoff to 6 h, also when the refresh meets a wall | index pages (60); then page 1 of up to 4 finished sources whose refresh is due (`RefreshRun`: a channel daily, every other day while its listing holds no playlist, a playlist source weekly); then the playlist pass with what is left of 12, the refresh's channels first; 4 s between every fetch and between passes (`CrawlPacingTest`, guard 72) |
-| `HubMaster` | hub | 15 min | claim or heartbeat the master slot — only while *armed* (a device pulled within 24 h) and after `youtube.com/robots.txt` answers from the box |
+| `IndexCrawlWorker` | device, master only | 15 min (`SyncCadence.BACKSTOP_MS`); stands aside while something plays | 60 pages, 4 s apart (`CrawlPacingTest`, guard 72) |
+| `HubCrawl` | hub, master only | 60 s after boot, then 15 min (`PERIOD_MS`, which is `SyncCadence.BACKSTOP_MS`) after each run **ends**; stands aside while any browser beat is under 2 min old, counted on the console's Search index card and on the phone's hub row (`/status` `crawlWaits`) in one sentence (`CrawlWords`), and after 8 ticks in a row takes one 12-page index-only turn anyway; pause file; backoff to 6 h, also when the refresh meets a wall | index pages (60); then page 1 of up to 4 finished sources whose refresh is due (`RefreshRun`: a channel daily, every other day while its listing holds no playlist, a playlist source weekly); then the playlist pass with what is left of 12, the refresh's channels first; 4 s between every fetch and between passes (`CrawlPacingTest`, guard 72) |
+| `HubMaster` | hub | 15 min (`TICK_MS`, which is `SyncCadence.BACKSTOP_MS`) | claim or heartbeat the master slot — only while *armed* (a device pulled within 24 h) and after `youtube.com/robots.txt` answers from the box |
 | `ContentWarmWorker` | device | 6 h, unmetered, battery not low | page 1 of up to 12 channels whose cached page is at least 2 h old, stalest first, 4 s apart (`WarmPace`); a channel that fails is stamped like one that answered, so it waits out the window instead of leading every walk; merged into the cache, never truncating it, unless page 1 is the source's whole list (`UploadsPage.whole`), when it replaces it; no screening, no harvest |
 | foreground warm | device | after every refresh; the page-1 walk is one per device at a time (`ContentWarm.walking`, shared with the worker); bare-tile resolution and a newcomer's `warmNew` run outside that lock, alongside each other and the walk, each 4 s apart | tiles with no name or picture resolved 4 s apart, each tried at most once per 2 h; then page 1 of up to 12 channels at least 2 h old (10 min on a pull), never-fetched first, 4 s apart, each walked tile refreshed for free, a failure stamped as the worker stamps one; merged (`VideoCache.mergePage1`, replacing on a whole list); screening; page-1 harvest into the index. A refresh with every page inside the window and no tile due a retry asks YouTube nothing (`CrawlPacingTest`, guard 72). A channel a parent just added is fetched at once, alongside the tile pass, in the interactive lane, up to 12 a refresh |
 | player tick | device | 5 s while playing | progress; `NowPlaying`; `SessionGuard.tick` at the channel's drain rate; countdown; 5/1-minute warnings |
@@ -902,13 +924,14 @@ this is the table nobody had.
 | A channel not fetched yet | **a door, not a count**: it may be a pin or a search scope, and it is "N more loading…" until its first page, on both faces | a cold channel must appear on first launch, and a number that moves is worse than none | `KidHome.standing` / `tally`, through `MainViewModel.standings` and `HubPolicy.catalogueFor` |
 | A channel whose feed all waits on screening | **settling**: no tile, no pin, counted as loading | an all-held tile opens onto an empty grid, which reads as broken | `KidHome.Standing.CHECKING` |
 | A download no source on this device holds | **shown** on the offline shelf | the parent approved it, as they did a sideloaded file; a sibling's download is placed by video id and hidden | `MainViewModel.visibleDownloads`, `KidReach.siblingsOnly` |
-| An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore` |
+| An unreadable `config.json` | **refuse** a console edit (503 on the hub; the worker is a no-op on a device) — except two ways out on the hub, both of which keep the unreadable bytes as `config.json.unreadable` first. A restore is stamped against the newest version the ring can still read (up to one burst of edits older than what the hub last held; with none, the file's own bookkeeping, minting nothing) and answers `repaired`; whatever changed after that stand-in and is the same in the backup — an added channel, but also a raised limit or a lifted block — comes back from the devices. A device's `POST /config` is adopted whole, as `ConfigMerge` adopts a peer over any local text it cannot read. On a device, a save made from the last good copy or a push adopted whole keeps the bytes the same way, because the write that keeps them is the hub's too. A backup download on that hub hands out the restore's stand-in, marked `versionAt`, and answers 503 with a reason when nothing reads; both faces' restore confirms date a stand-in by `versionAt` (`BackupFile.versionAt`), never by its download. A phone's Back up on a damaged file refuses with a reason instead of writing an empty family | writing emptiness over a real file is the one destructive outcome; a restore and a push bring their own content | `HubStore.degraded`, `HubStore.edit(overUnreadable)`, `HubStore.merge`, `ConfigStore`, `ConfigFile.commit`, `HubVersions.backupSource` |
+| A `devices.json` or `browsers.json` that does not parse | **read as empty**, and the next write keeps the damaged bytes as `<name>.unreadable` before it replaces them | refusing to write would lock a parent out of the hub they are recovering; the copy is what a hand edit one comma from readable needs | `HubTokens.write`, `HubBrowsers.write`, `writeAtomically(keepUnreadable)` |
 | A guessed kid password, direction PIN or parent PIN | **closed** after five wrong for a minute, doubling to fifteen (five for the parent PIN), per kid and per door owner; a lock file that does not parse forgives everyone | a door that does not count is a door a sibling can try all afternoon; a lock nobody can open is worse than one more round of five | `GuessLock`, `DeviceLocks` |
 | An enforcer mirror that does not parse | **rebuilt** from `config.json` where it is read; with the config unreadable too, the legacy keys — gone after the first write, so no rules | the mirror is a cache whose truth is on the same disk | `SessionGuard.limits` |
 | A mirror write from a config that does not parse | **skipped**; the last rules that parsed stay in force | an empty read written over the mirror is no rules on the box that does the stopping | `SessionGuard.mirrorEveryKid` |
 | The first-admin bootstrap | **open** to the first well-formed requester while the TV's QR screen is up, and only until a phone is approved (a managed TV never re-arms it) | physical possession of the remote is the gate | `LanServer.pairVerdict` (guard 89), `PairingWindow` |
 | A hub older than a peer that syncs with it | **warned, never blocked**, on the phone and on the console | the loss happens in the hub's own rewrite (`HubStore.edit`), not in a push, so refusing to sync protects nothing and stalls every device that sweeps the hub | `BuildSkew`, `DeviceFleet.hubBehind`, `HubWeb.behindJson` |
-| `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict` |
+| `/sync-now` | unauthenticated | carries nothing, grants nothing | `nudgeVerdict`; open in `LanServer.Route` (guard 105) |
 | The hub's outbound allow-list | **closed** at every hop of a call, not only the request as asked: a redirect to a name is refused before DNS, one to a bare address before any byte of its request. A refusal is never retried, and one met under the extractor reads as a bot wall | a redirect is a second request, to wherever YouTube's answer says; refused, it must not make the hub ask YouTube more often than the wall it usually is | `Http.HostAllowList`, `Http.Refused`, `OkHttpDownloader` (guard 7(g)); `HubAllowListLiveTest` in the extractor canary arms it against real YouTube |
 
 ---
@@ -930,8 +953,10 @@ this is the table nobody had.
 **A device** (`files/` unless marked prefs; `{sfx}` is `""` for the first kid
 a device registered and `_<profileId>` after — `ProfileNamespace`;
 `docs/ARCHITECTURE.md`'s data-on-disk table says what each one holds):
-`config.json` · `screening.json` · `usage.json` + `usage-day.txt` (the ledger —
-not curation, guard 44) · `watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
+`config.json` (and `config.json.unreadable`, only after a write displaced
+bytes that would not parse) · `screening.json` · `usage.json` +
+`usage-day.txt` (the ledger — not curation, guard 44) ·
+`watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
 `channels{sfx}.tsv` and their `_removed` twins · `queue{sfx}.tsv` ·
 `video_cache/` · `search-index/` · `playlist_cache/` · `stats_cache/` and
 `digest` (parent's phone) · `local/` and downloads · prefs `pairing` (with
@@ -944,9 +969,14 @@ minutes), `channel_usage{sfx}`, `kid_prefs{sfx}`, `search_history{sfx}`,
 guesses — device-local, not backed up), `hub_catalogue` (a parent's phone's
 opt-in to screening the hub's catalogue, its last batch and spend — not
 backed up), and `secrets` / `secrets_plain` (the
-key; excluded from backup, guard 9). Three different things are called "usage". Cloud backup includes ten
+key; excluded from backup, guard 9) · WorkManager's own
+`androidx.work.util.*` prefs. Three different things are called "usage".
+Every one of these is a row in `DeviceStores.kt` with its three decisions
+(per kid, backed up, travels) and why, and nothing else in the app opens a
+prefs file or a path under `filesDir` (guard 9). Cloud backup includes ten
 paths: it misses every sibling's suffixed stores and the watch-later and
-channels lists for everyone.
+channels lists for everyone, and the rows now say so store by store
+(`DeviceStoresTest` holds both XML files to them).
 
 **The hub's `/data`:** `config.json` · `devices.json` (self token, recovery
 token, password record, every enrolment — four credentials in one file, the
@@ -954,17 +984,48 @@ one a locked-out parent is told to hand-edit) · `secrets.json` · `usage.json` 
 `screening.json` · `browsers.json` · `kid-history.json` · `kid-searches.json` ·
 `kid-lists/` · `versions/` · `search-index/` (+ `playlists/`, `refresh.json`) · `crawl-paused` ·
 `config.json.unreadable` (only after a restore or a device's push wrote over a
-file that would not parse: its bytes, served by nothing).
+file that would not parse: its bytes, served by nothing) ·
+`devices.json.unreadable` and `browsers.json.unreadable` (only after the hub
+wrote over a copy it could not parse, a hand edit with a typo say: those
+bytes, read by nothing, for the parent to fix and move back).
 Lose the volume and `config.json` refills from the first device that syncs;
 `devices.json` does not — everyone re-enrols, the password is gone, a new self
 token re-elects the master; the browser's state has no second copy anywhere.
-`GET /api/backup` carries the config only. A kid's browser sitting and the
+`GET /api/backup` carries the config only; on a hub that cannot read its
+`config.json` it carries the newest version in `versions/` that still reads,
+marked `versionAt`, and with none it answers 503 with a reason, never a 500.
+A restore on either face dates such a file by `versionAt`, so "made today"
+never sits over rules days older. A kid's browser sitting and the
 unsettled seconds live in memory only (`HubWatchMeter`), so a restart is a
 fresh sitting.
 
-Both faces write every document temp-then-rename; eleven stores do it by hand
-with a delete-then-rename fallback and no fsync, while the one shared
-`AtomicWrite` written to replace them is used by `ChannelIndex` alone.
+Both faces write every document a store reads back through `AtomicWrite`
+(guard 107): a temp file, synced, then moved over the document by one atomic
+rename. On a volume that refuses that rename, the old document is renamed
+aside to `<name>.old`, the new one takes the name and the aside copy is
+deleted, or renamed back if the new one cannot take the name - never the
+JDK's own non-atomic replace, which deletes the document first. A finished
+download and the index's quarantine are moved with its `moveOver`.
+Thumbnails, subtitle files and the update APK are streamed to their own
+names and are outside it: a torn one is a broken picture or a failed
+install, never a document read as empty. The hub's key file does not keep a
+failed write's temp file, which would hold the key past a clear. Twelve stores used to hand-roll it with no fsync, seven of
+them deleting the document before a second rename with nothing behind it,
+and thirteen wrote whole files with a plain truncating `writeText` - a kid's
+lists and their tombstones, the feed caches, a restore slot, the pause
+marker. None does now but the hub's write probe, which must create the very
+file it tests.
+`devices.json` and `browsers.json` also keep bytes that will not parse as
+`<name>.unreadable` before the next write replaces them, because their
+readers take such a file for an empty one and the boot's next write would
+otherwise erase every enrolment and the password. `config.json` does the
+same on both faces, through the one core both stores hold (`ConfigFile`,
+guard 108): a device's save on its last good copy, a push adopted whole
+and a restore each keep the damaged bytes, where only a hub restore and a
+hub push used to. Most other stores still
+read a damaged file as empty and write over it — the ledgers, the screening
+cache, a browser child's history and searches, the key file — and opting one
+in is one argument.
 
 ---
 
@@ -1041,8 +1102,9 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   renames. → §10.4, which is done and names these as what it left
 - The hub's catalogue is screened only by a parent's Android phone that opted
   in; a household with none has nothing to screen it with. → §10.5
-- "Fifteen minutes" is spelled four times; eleven atomic writes; two config
-  stores; four hand-rolled throttles (the per-kid one is `GuessLock` now);
-  two code state machines. → §10.8
+- Four hand-rolled throttles (the per-kid one is `GuessLock` now); two code
+  state machines. "Fifteen minutes" is written once now, in `SyncCadence`
+  (guard 106), every store writes through `AtomicWrite` (guard 107), and the
+  two config stores share one core, `ConfigFile` (guard 108). → §10.8
 - A peer older than the newest field in use drops it on its next local write;
   the hub's case is now seen on both faces, not cured. → §10.18

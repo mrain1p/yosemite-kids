@@ -44,7 +44,7 @@ class LocalLibrary(private val context: Context) {
      *  [profileIds] empty = every kid sees its videos (matches WhitelistEntry). */
     data class Tree(val uri: String, val name: String, val profileIds: Set<String> = emptySet())
 
-    private val root = File(context.filesDir, "local").apply { mkdirs() }
+    private val root = DeviceStores.LOCAL.file(context).apply { mkdirs() }
     private val index = File(root, "index.tsv")
     private val treesFile = File(root, "trees.tsv")
     private val thumbs = File(root, "thumbs").apply { mkdirs() }
@@ -395,7 +395,7 @@ class LocalLibrary(private val context: Context) {
 
     private fun saveItems(items: List<Item>) {
         runCatching {
-            index.writeText(items.joinToString("\n") { it ->
+            index.writeAtomically(items.joinToString("\n") { it ->
                 listOf(
                     it.video.url,
                     it.video.title.tsvCell(),
@@ -427,7 +427,7 @@ class LocalLibrary(private val context: Context) {
 
     private fun saveTrees(trees: List<Tree>) {
         runCatching {
-            treesFile.writeText(trees.joinToString("\n") {
+            treesFile.writeAtomically(trees.joinToString("\n") {
                 "${it.uri}\t${it.name.tsvCell()}\t" +
                     it.profileIds.joinToString(",")
             })

@@ -257,7 +257,11 @@ KIDPAGE=hub/src/main/resources/web/kid.html
 CONSOLE=hub/src/main/resources/web/index.html
 ARCH=docs/ARCHITECTURE.md
 PROBE=app/src/test/java/io/yosemitekids/app/SingleChannelProbeTest.kt
-PAIRING=app/src/main/java/io/yosemitekids/app/data/Pairing.kt
+# What was Pairing.kt until ROADMAP 10.8 split it: the device's server, the
+# phone's client, and the first-admin window.
+LANSRV=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+LANCLI=app/src/main/java/io/yosemitekids/app/data/LanClient.kt
+PAIRWIN=app/src/main/java/io/yosemitekids/app/data/PairingWindow.kt
 CHANIDX=crawl/src/main/kotlin/io/yosemitekids/app/data/ChannelIndex.kt
 HOMESTATE=app/src/main/java/io/yosemitekids/app/ui/HomeState.kt
 HOMESCREENS=app/src/main/java/io/yosemitekids/app/ui/HomeScreens.kt
@@ -281,6 +285,14 @@ HUBTOKENS=hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt
 # file that exists only for the length of one canary run.
 HTTP=crawl/src/main/kotlin/io/yosemitekids/app/data/Http.kt
 BACKUP=app/src/main/res/xml/backup_rules.xml
+EXTRACT=app/src/main/res/xml/data_extraction_rules.xml
+# The registry of every store a device keeps, the AI key's store, and one
+# ordinary store, for guard 9's door.
+STORES=app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt
+SECRETSTORE=app/src/main/java/io/yosemitekids/app/data/SecretStore.kt
+# A device-side file with no business opening config.json, for guard 108(c).
+BACKUPKT=app/src/main/java/io/yosemitekids/app/data/Backup.kt
+NOTICES=app/src/main/java/io/yosemitekids/app/data/SyncNotices.kt
 CONFIGSYNC=app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt
 GUARD=app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt
 VM=app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt
@@ -295,6 +307,10 @@ LANSERVERS=app/src/main/java/io/yosemitekids/app/ui/LanServers.kt
 HUBIMG=.github/workflows/hub-image.yml
 DOCKERFILE=hub/Dockerfile
 PLANFILE=docs/PLAN-canary
+SYNCWORKER=app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt
+HUBSTREAM=hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt
+HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
+HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -335,6 +351,74 @@ canary 9 "$BACKUP" \
   "the AI API key included in a cloud backup" \
   "backs up the AI API key store" \
   'sed -i "/<full-backup-content>/a\    <include domain=\"sharedpref\" path=\"secrets\" \/>" "$BACKUP"'
+
+# 9(d) with the file name the sharedpref domain really takes (the old check
+# matched only the bare name), in the API 31+ file's transfer block.
+canary 9 "$EXTRACT" \
+  "the AI API key's store included, as secrets_plain.xml, in a device-to-device transfer" \
+  "backs up the AI API key store" \
+  'sed -i "/<device-transfer>/a\        <include domain=\"sharedpref\" path=\"secrets_plain.xml\" \/>" "$EXTRACT"'
+
+# 9(b): the plain fallback of the key decided as riding along.
+canary 9 "$STORES" \
+  "the AI key's plain fallback store marked as backed up" \
+  "that is neither backed up nor carried by a transfer" \
+  'sed -i "/val SECRETS_PLAIN = store(/s/backedUp = false, travels = false/backedUp = true, travels = true/" "$STORES"'
+
+# 9(a): a row whose name is not on its first line, which the guard cannot read.
+canary 9 "$STORES" \
+  "a DeviceStores row the guard cannot read its decisions from" \
+  "is not written on one line in the row shape" \
+  'sed -i "s/store(\"diag\", Domain/store(DIAG_FILE, Domain/" "$STORES"'
+
+# 9(c): the key kept under some other row, so the credential rows guard nothing.
+canary 9 "$SECRETSTORE" \
+  "the AI key's fallback opened through a row that rides" \
+  "SecretStore no longer opens DeviceStores.SECRETS" \
+  'sed -i "s/DeviceStores.SECRETS_PLAIN.prefs(appContext)/DeviceStores.SETTINGS.prefs(appContext)/" "$SECRETSTORE"'
+
+# 9(c), the other half: both of the key's rows still opened, and a third beside
+# them that rides. The guard used to ask only that the two names appear.
+canary 9 "$SECRETSTORE" \
+  "a row that rides opened beside the key's two" \
+  "besides DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN" \
+  'sed -i "\$a private fun canaryRow(c: android.content.Context) = DeviceStores.SETTINGS.prefs(c)" "$SECRETSTORE"'
+
+# 9(d) with the include wrapped across two lines: the bash mirror read the XML
+# line by line and passed it, while the PowerShell one read it whole.
+canary 9 "$BACKUP" \
+  "the AI API key included in a cloud backup by an element wrapped across two lines" \
+  "backs up the AI API key store" \
+  'sed -i -e "/<full-backup-content>/a\    <include domain=\"sharedpref\"" -e "/<full-backup-content>/a\        path=\"secrets.xml\" \/>" "$BACKUP"'
+
+# 9(a): a file row and a folder row for one path under filesDir. Both open
+# File(filesDir, name), so they are two backup decisions for one path.
+canary 9 "$STORES" \
+  "a folder row named for the file config.json" \
+  "DeviceStores names a store twice" \
+  'sed -i "s/store(\"video_cache\", Domain.DIR/store(\"config.json\", Domain.DIR/" "$STORES"'
+
+# 9(e): the door. A store opened the old way is a store nobody decided about.
+canary 9 "$NOTICES" \
+  "a prefs file opened outside DeviceStores" \
+  "is opened outside DeviceStores" \
+  'sed -i "s/DeviceStores.SYNC_NOTICES.prefs(context)/context.applicationContext.getSharedPreferences(\"sync_notices\", Context.MODE_PRIVATE)/" "$NOTICES"'
+
+# 9(f): the transfer block drifting from the backup one.
+canary 9 "$EXTRACT" \
+  "a store carried by a backup and dropped from a device-to-device transfer" \
+  "<device-transfer> lists different files from <cloud-backup>" \
+  'sed -i "/<device-transfer>/,/<\/device-transfer>/{/path=\"usage.xml\"/d}" "$EXTRACT"'
+
+# A device route the LAN-API table does not have. Proves guard 14 reads
+# LanServer.kt's routes at all: its bash loop passed over nothing, silently,
+# the moment the file it named was renamed, which is what ROADMAP 10.8's
+# split of Pairing.kt would have done to it. The literal is both the old
+# `path == "/x"` spelling and the LanServer.Route entry's.
+canary 14 "$LANSRV" \
+  "a device route with no row in the LAN-API table" \
+  "docs/LAN-API.md has no row for it" \
+  'sed -i "s/\"\/check-updates\"/\"\/zz-canary-route\"/" "$LANSRV"'
 
 canary 21 "$CONFIGSYNC" \
   "a grant that never lands on the device that was asleep" \
@@ -652,10 +736,10 @@ canary 74 "$CONSOLE" \
   'sed -i "s/min-height: 44px/min-height: 33px/" "$CONSOLE"'
 
 
-canary 75 "$PAIRING" \
+canary 75 "$LANCLI" \
   "the phone reading a peer reply with no limit on it" \
-  "unbounded body read in Pairing.kt" \
-  'sed -i "s/if (resp.isSuccessful) resp.text() else null/if (resp.isSuccessful) resp.body?.string() else null/" "$PAIRING"'
+  "unbounded body read in LanClient.kt" \
+  'sed -i "s/if (resp.isSuccessful) resp.text() else null/if (resp.isSuccessful) resp.body?.string() else null/" "$LANCLI"'
 
 
 canary 76 "$ARCH" \
@@ -703,10 +787,10 @@ canary 81 "$GUARD" \
   "SessionGuard.saveLimits is no longer private" \
   'sed -i "s/^    private fun saveLimits(/    fun saveLimits(/" "$GUARD"'
 
-canary 82 "$PAIRING" \
+canary 82 "$LANCLI" \
   "a refused push logged with the device's name stripped out of it" \
   "has lost an interpolation" \
-  'sed -i "s/ to [^ ]* was refused/ to  was refused/" "$PAIRING"'
+  'sed -i "s/ to [^ ]* was refused/ to  was refused/" "$LANCLI"'
 
 # The continuation half: the literal sits on the line after its println(,
 # which is the logic most likely to drift between the awk and the PowerShell.
@@ -813,25 +897,27 @@ canary 88 "$HUBSRV" \
 
 # The first-admin bootstrap decided inline in the route again, out of reach of
 # the test that states it.
-canary 89 "$PAIRING" \
+canary 89 "$LANSRV" \
   "the pairing route deciding the first admin inline again" \
   "no longer asks LanServer.pairVerdict" \
-  'sed -i "s/pairVerdict(phoneToken, pairingStore/inlineVerdict(phoneToken, pairingStore/" "$PAIRING"'
+  'sed -i "s/pairVerdict(phoneToken, pairingStore/inlineVerdict(phoneToken, pairingStore/" "$LANSRV"'
 
 # A second reader of the pairing window: a second door to the admin slot.
-canary 89 "$PAIRING" \
+canary 89 "$PAIRWIN" \
   "a second reader of the pairing window" \
   "must be read exactly once" \
-  'sed -i "s/^        openUntil = 0L$/        openUntil = 0L; if (PairingWindow.isOpen()) Unit/" "$PAIRING"'
+  'sed -i "s/^        openUntil = 0L$/        openUntil = 0L; if (PairingWindow.isOpen()) Unit/" "$PAIRWIN"'
 
-# The /pair-status branch, where the slice ends, spelled the other way round.
-# The bash half ran to the end of the file instead, took in pairVerdict's own
-# declaration and passed (a) whatever the route did; the PowerShell half was
-# already blind, and both have to say so.
-canary 89 "$PAIRING" \
-  "the branch the /pair-request slice ends at no longer found" \
-  "cannot find the /pair-request branch" \
-  'sed -i "s|path == \"/pair-status\"|\"/pair-status\" == path|" "$PAIRING"'
+# Where the slice ends. The /pair-request arm decides inline again, and the
+# arm after it, on the very line the slice ends at, calls pairVerdict(
+# instead. The bash half once ran to the end of the file, took in
+# pairVerdict's own declaration and passed (a) whatever the route did; a
+# slice that runs on, or keeps its end line, is vouched for by the next arm,
+# and both halves must still say the /pair-request arm no longer asks.
+canary 89 "$LANSRV" \
+  "a pairVerdict( in the next arm vouching for a /pair-request arm that no longer calls it" \
+  "no longer asks LanServer.pairVerdict" \
+  'sed -i -e "s/pairVerdict(phoneToken, pairingStore/inlineVerdict(phoneToken, pairingStore/" -e "s/^            Route[.]GET_PAIR_STATUS -> {$/            Route.GET_PAIR_STATUS -> { pairVerdict(\"\", emptySet(), false)/" "$LANSRV"'
 
 # The hub revoking a token the caller named in the body instead of the one
 # it presented: one device ending another's access.
@@ -842,10 +928,10 @@ canary 90 "$HUBSRV" \
 
 # The phone's Disconnect sending a hub the television's word again, which the
 # hub answers with a 404 while it keeps serving the API key.
-canary 90 "$PAIRING" \
+canary 90 "$LANCLI" \
   "the phone sending a hub the device's leave route" \
   "LanClient.leave no longer names" \
-  'sed -i "s/val path = if (device.isHub) \"\/unenrol\" else \"\/admin-leave\"/val path = \"\/admin-leave\"/" "$PAIRING"'
+  'sed -i "s/val path = if (device.isHub) \"\/unenrol\" else \"\/admin-leave\"/val path = \"\/admin-leave\"/" "$LANCLI"'
 
 # The hub handing its catalogue to any enrolment: a television that leased
 # rows would sit on them unscreened, and it holds no key to screen with.
@@ -940,6 +1026,74 @@ canary 97 "$HOMESCREENS" \
   "a kid dialog that is not a KidDialog" \
   "opens a dialog that is not a KidDialog" \
   'sed -i "s/^        KidDialog(/        AlertDialog(/" "$HOMESCREENS"'
+
+# A route answered outside the table: a path test in handle() is a route
+# nobody declared, open or not. /status has a LAN-API row and an
+# authenticated handler on the hub, so guards 14, 22 and 29 stay quiet.
+canary 105 "$LANSRV" \
+  "a route answered outside the table" \
+  "answers a path outside LanServer.Route" \
+  'sed -i "s/^        val route = Route.of(method, path)$/        val route = Route.of(method, path); if (path == \"\/status\") Unit/" "$LANSRV"'
+
+# Every route served before the token is looked at: the open check no longer
+# asks whether the route is open.
+canary 105 "$LANSRV" \
+  "an authenticated route served before the token is checked" \
+  "then check the token on one line" \
+  'sed -i "s/^        if (route != null && route.open) {$/        if (route != null) {/" "$LANSRV"'
+
+# 105(c): an authenticated route served a second time, above the gate. The
+# first open line, the gate and the else are where they were, which is all
+# the guard used to read.
+canary 105 "$LANSRV" \
+  "an authenticated route served again above the token check" \
+  "then check the token on one line" \
+  'sed -i "s/^        if (reqToken == null || !pairingStore.isApproved(reqToken)) {$/        if (route != null) ex.serve(route)\n        if (reqToken == null || !pairingStore.isApproved(reqToken)) {/" "$LANSRV"'
+
+# The device's sync worker spelling its own fifteen minutes again: it still
+# runs at the floor, so nothing but the guard can see it has left the
+# timetable the hub keeps step with.
+canary 106 "$SYNCWORKER" \
+  "the device's sync worker spelling fifteen minutes itself again" \
+  "spells fifteen minutes itself" \
+  'sed -i "s/SyncCadence[.]BACKSTOP_MS, TimeUnit[.]MILLISECONDS/15, TimeUnit.MINUTES/" "$SYNCWORKER"'
+
+# The hub's stream cache keeping a lifetime of its own: the same twenty
+# minutes today, a second number the day either moves.
+canary 106 "$HUBSTREAM" \
+  "the hub's stream cache keeping a lifetime of its own" \
+  "restates a stream's lifetime" \
+  'sed -i "s/URL_TTL_MS = PlaybackCache[.]TTL_MS/URL_TTL_MS = 20 * 60_000L/" "$HUBSTREAM"'
+
+# A store renaming its own temp file again: the shape twelve stores had, with
+# no fsync and, in seven, a delete before a rename nothing stood behind.
+canary 107 "$HUBKIDHIST" \
+  "a store renaming its own temp file again" \
+  "renames a file outside AtomicWrite" \
+  'sed -i "\$a private fun canaryRename(a: java.io.File, b: java.io.File) = a.renameTo(b)" "$HUBKIDHIST"'
+
+# A store writing its document with a plain writeText again: it truncates
+# first, so a stopped container leaves a file that reads as nothing.
+canary 107 "$HUBKIDHIST" \
+  "a store writing its document with a plain writeText again" \
+  "writes a file whole outside AtomicWrite" \
+  'sed -i "\$a private fun canaryWrite(f: java.io.File) = f.writeText(\"paused\")" "$HUBKIDHIST"'
+
+# The hub writing config.json itself again, past the core it shares with a
+# device: an atomic write, so guard 107 is content, and a write that no
+# longer strips the key or keeps damaged bytes the way a device's does.
+canary 108 "$HUBSTORE" \
+  "the hub writing config.json past the shared core" \
+  "reaches config.json past ConfigFile" \
+  'sed -i "\$a private fun canaryCommit(f: java.io.File, s: String) = f.writeAtomically(s)" "$HUBSTORE"'
+
+# 108(c) on a device: a second writer reaching config.json through its row,
+# the one way a device opens that file since the registry. The guard looked
+# only for File(... "config.json".
+canary 108 "$BACKUPKT" \
+  "a device writing config.json through its DeviceStores row, past ConfigFile" \
+  "opens config.json through DeviceStores.CONFIG" \
+  'sed -i "\$a private fun canaryConfig(c: android.content.Context) = DeviceStores.CONFIG.file(c).writeAtomically(\"{}\")" "$BACKUPKT"'
 
 echo
 if [ "$failed" -gt 0 ]; then

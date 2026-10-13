@@ -1,10 +1,13 @@
 package io.yosemitekids.app
 
 import io.yosemitekids.app.data.ConfigJson
+import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.SourceKind
+import io.yosemitekids.app.data.SyncMeta
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -143,6 +146,74 @@ class ConfigStoreFileTest {
             "a refused push must leave the existing config untouched",
             listOf("UCaaa"), s.load().sources.map { it.id }
         )
+    }
+
+    /**
+     * A save on a degraded read is made from the last good copy, and used to
+     * write over the damaged file and destroy the only copy of it - often a
+     * hand edit or a half-finished restore one typo from readable. The write
+     * keeps those bytes now, on this face as on the hub (`ConfigFile`).
+     */
+    @Test
+    fun aSaveOverADamagedFileKeepsTheBytes() {
+        val (s, f) = store()
+        f.writeText("{x")
+        assertTrue(s.load().degradedProbe(s))
+
+        assertTrue(s.save(Whitelist(listOf(entry("UCaaa")), emptySet())) != null)
+        assertEquals("{x", File(tmp.root, "config.json.unreadable").readText())
+        assertEquals(listOf("UCaaa"), s.load().sources.map { it.id })
+        assertFalse(s.degraded)
+    }
+
+    @Test
+    fun aSaveOverAReadableFileSetsNothingAside() {
+        val (s, _) = store()
+        s.save(Whitelist(listOf(entry("UCaaa")), emptySet()))
+        s.save(Whitelist(listOf(entry("UCaaa"), entry("UCbbb")), emptySet()))
+        assertFalse(File(tmp.root, "config.json.unreadable").exists())
+    }
+
+    /** A stamped document holding [ids], serialized at [updatedAt]. */
+    private fun stampedDoc(vararg ids: String, updatedAt: Long): String {
+        val t = 1_780_000_000_000L
+        val at = ids.associate { ConfigStamp.src(it) to t }
+        val w = Whitelist(
+            sources = ids.map { entry(it) },
+            blockedVideoIds = emptySet(),
+            sync = SyncMeta(docAt = t, at = at)
+        )
+        return JSONObject(ConfigJson.toJson(w)).put("updatedAt", updatedAt).toString(2)
+    }
+
+    /**
+     * `toJson` stamps `updatedAt` as it serializes, so a peer re-pushing rules
+     * this device already holds always sends different bytes. A device used
+     * to call that news - a redraw, a rewrite of every kid's mirror and a
+     * push back, on every sweep - where the hub compared fingerprints. One
+     * rule now: the bytes are written, and it is not news.
+     */
+    @Test
+    fun aPushOfTheSameRulesWithANewerClockIsNotNews() {
+        val (s, f) = store()
+        val u = 1_780_000_100_000L
+        assertTrue(s.saveRaw(stampedDoc("UCaaa", updatedAt = u)))
+
+        val outcome = s.mergeIncoming(stampedDoc("UCaaa", updatedAt = u + 60_000))!!
+        assertFalse("the same rules and stamps are not news", outcome.changed)
+        assertFalse("nor is the peer behind", outcome.peerBehind)
+        assertEquals("but the newer clock is written", u + 60_000, JSONObject(f.readText()).optLong("updatedAt"))
+    }
+
+    @Test
+    fun aPushThatAddsAChannelIsStillNews() {
+        val (s, _) = store()
+        val u = 1_780_000_100_000L
+        assertTrue(s.saveRaw(stampedDoc("UCaaa", updatedAt = u)))
+
+        val outcome = s.mergeIncoming(stampedDoc("UCaaa", "UCbbb", updatedAt = u + 60_000))!!
+        assertTrue(outcome.changed)
+        assertEquals(listOf("UCaaa", "UCbbb"), outcome.after.sources.map { it.id })
     }
 
     /** Reads [ConfigStore.degraded] in an assertTrue-friendly way. */

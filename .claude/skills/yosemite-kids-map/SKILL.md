@@ -27,13 +27,15 @@ only after this page has said which one, and open a slice, not the whole.
 | An icon both faces draw | `core/.../ui/IconSet.kt` (name → path) | `YosemiteIcons` in `app/.../ui/Icons.kt` builds from it; `kid-tokens.css` carries it as `--yk-icon-NAME`, drawn by kid.html's `icon(name)` |
 | What a refusal does to the page (resting, its icon, when it lifts) | `core/.../ui/KidState.kt` | `SessionGuard.kidState` (device), `HubKidHome.clockJson` (hub); `RestBanner`/`cardDim` in Tiles.kt, `rest()` in kid.html. Guard 96 |
 | A config field | `.claude/skills/yosemite-kids-sync` §4, then `core/.../data/Whitelist.kt`, `ConfigJson.kt`, `ConfigStamp.kt`, `ConfigMerge.kt` | The four canonical tests in `core/src/test` |
-| A LAN or hub route | `docs/LAN-API.md` (the contract) | `app/.../data/Pairing.kt` `LanServer.handle`, `hub/.../HubServer.kt`; guards 14, 22, 29, 30, 41 |
+| A LAN or hub route | `docs/LAN-API.md` (the contract) | `app/.../data/LanServer.kt` (`LanServer.Route` and `serve`), `hub/.../HubServer.kt`; guards 14, 22, 29, 30, 41, 105 |
 | A route the kid's browser calls | `docs/LAN-API.md` "The kid's routes" | `hub/.../HubKidServer.kt` registers it, `HubKidHome.kt` answers it; every one calls `watching(ex)`. Guards 57 (the route list), 59 (the cookie), 60 (fails closed), 61 (the page draws, it does not decide) |
 | The crawl | `docs/ARCHITECTURE.md` "Where to change what" | `crawl/.../IndexCrawlRun.kt` (a channel's videos, gone-handling, backoff), `PlaylistCrawlRun.kt` (its playlists), `hub/.../HubCrawl.kt` (the loop, the pause file, standing aside while a child watches). Guard 72 holds the pace |
 | A playlist | `crawl/.../PlaylistCrawlRun.kt` + `ChannelIndex.savePlaylists` | `hub/.../HubKidHome.kt` `playlistsFor`, the `/kid/playlists` and `/kid/playlist` routes, `app/.../ui/PlaylistShelves.kt` |
 | A saved list, or a heart | `crawl/.../SavedListStore.kt` (FAVORITES, WATCH_LATER, CHANNELS) | `hub/.../HubSavedLists.kt` is the hub's copy, `POST /kid/list` the route, `WatchSync` what carries it between devices. No new merge: it rides the one that exists |
 | HD, or the browser's player | `hub/.../HubDash.kt` writes the manifest | `HubStream.dash`/`stream` resolve it, `/kid/dash` serves it, `kid.html` `attachStream` plays it through vendored dash.js and falls back to `/kid/media` |
-| A store that writes a file | `crawl/.../AtomicWrite.kt` | Every document is written temp-then-rename; a torn file read as an empty family or an empty channel is how the damage arrives, never as an error |
+| A timer both faces share (the sync backstop, the in-app sweep) | `core/.../data/SyncCadence.kt` | Fifteen minutes is WorkManager's floor and the hub keeps step with it; read the constant, never restate it (guard 106). A stream's lifetime is `PlaybackCache.TTL_MS`, which `HubStream` reads |
+| A store that writes a file | `crawl/.../AtomicWrite.kt` (`writeAtomically`, or `moveOver` for a file already written whole) | The one way a document a store reads back is written whole (guard 107; thumbnails, subtitles and the update APK stream to their own names and are outside it): a torn file read as an empty family or an empty channel is how the damage arrives, never as an error. A store whose reader turns damage into emptiness passes `keepUnreadable` (devices.json, browsers.json) |
+| Anything that reads, writes or merges `config.json` | `crawl/.../ConfigFile.kt`, under `ConfigStore` (device) and `HubStore` (hub) | One core for both faces (guard 108): the strip, damaged bytes kept, the atomic write, the not-a-config rule and `moved`. Read the sync skill first |
 | Screen time | `docs/ARCHITECTURE.md` "Screen time in one table" | `core/.../data/ScreenTime.kt` (the one engine, guard 84), then its two state holders: `app/.../data/SessionGuard.kt` (a device) and `hub/.../HubPolicy.kt` + `HubWatchMeter.kt` (a browser); `core/.../data/UsageLedger.kt` for the shared minutes |
 | The player | `app/.../ui/PlayerActivity.kt` (4,285 lines: grep for the function, read that) | `hub/.../HubStream.kt` + the player half of `kid.html` for the browser |
 | A guard | `docs/GUARDS.md` (the index: number, rule, files it reads) | `scripts/check.sh` at `# <n>.` for the paragraph; mirror it in `check.ps1`; a case in `scripts/guard-canary.sh` |
@@ -42,7 +44,7 @@ only after this page has said which one, and open a slice, not the whole.
 
 ## Reading cheaply
 
-- The five largest files are `PlayerActivity.kt`, `Settings.kt`, `index.html`, `MainViewModel.kt` and `Pairing.kt`. Grep for the symbol first and read the enclosing function with an offset and limit; do not read any of them end to end for one question.
+- The five largest files are `PlayerActivity.kt`, `index.html`, `Settings.kt`, `MainViewModel.kt` and `SettingsDevices.kt`. Grep for the symbol first and read the enclosing function with an offset and limit; do not read any of them end to end for one question.
 - `index.html` is 91% inline script and `kid.html` two thirds. Grep for the `data-control`, the route string or the function name.
 - `docs/ARCHITECTURE.md` has a "Where to change what" table near the end. Read that section, not the file.
 - `docs/FORK-NOTES.md` is a 114 KB changelog. Grep it for a version or a word; never read it whole.

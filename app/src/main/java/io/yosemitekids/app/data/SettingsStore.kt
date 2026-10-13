@@ -24,8 +24,7 @@ import org.json.JSONObject
  */
 class SettingsStore(context: Context) {
 
-    private val prefs =
-        context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val prefs = DeviceStores.SETTINGS.prefs(context)
 
     fun hasPin(): Boolean = prefs.contains("pin")
 

@@ -2,8 +2,6 @@ package io.yosemitekids.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKeys
 
 /**
  * Credentials that must not travel with the rest of the config: today just the
@@ -13,8 +11,10 @@ import androidx.security.crypto.MasterKeys
  * their curation. The API key is different: it is a real credential with a
  * balance attached, and it used to sit in the clear inside `config.json`, which
  * is listed in `backup_rules.xml` and so rides to Google's cloud backup. Here it
- * is Keystore-encrypted at rest and, because the backup rules are include-only
- * and never name this file, it stays on the device.
+ * is Keystore-encrypted at rest, in [DeviceStores.SECRETS], and stays on the
+ * device: that row and its plain twin [DeviceStores.SECRETS_PLAIN] are never
+ * backed up and never travel, and guard 9 fails the gate if either row, or a
+ * backup rule, says otherwise.
  *
  * Opening this costs a Keystore round trip, so callers only reach for it when
  * the family actually has AI screening set up — see [ConfigStore.load].
@@ -24,20 +24,12 @@ class SecretStore(context: Context) {
     private val appContext = context.applicationContext
 
     private val prefs: SharedPreferences by lazy {
-        runCatching {
-            EncryptedSharedPreferences.create(
-                FILE,
-                MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC),
-                appContext,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        }.getOrElse {
+        runCatching { DeviceStores.SECRETS.encryptedPrefs(appContext) }.getOrElse {
             // A wedged Keystore must not take AI screening down with it. This
-            // file is excluded from backup the same way, so the key still never
+            // file is kept out of backup the same way, so the key still never
             // leaves the device — it just isn't encrypted at rest.
             Diag.w("encrypted prefs unavailable — storing plainly", it)
-            appContext.getSharedPreferences(FALLBACK_FILE, Context.MODE_PRIVATE)
+            DeviceStores.SECRETS_PLAIN.prefs(appContext)
         }
     }
 
@@ -48,8 +40,6 @@ class SecretStore(context: Context) {
     }
 
     private companion object {
-        const val FILE = "secrets"
-        const val FALLBACK_FILE = "secrets_plain"
         const val KEY_AI = "ai_api_key"
     }
 }

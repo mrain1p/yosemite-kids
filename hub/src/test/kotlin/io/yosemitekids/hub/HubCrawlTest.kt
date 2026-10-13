@@ -202,6 +202,10 @@ class HubCrawlTest {
         assertTrue(c.last, c.last.contains("paused"))
         // A fresh HubCrawl over the same data dir - a restarted container - is still paused.
         assertTrue("the switch is a file on the volume", crawl { false }.paused)
+        // Written whole (guard 107), and saying who put it there to whoever
+        // finds it on the volume.
+        assertEquals("paused by a parent", File(store.dataDir, "crawl-paused").readText())
+        assertFalse(File(store.dataDir, "crawl-paused.tmp").exists())
         c.pause(false)
         assertNotNull(c.runOnce())
         assertEquals(1, calls)

@@ -236,6 +236,83 @@ class HubBackupTest {
      */
     private val apart = HubVersions.COALESCE_MS + 1
 
+    // --- a backup from a hub that cannot read its file ---------------------
+    //
+    // The day config.json will not parse is the day a parent most needs a
+    // file to take away. The route used to parse the damaged bytes, throw and
+    // answer 500; it now hands out the stand-in a restore would be stamped
+    // against, and says when that version was taken.
+
+    @Test
+    fun aDamagedHubHandsOutTheNewestVersionItCanRead() {
+        val session = signIn()!!
+        // The key arrives the way it really does, on a phone's push, so the
+        // version the ring keeps is the one a credential could have ridden in.
+        val secret = "sk-or-v1-this-must-never-leave-the-hub"
+        store.merge(
+            ConfigJson.toJson(
+                Whitelist(listOf(scishow), emptySet(), ai = AiConfig(enabled = true, apiKey = secret)),
+                includeSecrets = true
+            ),
+            "a phone",
+            clock
+        )
+        clock += apart
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow, numberblocks)) }
+        val slot = slots().single()
+        damage("{ one typo away")
+
+        val (code, body) = get("/api/backup", session)
+        assertEquals("a damaged hub handed out no file: $body", 200, code)
+        val root = JSONObject(body)
+        assertEquals(BackupFile.KIND, root.getString("kind"))
+        assertEquals(BackupFile.SCHEMA, root.getInt("schema"))
+        val inside = BackupFile.configIn(body) ?: error("the file is not a backup at all")
+        assertEquals(
+            "the file must hold the newest version that reads, the one the ring kept",
+            listOf("UC1"), ConfigJson.fromJson(inside).sources.map { it.id }
+        )
+        assertEquals(
+            "versionAt must say when that version was taken",
+            slot.name.removePrefix("v-").removeSuffix(".json").toLong(), root.getLong(BackupFile.VERSION_AT)
+        )
+        assertFalse("the stand-in carries the API key itself", body.contains(secret))
+        assertTrue("the stand-in names an apiKey field: $body", keysNamed(root, "apiKey").isEmpty())
+    }
+
+    @Test
+    fun aDamagedHubWithNothingReadableAnswers503WithAReason() {
+        val session = signIn()!!
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        File(store.dataDir, "versions").deleteRecursively()
+        damage()
+
+        val (code, body) = get("/api/backup", session)
+        assertEquals("nothing reads, so there is nothing honest to hand out: $body", 503, code)
+        val reply = JSONObject(body)
+        assertEquals("config-unreadable", reply.getString("error"))
+        assertEquals("NO_READABLE_VERSION", reply.getString("why"))
+
+        // A slot that will not parse is no stand-in either.
+        File(store.dataDir, "versions").apply { mkdirs() }.resolve("v-5.json").writeText("{ also broken")
+        assertEquals(503, get("/api/backup", session).first)
+    }
+
+    @Test
+    fun aHealthyBackupNamesNoVersion() {
+        val session = signIn()!!
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow)) }
+        clock += apart
+        store.edit("The hub", clock) { it.copy(sources = listOf(scishow, numberblocks)) }
+        assertEquals("a version exists, so the healthy path is choosing the live file", 1, slots().size)
+
+        val (code, body) = get("/api/backup", session)
+        assertEquals(200, code)
+        assertFalse("a live file is not a stand-in: $body", JSONObject(body).has(BackupFile.VERSION_AT))
+        val inside = BackupFile.configIn(body) ?: error("the file is not a backup at all")
+        assertEquals(listOf("UC1", "UC2"), ConfigJson.fromJson(inside).sources.map { it.id })
+    }
+
     @Test
     fun aRestoreOverAnUnreadableFileRollsBackOnlyWhatTheHubCanStillRead() {
         val session = signIn()!!
