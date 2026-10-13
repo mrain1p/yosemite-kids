@@ -12,10 +12,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -659,7 +655,7 @@ internal fun VideoActionMenu(
     KidDialog(title = item.video.title, onDismiss = onDismiss, thumb = item.video.thumbnailUrl) {
         KidMenuRow(
             if (item.video.url in watchlisted) "Remove from Favorites" else "Add to Favorites",
-            if (item.video.url in watchlisted) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            if (item.video.url in watchlisted) YosemiteIcons.Favorite else YosemiteIcons.FavoriteBorder,
             on = item.video.url in watchlisted,
             primary = true,
             modifier = Modifier.focusRequester(firstAction)
@@ -681,7 +677,7 @@ internal fun VideoActionMenu(
             val seen = item.isFinished()
             KidMenuRow(
                 if (seen) "Move back to not watched" else "Mark as watched",
-                if (seen) YosemiteIcons.History else Icons.Filled.Check,
+                if (seen) YosemiteIcons.History else YosemiteIcons.Check,
                 on = seen
             ) { onToggleWatched(item); onDismiss() }
         }
@@ -744,7 +740,7 @@ internal fun ChannelActionMenu(
         }
         KidMenuRow(
             if (isFavourite) "Remove from favourite channels" else "Add to favourite channels",
-            if (isFavourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            if (isFavourite) YosemiteIcons.Favorite else YosemiteIcons.FavoriteBorder,
             on = isFavourite,
             primary = onOpen == null,
             modifier = if (onOpen == null) Modifier.focusRequester(firstAction) else Modifier

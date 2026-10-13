@@ -51,11 +51,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -986,7 +981,7 @@ class PlayerActivity : ComponentActivity() {
                                                 style = MaterialTheme.typography.titleSmall,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            if (h == ceiling) Icon(Icons.Filled.Check, contentDescription = "Selected")
+                                            if (h == ceiling) Icon(YosemiteIcons.Check, contentDescription = "Selected")
                                         }
                                     }
                                 }
@@ -1455,7 +1450,7 @@ class PlayerActivity : ComponentActivity() {
                         val tokens = kidTokens
                         ActionTile(
                             if (favorite) "Favorited" else "Favorite",
-                            if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            if (favorite) YosemiteIcons.Favorite else YosemiteIcons.FavoriteBorder,
                             on = favorite, tint = tokens.action, onClick = ::toggleFavorite
                         )
                         ActionTile(
@@ -4137,7 +4132,7 @@ private fun BoxScope.PlayerControlsOverlay(
                         modifier = Modifier.size(if (compact) 44.dp else 52.dp)
                     ) {
                         Icon(
-                            androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
+                            YosemiteIcons.Back,
                             contentDescription = "Back",
                             tint = onArtwork,
                             modifier = Modifier.size(if (compact) 26.dp else 30.dp)
@@ -4480,7 +4475,7 @@ private fun BoxScope.PlayerControlsOverlay(
 @Composable
 private fun FavoriteGlyph(isFavorite: Boolean, glyph: Color) {
     Icon(
-        if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+        if (isFavorite) YosemiteIcons.Favorite else YosemiteIcons.FavoriteBorder,
         contentDescription = null,
         tint = glyph,
         modifier = Modifier.size(22.dp)
@@ -4584,7 +4579,7 @@ private fun BoxScope.TvTrackSheet(
                 Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                     if (checked) {
                         Icon(
-                            Icons.Filled.Check,
+                            YosemiteIcons.Check,
                             contentDescription = null,
                             tint = tokens.onArtwork,
                             modifier = Modifier.size(20.dp)

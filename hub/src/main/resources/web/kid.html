@@ -322,6 +322,9 @@
   /* The WATCHED tag takes the badge's place on a finished card, as it does on
      the app's tile - the bar has nothing left to report. */
   .badge.watched-tag { letter-spacing: .14em; }
+  /* A favourite channel's heart, in the action colour on the scrim, as the
+     phone's channel tile tints it. */
+  .badge.fav { display: flex; color: var(--yk-action); }
   /* Watched progress is the borrowed YouTube red, deliberately not the brand
      teal and deliberately not the kid's colour. The TRACK behind it is 40%
      white and is now a role of its own: this page used to reach for
@@ -530,7 +533,7 @@
     font-size: var(--yk-font-body-large-size);
     color: var(--yk-on-surface);
   }
-  .sheet button .glyph { font-size: 22px; line-height: 1; width: 26px; text-align: center; }
+  .sheet button .icon { width: 1.5em; height: 1.5em; }
   .sheet .close { color: var(--yk-on-surface-variant); }
   /* The poster above the title, as the app's KidDialog draws it: which video
      the menu is about, before a word is read. Capped at two rail cards wide
@@ -576,7 +579,7 @@
     background: var(--yk-surface-container-high);
     color: var(--yk-action);
   }
-  nav.tabs .glyph { font-size: 20px; line-height: 1; }
+  nav.tabs .icon { width: 1.5em; height: 1.5em; }
 
   /* --- states -------------------------------------------------------- */
 
@@ -691,7 +694,7 @@
 
 <div id="app" hidden>
   <header class="bar">
-    <button class="icon-btn" id="back" hidden aria-label="Back">←</button>
+    <button class="icon-btn" id="back" hidden aria-label="Back"><span class="icon" style="--i: var(--yk-icon-back)"></span></button>
     <div class="avatar" id="avatar"></div>
     <div class="who" id="who"></div>
     <span class="pill" id="time" role="timer" hidden><span class="amt" aria-hidden="true"><span class="dot"></span><span id="timeAmount"></span></span><span class="clk" id="timeClock" aria-hidden="true"></span></span>
@@ -726,13 +729,13 @@
     <div id="holdPoster"></div>
     <h3 id="holdTitle"></h3>
     <div id="holdRows"></div>
-    <button class="close" id="holdClose"><span class="glyph">✕</span>Close</button>
+    <button class="close" id="holdClose"><span class="icon" style="--i: var(--yk-icon-close)"></span>Close</button>
   </dialog>
 
   <nav class="tabs" id="tabs" hidden>
-    <button id="tab-home" aria-selected="true"><span class="glyph">🏠</span>Home</button>
-    <button id="tab-channels" aria-selected="false"><span class="glyph">📺</span>Channels</button>
-    <button id="tab-you" aria-selected="false"><span class="glyph">🙂</span>You</button>
+    <button id="tab-home" aria-selected="true"><span class="icon" style="--i: var(--yk-icon-home)"></span>Home</button>
+    <button id="tab-channels" aria-selected="false"><span class="icon" style="--i: var(--yk-icon-channels)"></span>Channels</button>
+    <button id="tab-you" aria-selected="false"><span class="icon" style="--i: var(--yk-icon-person)"></span>You</button>
   </nav>
 </div>
 
@@ -897,15 +900,15 @@
     clear(rows);
 
     [
-      { list: "favorites", on: video.fav, glyph: "❤️", add: "Add to Favorites", off: "Remove from Favorites" },
-      { list: "watch-later", on: video.later, glyph: "🕒", add: "Add to Watch later", off: "Remove from Watch later" },
-      { list: "up-next", on: video.queued, glyph: "📚", add: "Add to Up next", off: "Remove from Up next" }
+      { list: "favorites", on: video.fav, icon: "favorite", add: "Add to Favorites", off: "Remove from Favorites" },
+      { list: "watch-later", on: video.later, icon: "watch-later", add: "Add to Watch later", off: "Remove from Watch later" },
+      { list: "up-next", on: video.queued, icon: "up-next", add: "Add to Up next", off: "Remove from Up next" }
     ].forEach(function (row) {
       var b = el("button");
       b.type = "button";
       // Favorites is the row the menu is for, as on the phone.
       if (row.list === "favorites") b.classList.add("primary");
-      b.appendChild(el("span", "glyph", row.glyph));
+      b.appendChild(icon(row.icon));
       b.appendChild(el("span", null, row.on ? row.off : row.add));
       b.onclick = function () {
         post("/kid/list", { list: row.list, v: video.id, on: !row.on }).then(function (r) {
@@ -941,7 +944,7 @@
     clear(rows);
     var b = el("button");
     b.type = "button";
-    b.appendChild(el("span", "glyph", "❤️"));
+    b.appendChild(icon("favorite"));
     b.appendChild(el("span", null, channel.fav ? "Remove from favourite channels" : "Add to favourite channels"));
     b.onclick = function () {
       post("/kid/list", { list: "channels", c: channel.id, on: !channel.fav }).then(function (r) {
@@ -1015,7 +1018,8 @@
       img.loading = "lazy";
       poster.appendChild(img);
     }
-    if (channel.fav) poster.appendChild(el("span", "badge", "❤️"));
+    // The heart in the action colour, as the phone's channel tile draws it.
+    if (channel.fav) { var fav = el("span", "badge fav"); fav.appendChild(icon("favorite")); poster.appendChild(fav); }
     card.appendChild(poster);
     var label = el("div", "label");
     label.appendChild(el("span", "title", channel.name));
@@ -1216,7 +1220,7 @@
         var chip = el("button", "chip");
         chip.type = "button";
         chip.setAttribute("aria-pressed", state.openShelf === s.id ? "true" : "false");
-        if (s.icon) chip.appendChild(el("span", null, s.icon));
+        if (s.icon) chip.appendChild(icon(s.icon));
         chip.appendChild(el("span", null, s.title));
         chip.onclick = function () {
           state.openShelf = state.openShelf === s.id ? null : s.id;
@@ -2090,7 +2094,6 @@
    * per-device and has never synced.
    */
   var LOOKS = ["colour", "dark", "light"];
-  var LOOK_GLYPH = { colour: "🎨", dark: "🌙", light: "☀️" };
 
   function applyLook(look) {
     var root = document.documentElement;
@@ -2106,7 +2109,10 @@
       }
     }
     state.look = look;
-    document.getElementById("look").textContent = LOOK_GLYPH[look] || LOOK_GLYPH.colour;
+    // The palette in every look until the kid's corner gives the choice
+    // words of its own (10.11, D3.3); the old emoji per look said no more.
+    var lookBtn = document.getElementById("look");
+    if (!lookBtn.firstChild) lookBtn.appendChild(icon("palette"));
     try { localStorage.setItem("yk-look", look); } catch (e) { /* private window */ }
     paintStatusBar();
   }

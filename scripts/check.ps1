@@ -4253,6 +4253,57 @@ foreach ($f in @("HomeScreens", "ChannelShelves", "HomeShelves", "YouScreen", "T
 $grid97 = @(Get-Content "$ui97/VideoGrid.kt" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*)' -and $_ -cmatch 'AlertDialog\(' }).Count
 if ($grid97 -ne 1) { Fail-Guard "VideoGrid.kt has $grid97 AlertDialog calls; only KidDialog's own may remain." }
 
+# 101. One icon set, and every face draws from it.
+#     The tabs were a house, a television and a smiling face from the emoji
+#     font on a tablet, and Material glyphs on the phone and the television
+#     that the browser could not draw at all, so one tab bar was two pictures.
+#     The shapes live in IconSet in :core now. YosemiteIcons builds every
+#     vector from it, and kid-tokens.css carries each one as a --yk-icon-*
+#     mask the page tints with its own text colour, as Compose's Icon tints.
+#     (a) the set exists; (b) the stylesheet writes every name in it; (c)
+#     Icons.kt states no path of its own; (d) no kid-facing screen (guard 36's
+#     set) borrows a material-icons-core glyph - the parent's screens still
+#     may, because no other face draws them; (e) the kid page draws no emoji
+#     and no arrow as text, comments included, since an emoji is a different
+#     picture in every font; (f) every icon the page names is in the set.
+$iconSet101 = "core/src/main/kotlin/io/yosemitekids/app/ui/IconSet.kt"
+if (-not ((Test-Path $iconSet101) -and (Select-String -Path $iconSet101 -Pattern '^object IconSet' -CaseSensitive -Quiet))) {
+    Fail-Guard "object IconSet is gone from $iconSet101; guard 101 is blind and each face is free to draw its own icons again."
+}
+$iconSetText101 = [IO.File]::ReadAllText((Resolve-Path $iconSet101).Path, [Text.Encoding]::UTF8)
+if (-not ((Get-Content core/src/main/kotlin/io/yosemitekids/app/ui/KidTokensCss.kt -Raw -Encoding UTF8).Contains('for (name in IconSet.names)'))) {
+    Fail-Guard "KidTokensCss no longer writes every IconSet name into kid-tokens.css; the browser would draw an empty square where the other faces draw an icon."
+}
+$own101 = @(Select-String -Path app/src/main/java/io/yosemitekids/app/ui/Icons.kt -Encoding UTF8 -Pattern '"[Mm][0-9.]' -CaseSensitive |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($own101.Count -gt 0) {
+    Fail-Guard "Icons.kt draws a shape of its own:`n$($own101 -join "`n")`nPut the path in IconSet (core) and bind it by name, or the browser cannot draw it."
+}
+$kidFiles101 = @(Get-ChildItem app/src/main/java/io/yosemitekids/app/ui/*.kt |
+    Where-Object { $_.Name -notmatch '^(Theme|KidTokens|Icons|Settings[A-Za-z]*|KidsSettings|StatsScreen|SyncActivityScreen|DigestScreen)\.kt$' })
+foreach ($f in $kidFiles101) {
+    $mat101 = @(Select-String -Path $f.FullName -Encoding UTF8 -CaseSensitive -Pattern 'Icons[.](Filled|Default|Outlined|Rounded|Sharp|TwoTone|AutoMirrored)[.]' |
+        Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+    if ($mat101.Count -gt 0) {
+        Fail-Guard "a Material icon on a kid-facing screen in app/src/main/java/io/yosemitekids/app/ui/$($f.Name):`n$($mat101 -join "`n")`nDraw it from YosemiteIcons (IconSet in :core), the set the browser draws too."
+    }
+}
+$kidText101 = [IO.File]::ReadAllText((Resolve-Path $kidPage).Path, [Text.Encoding]::UTF8)
+# The same ranges as the bash half's UTF-8 bytes: F0 9F is U+1F000-1FFFF (a
+# surrogate pair here), E2 86-87 is U+2180-21FF, E2 98-9E is U+2600-27BF.
+$pict101 = @(($kidText101 -split "`n") | Select-String -Pattern '[\uD83C-\uD83F][\uDC00-\uDFFF]|[\u2180-\u21FF\u2600-\u27BF]' |
+    ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($pict101.Count -gt 0) {
+    Fail-Guard "the kid page draws an emoji or an arrow as text:`n$($pict101 -join "`n")`nChrome is an icon from IconSet: icon(`"name`") in script, or a span.icon with --i: var(--yk-icon-name) in markup."
+}
+$names101 = @([regex]::Matches($kidText101, 'icon\("([a-z-]+)"\)|--yk-icon-([a-z][a-z-]*)') |
+    ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } } | Sort-Object -Unique)
+foreach ($n in $names101) {
+    if ($iconSetText101 -notmatch ('(?m)^\s*"' + [regex]::Escape($n) + '" to ')) {
+        Fail-Guard "the kid page draws the icon `"$n`", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the page would draw an empty square."
+    }
+}
+
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     (Same paragraph as check.sh: every route is a LanServer.Route that says
 #     whether it is open; handle() frames and bounds a request and applies the

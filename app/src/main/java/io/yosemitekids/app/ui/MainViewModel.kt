@@ -1112,7 +1112,7 @@ class MainViewModel(
             // the kid is waiting on; the design draws it with its own
             // percentage over the poster rather than hiding it until it lands.
             YouShelf(
-                Screen.Downloads, "⬇️", "Downloads",
+                Screen.Downloads, "download", "Downloads",
                 (downloadsInFlight() + visibleDownloads())
                     .map { VideoItem(it, history.progress(it.url)?.fraction) }.take(YOU_PAGE_MAX)
             )

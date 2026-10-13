@@ -1,9 +1,7 @@
 package io.yosemitekids.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -58,13 +56,13 @@ internal fun SearchField(
         singleLine = true,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
         leadingIcon = {
-            Icon(androidx.compose.material.icons.Icons.Filled.Search, contentDescription = null)
+            Icon(YosemiteIcons.Search, contentDescription = null)
         },
         trailingIcon = {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { query = "" }) {
-                        Icon(androidx.compose.material.icons.Icons.Filled.Clear, contentDescription = "Clear")
+                        Icon(YosemiteIcons.Close, contentDescription = "Clear")
                     }
                 }
                 if (voice) {

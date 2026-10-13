@@ -13,14 +13,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,11 +65,11 @@ internal fun KeepWatchingRow(
         ) {
             KidMenuRow(
                 "Yes, take it off Keep watching",
-                Icons.Filled.Check,
+                YosemiteIcons.Check,
                 primary = true,
                 modifier = Modifier.focusRequester(firstAction)
             ) { onDismiss?.invoke(item); confirm = null }
-            KidMenuRow("No, keep it", Icons.Filled.Close) { confirm = null }
+            KidMenuRow("No, keep it", YosemiteIcons.Close) { confirm = null }
         }
     }
     androidx.compose.foundation.lazy.LazyRow(
@@ -176,7 +168,7 @@ internal fun channelSortLabel(sort: String): Pair<String, androidx.compose.ui.gr
         CHANNEL_ORDER_RANDOM -> "Random" to YosemiteIcons.Shuffle
         CHANNEL_ORDER_LATEST -> "Latest video" to YosemiteIcons.NewRelease
         CHANNEL_ORDER_ADDED -> "Just added" to YosemiteIcons.Sparkle
-        else -> "Most watched" to Icons.Filled.Star
+        else -> "Most watched" to YosemiteIcons.Star
     }
 
 /**
@@ -210,7 +202,7 @@ internal fun searchOrderLabel(order: String): Pair<String, androidx.compose.ui.g
         SearchOrder.RECENT -> YosemiteIcons.NewRelease
         SearchOrder.SHORT -> YosemiteIcons.Timer
         SearchOrder.MIX -> YosemiteIcons.Shuffle
-        else -> Icons.Filled.Star
+        else -> YosemiteIcons.Star
     }
 
 /**
@@ -489,7 +481,7 @@ internal fun HomeHeader(
         // open the search page; the TV (no tabs, no page) unfolds the field.
         // The rail has its own Search stop, so the icon goes with it.
         if (!railChrome && (showSearch || onOpenSearch != null)) {
-            HeaderIconButton(Icons.Filled.Search, "Search", onClick = {
+            HeaderIconButton(YosemiteIcons.Search, "Search", onClick = {
                 if (onOpenSearch != null) onOpenSearch() else searchOpen = !searchOpen
             })
         }
@@ -525,7 +517,7 @@ internal fun HomeHeader(
                     }
                 } else {
                     // No kid named yet: the hub still opens (it holds settings).
-                    Icon(Icons.Filled.Person, contentDescription = "Profile", modifier = Modifier.size(28.dp))
+                    Icon(YosemiteIcons.Person, contentDescription = "Profile", modifier = Modifier.size(28.dp))
                 }
             }
             Spacer(Modifier.width(6.dp))
@@ -537,7 +529,7 @@ internal fun HomeHeader(
             val updatePending by UpdateEvents.pending.collectAsState()
             Box {
                 Icon(
-                    Icons.Filled.Settings,
+                    YosemiteIcons.Settings,
                     contentDescription = "Settings",
                     modifier = Modifier.size(32.dp)
                 )
@@ -569,7 +561,7 @@ private fun QueueTile(modifier: Modifier = Modifier, onClick: () -> Unit) =
 
 @Composable
 private fun WatchlistTile(modifier: Modifier = Modifier, onClick: () -> Unit) =
-    SpecialTile("", "Favorites", WatchlistTileTeal, modifier = modifier, icon = Icons.Filled.Favorite, onClick = onClick)
+    SpecialTile("", "Favorites", WatchlistTileTeal, modifier = modifier, icon = YosemiteIcons.Favorite, onClick = onClick)
 
 @Composable
 private fun WatchLaterTile(modifier: Modifier = Modifier, onClick: () -> Unit) =

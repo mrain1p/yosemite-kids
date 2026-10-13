@@ -1,6 +1,7 @@
 package io.yosemitekids.app
 
 import io.yosemitekids.app.ui.IconSet
+import io.yosemitekids.app.ui.KidSurface
 import io.yosemitekids.app.ui.kidTokensCss
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +46,28 @@ class IconSetTest {
         assertFalse("a # ends a data URI early", url.contains('#'))
         assertFalse("raw markup in a url()", url.contains('<') || url.contains('>'))
         assertEquals("only the url's own two quotes", 2, url.count { it == '"' })
+    }
+
+    @Test
+    fun `every surface's icon is a name in the set`() {
+        // A shelf's icon used to be an emoji, a different picture in every
+        // font a device ships. Now it is a name, and a name the set lacks
+        // would be a blank square on the browser and the lock on the app.
+        for (s in KidSurface.surfaces) {
+            if (s.icon.isNotBlank()) assertTrue("${s.id}'s icon ${s.icon} is not in IconSet", s.icon in IconSet.names)
+        }
+        assertEquals("favorite", KidSurface.surface("favorites").icon)
+    }
+
+    @Test
+    fun `the shapes the kid chrome took from material-icons-core are Material's`() {
+        // Transcribed from Material's own path data; the house and the heart
+        // are the two a child sees on every screen, so they are pinned.
+        assertEquals("M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z", IconSet.path("home"))
+        assertTrue(IconSet.path("favorite").startsWith("M12 21.35l-1.45-1.32"))
+        // ic_launcher.xml's triangle on the 24 grid: 0.38, 0.28 / 0.76, 0.5 / 0.38, 0.72.
+        assertEquals("M9.12 6.72L18.24 12 9.12 17.28z", IconSet.path("mark"))
+        assertEquals(setOf("back"), IconSet.MIRRORED)
     }
 
     @Test

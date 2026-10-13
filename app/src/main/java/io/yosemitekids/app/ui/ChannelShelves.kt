@@ -28,8 +28,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1058,7 +1056,7 @@ private fun RowScope.ChannelActionCards(
     if (onFavorite != null) {
         ChannelActionCard("Favorite", metrics, Modifier.weight(1f), onFavorite) {
             Icon(
-                Icons.Filled.Favorite, contentDescription = null, tint = tokens.action,
+                YosemiteIcons.Favorite, contentDescription = null, tint = tokens.action,
                 modifier = Modifier.size(metrics.actionCard * 0.26f)
             )
         }

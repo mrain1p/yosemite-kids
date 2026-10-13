@@ -311,6 +311,7 @@ SYNCWORKER=app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt
 HUBSTREAM=hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt
 HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
+RAIL=app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -1026,6 +1027,19 @@ canary 97 "$HOMESCREENS" \
   "a kid dialog that is not a KidDialog" \
   "opens a dialog that is not a KidDialog" \
   'sed -i "s/^        KidDialog(/        AlertDialog(/" "$HOMESCREENS"'
+
+# 101: the back arrow drawn as a text arrow again (U+2190, written with printf
+# so this file stays ASCII), and the television borrowing a Material glyph the
+# browser cannot draw.
+canary 101 "$KIDPAGE" \
+  "the back button drawn as a text arrow again" \
+  "draws an emoji or an arrow as text" \
+  'sed -i "s|aria-label=\"Back\"><span class=\"icon\" style=\"--i: var(--yk-icon-back)\"></span></button>|aria-label=\"Back\">$(printf "\342\206\220")</button>|" "$KIDPAGE"'
+
+canary 101 "$RAIL" \
+  "the television borrowing a Material glyph the browser cannot draw" \
+  "a Material icon on a kid-facing screen" \
+  'sed -i "s/Home(\"Home\", YosemiteIcons.Home),/Home(\"Home\", Icons.Filled.Home),/" "$RAIL"'
 
 # A route answered outside the table: a path test in handle() is a route
 # nobody declared, open or not. /status has a LAN-API row and an

@@ -109,11 +109,13 @@ data class KidSurfaceDef(
     /** The words a child reads. One spelling, both faces. */
     val title: String,
     /**
-     * The glyph beside the title, where a surface has one.
-     *
-     * An emoji rather than a vector, because it is what the app already draws
-     * and because it is the one kind of icon a Compose chip and an HTML button
-     * render the same without either side shipping an asset.
+     * The icon beside the title, where a surface has one: a name in
+     * [IconSet], drawn by `YosemiteIcons.named` on the app and by
+     * `--yk-icon-NAME` in the browser, so the heart on Favorites is one shape
+     * on every face. Never an emoji: an emoji is a different picture in every
+     * font a device ships (it was, on the phone, the TV and an iPad), and
+     * emoji live only inside `KidWords` sentences. IconSetTest fails the
+     * build on a name the set lacks.
      */
     val icon: String = "",
     /** What an empty one says. Blank for a surface that cannot be empty. */
@@ -338,7 +340,7 @@ object KidSurface {
         KidSurfaceDef(
             id = "history",
             title = "History",
-            icon = "🕘",
+            icon = "history",
             emptyText = "Nothing watched yet. Whatever you watch shows up here.",
             kind = SurfaceKind.SCREEN,
             screen = "History",
@@ -370,7 +372,7 @@ object KidSurface {
         KidSurfaceDef(
             id = "favorites",
             title = "Favorites",
-            icon = "❤️",
+            icon = "favorite",
             emptyText = "Nothing here yet. Hold a video and pick Add to Favorites.",
             kind = SurfaceKind.SHELF,
             screen = "Watchlist",
@@ -389,7 +391,7 @@ object KidSurface {
         KidSurfaceDef(
             id = "watch-later",
             title = "Watch later",
-            icon = "🕒",
+            icon = "watch-later",
             emptyText = "Nothing saved for later. Hold a video and pick Add to Watch later.",
             kind = SurfaceKind.SHELF,
             screen = "WatchLater",
@@ -402,7 +404,7 @@ object KidSurface {
         KidSurfaceDef(
             id = "up-next",
             title = "Up next",
-            icon = "📚",
+            icon = "up-next",
             emptyText = "Nothing lined up. Hold a video and pick Add to Up next.",
             kind = SurfaceKind.SHELF,
             screen = "Queue",

@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -95,10 +91,10 @@ internal val TV_RAIL_COLLAPSED = tvUnits(88f)
 
 /** The four places the rail goes. Search is the fourth; see [railStopFor]. */
 internal enum class RailStop(val label: String, val icon: ImageVector) {
-    Home("Home", Icons.Filled.Home),
+    Home("Home", YosemiteIcons.Home),
     Channels("Channels", YosemiteIcons.Channels),
-    You("You", Icons.Filled.Person),
-    Search("Search", Icons.Filled.Search)
+    You("You", YosemiteIcons.Person),
+    Search("Search", YosemiteIcons.Search)
 }
 
 /**

@@ -3797,6 +3797,44 @@ done
 grid97=$(grep -vE "^[[:space:]]*(//|\*)" "$ui97/VideoGrid.kt" | grep -cE "AlertDialog\(" || true)
 [ "$grid97" = "1" ] || guard_fail "VideoGrid.kt has $grid97 AlertDialog calls; only KidDialog's own may remain."
 
+# 101. One icon set, and every face draws from it.
+#     The tabs were a house, a television and a smiling face from the emoji
+#     font on a tablet, and Material glyphs on the phone and the television
+#     that the browser could not draw at all, so one tab bar was two pictures.
+#     The shapes live in IconSet in :core now. YosemiteIcons builds every
+#     vector from it, and kid-tokens.css carries each one as a --yk-icon-*
+#     mask the page tints with its own text colour, as Compose's Icon tints.
+#     (a) the set exists; (b) the stylesheet writes every name in it; (c)
+#     Icons.kt states no path of its own; (d) no kid-facing screen (guard 36's
+#     set) borrows a material-icons-core glyph - the parent's screens still
+#     may, because no other face draws them; (e) the kid page draws no emoji
+#     and no arrow as text, comments included, since an emoji is a different
+#     picture in every font; (f) every icon the page names is in the set.
+iconset101=core/src/main/kotlin/io/yosemitekids/app/ui/IconSet.kt
+{ [ -f "$iconset101" ] && grep -q '^object IconSet' "$iconset101"; } ||
+  guard_fail "object IconSet is gone from $iconset101; guard 101 is blind and each face is free to draw its own icons again."
+grep -qF 'for (name in IconSet.names)' core/src/main/kotlin/io/yosemitekids/app/ui/KidTokensCss.kt ||
+  guard_fail "KidTokensCss no longer writes every IconSet name into kid-tokens.css; the browser would draw an empty square where the other faces draw an icon."
+own101=$(grep -nE "\"[Mm][0-9.]" app/src/main/java/io/yosemitekids/app/ui/Icons.kt | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+[ -z "$own101" ] || guard_fail "Icons.kt draws a shape of its own:
+$own101
+Put the path in IconSet (core) and bind it by name, or the browser cannot draw it."
+for f in $(ls app/src/main/java/io/yosemitekids/app/ui/*.kt | grep -vE '/(Theme|KidTokens|Icons|Settings[A-Za-z]*|KidsSettings|StatsScreen|SyncActivityScreen|DigestScreen)\.kt$'); do
+  mat101=$(grep -nE 'Icons[.](Filled|Default|Outlined|Rounded|Sharp|TwoTone|AutoMirrored)[.]' "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+  [ -z "$mat101" ] || guard_fail "a Material icon on a kid-facing screen in $f:
+$mat101
+Draw it from YosemiteIcons (IconSet in :core), the set the browser draws too."
+done
+pict101=$(LC_ALL=C grep -nE "$(printf '\360\237')|$(printf '\342')[$(printf '\206\207\230-\236')]" "$kidpage" || true)
+[ -z "$pict101" ] || guard_fail "the kid page draws an emoji or an arrow as text:
+$pict101
+Chrome is an icon from IconSet: icon(\"name\") in script, or a span.icon with --i: var(--yk-icon-name) in markup."
+names101=$(grep -oE 'icon\("[a-z-]+"\)|--yk-icon-[a-z][a-z-]*' "$kidpage" | sed -E 's/^icon\("//; s/"\)$//; s/^--yk-icon-//' | sort -u)
+for n in $names101; do
+  grep -qE "^[[:space:]]*\"$n\" to " "$iconset101" ||
+    guard_fail "the kid page draws the icon \"$n\", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the page would draw an empty square."
+done
+
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     LanServer.handle answered twenty-nine routes from one long `when`, and
 #     three of them were open to every device on the LAN only because they sat

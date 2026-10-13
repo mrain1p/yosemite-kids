@@ -16,13 +16,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -142,9 +135,9 @@ private fun FriendlyError(detail: String?, onRetry: () -> Unit) {
  * wears the kid's own avatar.
  */
 private enum class Tab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Home("Home", Icons.Filled.Home),
+    Home("Home", YosemiteIcons.Home),
     Channels("Channels", YosemiteIcons.Channels),
-    You("You", Icons.Filled.Person)
+    You("You", YosemiteIcons.Person)
 }
 
 private fun tabFor(screen: Screen): Tab? = when (screen) {
@@ -476,7 +469,7 @@ fun YosemiteScreen(
                                     {
                                         YosemiteChip(
                                             "You", selected = false,
-                                            icon = Icons.Filled.Person, onClick = vm::openYou
+                                            icon = YosemiteIcons.Person, onClick = vm::openYou
                                         )
                                         if (s.queued.isNotEmpty()) YosemiteChip(
                                             "Up next", selected = false,
@@ -583,7 +576,7 @@ fun YosemiteScreen(
                         // Reached from a header icon, so it needs a way back.
                         if (!isTv) {
                             IconButton(onClick = vm::goHome, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(28.dp))
+                                Icon(YosemiteIcons.Back, contentDescription = "Back", modifier = Modifier.size(28.dp))
                             }
                             Spacer(Modifier.width(4.dp))
                         }
@@ -622,7 +615,7 @@ fun YosemiteScreen(
                                         onClick = { vm.removeRecentSearch(q) },
                                         modifier = Modifier.size(44.dp).tvFocusHighlight()
                                     ) {
-                                        Icon(Icons.Filled.Close, contentDescription = "Forget “$q”", modifier = Modifier.size(18.dp))
+                                        Icon(YosemiteIcons.Close, contentDescription = "Forget “$q”", modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -654,11 +647,11 @@ fun YosemiteScreen(
                         is Screen.Playlists -> YosemiteIcons.Playlist
                         is Screen.WatchedVideos, is Screen.History -> YosemiteIcons.History
                         is Screen.Surprise -> YosemiteIcons.Dice
-                        is Screen.Watchlist -> Icons.Filled.Favorite
+                        is Screen.Watchlist -> YosemiteIcons.Favorite
                         is Screen.WatchLater -> YosemiteIcons.WatchLater
                         is Screen.Downloads -> YosemiteIcons.Download
                         is Screen.Queue -> YosemiteIcons.UpNext
-                        is Screen.SearchResults -> Icons.Filled.Search
+                        is Screen.SearchResults -> YosemiteIcons.Search
                         else -> null
                     }
                     Row(
@@ -677,7 +670,7 @@ fun YosemiteScreen(
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    YosemiteIcons.Back,
                                     contentDescription = "Back",
                                     modifier = Modifier.size(28.dp)
                                 )

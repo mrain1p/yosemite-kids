@@ -315,9 +315,9 @@ core/src/main/kotlin/io/yosemitekids/app/ui/       what both faces draw, as data
 ├── KidState.kt         The page's one state - watching, or resting and why, its
 │                       icon and when it lifts - built by KidState.of from the
 │                       refusal code on the device and on the hub (guard 96)
-├── IconSet.kt          The icon set by name, Material Symbols path data: the app
-│                       builds YosemiteIcons from it, kid-tokens.css carries it
-│                       as --yk-icon-* masks for the browser
+├── IconSet.kt          Every icon by name, Material Symbols path data: the app
+│                       builds every YosemiteIcons vector from it, kid-tokens.css
+│                       carries it as --yk-icon-* masks for the browser (guard 101)
 └── KidTokensCss.kt     The same table as CSS custom properties. Run by
                         :hub:generateKidTokensCss; never checked in (guard 48)
 
@@ -702,7 +702,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what happens when a video ends | `PlayerActivity.showEndCard` / `EndCardOverlay` |
 | Change what the player shows before a video's first frame | `PlayerActivity.LoadingPoster` (phone + TV: the poster and title the launch handed over, read from the image cache only, until `onRenderedFirstFrame`); the browser's is `play()` in kid.html, the `<video>`'s `poster`, only one the page has already asked the hub for |
 | Change the portrait player (what sits under the video) | `PlayerActivity.PortraitPlayerScaffold`; the slot's chrome is `PlayerControlsOverlay(compact = true)` |
-| Change an icon, a chip or the channel art | `ui/Icons.kt` (the drawn Material Symbols; the ones the browser draws too come from `IconSet` in `:core` by name — `YosemiteIcons.named` — and reach the page as `--yk-icon-NAME` in kid-tokens.css, drawn by kid.html's `icon(name)`), `ui/Components.kt` (`YosemiteChip`, `ChannelArt`, `NewPill`, `HeaderIconButton`); the "Channel · 3 days ago" line is `metaLine`/`relativeAge` in `:core` (`ui/VideoMeta.kt`), because the hub composes it for the browser too — emoji are content (avatars, cards), never chrome |
+| Change an icon, a chip or the channel art | An icon: `IconSet` in `:core` (name to path) -> `YosemiteIcons` in `ui/Icons.kt` on the app (it binds names and states no path of its own), `--yk-icon-NAME` in kid-tokens.css on the browser, drawn by kid.html's `icon(name)`; a kid screen never names `Icons.Filled` (guard 101). A chip or the channel art: `ui/Components.kt` (`YosemiteChip`, `ChannelArt`, `NewPill`, `HeaderIconButton`); the "Channel · 3 days ago" line is `metaLine`/`relativeAge` in `:core` (`ui/VideoMeta.kt`), because the hub composes it for the browser too — emoji are content (avatars, cards), never chrome |
 | Change a kid-facing colour or the type scale | `core/.../ui/DesignTokens.kt` — `KidHues` (the four signals), `KID_DARK` / `KID_LIGHT` (the two looks), `KidType` (the ladder). `Theme.kt` and `KidTokens.kt` only bind them to Compose, and `:hub:generateKidTokensCss` writes the same table out as `/kid-tokens.css` for the browser. Guard 48 fails if either face states a value of its own; `KidTokensParityTest` fails if the two derivations disagree. The parent-facing palette (`AdminDarkColors`, `Settings*`) is still Theme.kt's own |
 | Change playback quality (Auto or a ceiling) | `NetworkQuality.kt` `QualityTargets` (`userMaxHeight`, `effectiveMaxHeight`), `Whitelist.qualityTv/qualityPhone`, the Playback settings page, `PlayerActivity.setQuality`; in a browser, `HubKidServer.dash` → `HubDash.mpd(ceiling = qualityPhone)`, a filter over the renditions `HubStream` already resolved |
 | Change a sentence a parent reads on both faces (a pause state, a root row's line, the sync verdict, the rate or age words) | `SettingsLines` in `:core` (`SettingsLinesTest`). The phone draws it from there; the console still builds its own root lines until ROADMAP 10.10's console half hands them over in `/api/state`. A control's own label and sub stay in `SettingsSurface` |
