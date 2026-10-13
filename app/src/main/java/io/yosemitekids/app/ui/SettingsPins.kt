@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -121,7 +119,13 @@ internal fun PinnedHeroEditor(
                 color = SettingsPlaceholder
             )
         }
-        row.forEachIndexed { i, pin ->
+        // One save per drop, menu pick or accessibility action (Reorder.kt).
+        if (row.isNotEmpty()) ReorderableColumn(
+            row,
+            { it.sourceId },
+            { displayName(it.sourceId) },
+            { f, t -> set(row.map { it.sourceId }.moved(f, t)) }
+        ) { pin, i, handle ->
             PinnedCardRow(
                 position = i + 1,
                 name = displayName(pin.sourceId),
@@ -131,10 +135,7 @@ internal fun PinnedHeroEditor(
                 // home screen already refuses to draw it (`resolvePins`), and
                 // a parent needs to see the thing they are being told about.
                 unreachable = byId[pin.sourceId]?.visibleTo(forKid) == false,
-                canMoveUp = i > 0,
-                canMoveDown = i < row.size - 1,
-                onMoveUp = { set(row.map { it.sourceId }.swapped(i, i - 1)) },
-                onMoveDown = { set(row.map { it.sourceId }.swapped(i, i + 1)) },
+                handle = handle,
                 onRemove = { set(row.map { it.sourceId } - pin.sourceId) }
             )
         }
@@ -198,23 +199,21 @@ internal fun PinnedHeroEditor(
     }
 }
 
-/** One pinned card: where it sits, what it is, and the three things to do to it. */
+/** One pinned card: its handle, where it sits, what it is, and Remove. */
 @Composable
 private fun PinnedCardRow(
     position: Int,
     name: String,
     kind: SourceKind?,
     unreachable: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
+    handle: @Composable () -> Unit,
     onRemove: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
     ) {
+        handle()
         Text(
             "$position.",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
@@ -245,45 +244,8 @@ private fun PinnedCardRow(
                 )
             }
         }
-        MoveButton(YosemiteIcons.ExpandLess, "Move up", canMoveUp, onMoveUp)
-        MoveButton(YosemiteIcons.ExpandMore, "Move down", canMoveDown, onMoveDown)
         CompactButton(onClick = onRemove) {
             Text("Remove", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
-
-/**
- * A 44 dp target around an 18 dp chevron. Disabled rather than absent at the
- * ends of the row, so the two buttons stay in the same place on every row —
- * a control that moves under the finger is worse than one that is greyed.
- */
-@Composable
-internal fun MoveButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    val base = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
-    Row(
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = if (enabled) {
-            base.clickable(onClick = onClick).tvFocusHighlight(cornerRadius = 8.dp)
-        } else {
-            base
-        }
-    ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else SettingsPlaceholder,
-            modifier = Modifier.size(18.dp)
-        )
-    }
-}
-
-/** [i] and [j] exchanged. The whole of a move, expressed as the order it leaves. */
-private fun List<String>.swapped(i: Int, j: Int): List<String> =
-    toMutableList().also { it[i] = this[j]; it[j] = this[i] }

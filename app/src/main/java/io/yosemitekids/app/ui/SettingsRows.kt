@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +73,21 @@ import io.yosemitekids.app.data.SettingsSurface
  */
 internal fun ctl(id: String): SettingsControl = SettingsSurface.control(id)
 
+/**
+ * The design's switch: no outline on either state, and the off track a border
+ * grey rather than Material's lit one. One spelling for every settings switch,
+ * so a toggle, a pause and a home row's on/off cannot drift apart.
+ */
+@Composable
+internal fun settingsSwitchColors(): SwitchColors = SwitchDefaults.colors(
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedBorderColor = Color.Transparent,
+    uncheckedTrackColor = SettingsStrongBorder,
+    uncheckedThumbColor = SettingsTextTertiary,
+    uncheckedBorderColor = Color.Transparent
+)
+
 /** A switch with a summary line, and its full explanation behind a **?**. */
 @Composable
 internal fun ToggleRow(
@@ -106,16 +122,7 @@ internal fun ToggleRow(
                 modifier = Modifier.tvFocusHighlight(),
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                // The design's switch: no outline on either state, and the
-                // off track a border grey rather than Material's lit one.
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedBorderColor = Color.Transparent,
-                    uncheckedTrackColor = SettingsStrongBorder,
-                    uncheckedThumbColor = SettingsTextTertiary,
-                    uncheckedBorderColor = Color.Transparent
-                )
+                colors = settingsSwitchColors()
             )
         }
         if (help != null && helpOpen) {

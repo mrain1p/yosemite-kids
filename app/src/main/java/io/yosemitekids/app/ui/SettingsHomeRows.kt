@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -140,11 +143,19 @@ internal fun HomeRowsEditor(
             }
         }
 
-        sections.forEachIndexed { i, section ->
+        // One save per drop, menu pick or accessibility action (Reorder.kt).
+        ReorderableColumn(
+            sections,
+            { it.id },
+            { labels[it.id] ?: homeShelfLabel(it.id) },
+            { f, t -> set(sections.moved(f, t)) }
+        ) { section, i, handle ->
+            val label = labels[section.id] ?: homeShelfLabel(section.id)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
             ) {
+                handle()
                 Text(
                     "${i + 1}.",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
@@ -154,7 +165,7 @@ internal fun HomeRowsEditor(
                 Column(Modifier.weight(1f).padding(end = 4.dp)) {
                     val notShown = if (HomeRowKind.isCustom(section.id)) rowNotShown(section.id, rowOptions, entries, forKid) else null
                     Text(
-                        labels[section.id] ?: homeShelfLabel(section.id),
+                        label,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                         color = if (section.enabled && notShown == null) MaterialTheme.colorScheme.onSurface else SettingsPlaceholder,
                         maxLines = 1,
@@ -179,17 +190,19 @@ internal fun HomeRowsEditor(
                         )
                     }
                 }
-                MoveButton(YosemiteIcons.ExpandLess, "Move up", i > 0) {
-                    set(sections.swappedAt(i, i - 1))
-                }
-                MoveButton(YosemiteIcons.ExpandMore, "Move down", i < sections.lastIndex) {
-                    set(sections.swappedAt(i, i + 1))
-                }
-                CompactButton(onClick = {
-                    set(sections.map { if (it.id == section.id) it.copy(enabled = !it.enabled) else it })
-                }) {
-                    Text(if (section.enabled) "Hide" else "Show", style = MaterialTheme.typography.labelMedium)
-                }
+                // A switch, not a Hide/Show button: the button said what a tap
+                // would do, and a parent scanning the list had to invert every
+                // label to read what the home shows now.
+                Switch(
+                    modifier = Modifier
+                        .tvFocusHighlight()
+                        .semantics { contentDescription = "Show $label on ${who?.let { "${it.name}'s" } ?: "this"} home" },
+                    checked = section.enabled,
+                    onCheckedChange = { on ->
+                        set(sections.map { if (it.id == section.id) it.copy(enabled = on) else it })
+                    },
+                    colors = settingsSwitchColors()
+                )
                 // A row the parent added can go entirely; a shelf can only be hidden.
                 if (HomeRowKind.isCustom(section.id)) {
                     CompactButton(onClick = { set(sections.filterNot { it.id == section.id }) }) {
@@ -200,7 +213,7 @@ internal fun HomeRowsEditor(
         }
 
         // Add a row: a channel, or a playlist this phone has listed, at the
-        // bottom and on; the arrows above move it. Every face draws it.
+        // bottom and on; its handle moves it. Every face draws it.
         val addable = addableRows(rowOptions, sections, entries, forKid)
         if (addable.isNotEmpty()) {
             TextButton(modifier = Modifier.tvFocusHighlight(), onClick = { adding = true }) {
@@ -243,7 +256,3 @@ internal fun HomeRowsEditor(
         }
     }
 }
-
-/** [i] and [j] exchanged: the whole of a move, expressed as the order it leaves. */
-private fun <T> List<T>.swappedAt(i: Int, j: Int): List<T> =
-    toMutableList().also { it[i] = this[j]; it[j] = this[i] }

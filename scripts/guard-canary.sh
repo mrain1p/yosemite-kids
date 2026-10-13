@@ -311,6 +311,7 @@ SYNCWORKER=app/src/main/java/io/yosemitekids/app/data/ConfigSyncWorker.kt
 HUBSTREAM=hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt
 HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
+REORDER=app/src/main/java/io/yosemitekids/app/ui/Reorder.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -1026,6 +1027,16 @@ canary 97 "$HOMESCREENS" \
   "a kid dialog that is not a KidDialog" \
   "opens a dialog that is not a KidDialog" \
   'sed -i "s/^        KidDialog(/        AlertDialog(/" "$HOMESCREENS"'
+
+canary 98 "$REORDER" \
+  "the drag handle losing a move a parent who cannot drag uses" \
+  "no longer offers" \
+  'sed -i "s/\"Move down\"/\"Move lower\"/" "$REORDER"'
+
+canary 98 "$CONSOLE" \
+  "the console's handle losing its keyboard path" \
+  "no longer moves a row on ArrowDown" \
+  'sed -i "s/e[.]key === \"ArrowDown\"/e.key === \"PageDown\"/" "$CONSOLE"'
 
 # A route answered outside the table: a path test in handle() is a route
 # nobody declared, open or not. /status has a LAN-API row and an

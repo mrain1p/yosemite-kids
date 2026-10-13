@@ -1229,15 +1229,7 @@ internal fun PauseTodayRow(
             modifier = Modifier.tvFocusHighlight(),
             checked = active,
             onCheckedChange = { on -> if (on) asking = true else onChanged(null) },
-            // The design's switch, spelled the same way ToggleRow spells it.
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = SettingsStrongBorder,
-                uncheckedThumbColor = SettingsTextTertiary,
-                uncheckedBorderColor = Color.Transparent
-            )
+            colors = settingsSwitchColors()
         )
     }
 }

@@ -4253,7 +4253,43 @@ foreach ($f in @("HomeScreens", "ChannelShelves", "HomeShelves", "YouScreen", "T
 $grid97 = @(Get-Content "$ui97/VideoGrid.kt" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*)' -and $_ -cmatch 'AlertDialog\(' }).Count
 if ($grid97 -ne 1) { Fail-Guard "VideoGrid.kt has $grid97 AlertDialog calls; only KidDialog's own may remain." }
 
-# 105. A device answers from one route table, and only the table's open routes come before the token.
+# 98. A row you can drag is a row you can move without dragging.
+#     The pin and home-row editors on both faces reorder by a drag handle,
+#     which replaced pairs of arrows: six taps to take a row from sixth to
+#     third. A drag is a gesture some parents cannot make - TalkBack, a switch
+#     device, a keyboard, a tremor - and the arrows served every one of them.
+#     So the handle keeps the moves that need no drag: Move to top, Move up
+#     and Move down as accessibility actions on the phone and as the menu a
+#     tap or a long press opens there, and on the console as the arrow keys
+#     on a focused handle and the menu a click opens. Code lines only: a
+#     comment that names a move offers nobody anything.
+$ro98 = "app/src/main/java/io/yosemitekids/app/ui/Reorder.kt"
+if (-not (Test-Path $ro98)) {
+    Fail-Guard "guard 98: $ro98 is gone, so nothing says how the parent editors reorder. Tell the guard where the handle lives now."
+} else {
+    $ro98Code = @(Get-Content $ro98 -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+    foreach ($label98 in @("Move to top", "Move up", "Move down")) {
+        if (-not $ro98Code.Contains("`"$label98`"")) { Fail-Guard "the phone's drag handle no longer offers `"$label98`", so a parent who cannot drag - on TalkBack, a switch device, or with an unsteady hand - cannot make that move." }
+    }
+    foreach ($need98 in @("CustomAccessibilityAction(", "DropdownMenu(", "onLongClick")) {
+        if (-not $ro98Code.Contains($need98)) { Fail-Guard "Reorder.kt no longer builds ${need98}: the handle's moves reach a screen reader as actions and a sighted parent as the menu a tap or a long press opens, and one of those paths is gone." }
+    }
+}
+foreach ($f98 in @("app/src/main/java/io/yosemitekids/app/ui/SettingsPins.kt", "app/src/main/java/io/yosemitekids/app/ui/SettingsHomeRows.kt")) {
+    $f98Code = @(Get-Content $f98 -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+    if (-not $f98Code.Contains("ReorderableColumn(")) { Fail-Guard "$f98 no longer reorders through ReorderableColumn, so its rows have lost the drag or the moves that need none." }
+}
+$pg98 = @(Get-Content "hub/src/main/resources/web/index.html" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' })
+$pg98Text = $pg98 -join "`n"
+foreach ($key98 in @("ArrowUp", "ArrowDown")) {
+    if (-not $pg98Text.Contains("e.key === `"$key98`"")) { Fail-Guard "the console's drag handle no longer moves a row on $key98, so a parent at a keyboard cannot reorder a pin or a home row." }
+}
+foreach ($label98 in @("Move to top", "Move up", "Move down")) {
+    if (-not $pg98Text.Contains("`"$label98`"")) { Fail-Guard "the console's drag handle no longer offers `"$label98`" in the menu a click opens, so a parent who cannot drag has lost that move." }
+}
+if (@($pg98 | Where-Object { $_.Contains("dragHandle(") }).Count -lt 3) { Fail-Guard "cardPins and cardRows no longer both build their handles with dragHandle(, so one editor has lost its keyboard and menu moves." }
+
+# 105.A device answers from one route table, and only the table's open routes come before the token.
 #     (Same paragraph as check.sh: every route is a LanServer.Route that says
 #     whether it is open; handle() frames and bounds a request and applies the
 #     one gate between the open routes and the rest; serve() answers, and

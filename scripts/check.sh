@@ -3797,7 +3797,40 @@ done
 grid97=$(grep -vE "^[[:space:]]*(//|\*)" "$ui97/VideoGrid.kt" | grep -cE "AlertDialog\(" || true)
 [ "$grid97" = "1" ] || guard_fail "VideoGrid.kt has $grid97 AlertDialog calls; only KidDialog's own may remain."
 
-# 105. A device answers from one route table, and only the table's open routes come before the token.
+# 98. A row you can drag is a row you can move without dragging.
+#     The pin and home-row editors on both faces reorder by a drag handle,
+#     which replaced pairs of arrows: six taps to take a row from sixth to
+#     third. A drag is a gesture some parents cannot make - TalkBack, a switch
+#     device, a keyboard, a tremor - and the arrows served every one of them.
+#     So the handle keeps the moves that need no drag: Move to top, Move up
+#     and Move down as accessibility actions on the phone and as the menu a
+#     tap or a long press opens there, and on the console as the arrow keys
+#     on a focused handle and the menu a click opens. Code lines only: a
+#     comment that names a move offers nobody anything.
+ro98=app/src/main/java/io/yosemitekids/app/ui/Reorder.kt
+[ -f "$ro98" ] || guard_fail "guard 98: $ro98 is gone, so nothing says how the parent editors reorder. Tell the guard where the handle lives now."
+ro98_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$ro98" 2>/dev/null || true)
+for label98 in "Move to top" "Move up" "Move down"; do
+  case "$ro98_code" in *"$q$label98$q"*) ;; *) guard_fail "the phone's drag handle no longer offers $q$label98$q, so a parent who cannot drag - on TalkBack, a switch device, or with an unsteady hand - cannot make that move." ;; esac
+done
+for need98 in "CustomAccessibilityAction(" "DropdownMenu(" "onLongClick"; do
+  case "$ro98_code" in *"$need98"*) ;; *) guard_fail "Reorder.kt no longer builds $need98: the handle's moves reach a screen reader as actions and a sighted parent as the menu a tap or a long press opens, and one of those paths is gone." ;; esac
+done
+for f98 in app/src/main/java/io/yosemitekids/app/ui/SettingsPins.kt app/src/main/java/io/yosemitekids/app/ui/SettingsHomeRows.kt; do
+  f98_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$f98" 2>/dev/null || true)
+  case "$f98_code" in *"ReorderableColumn("*) ;; *) guard_fail "$f98 no longer reorders through ReorderableColumn, so its rows have lost the drag or the moves that need none." ;; esac
+done
+pg98_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$hubhtml" || true)
+for key98 in ArrowUp ArrowDown; do
+  case "$pg98_code" in *"e.key === $q$key98$q"*) ;; *) guard_fail "the console's drag handle no longer moves a row on $key98, so a parent at a keyboard cannot reorder a pin or a home row." ;; esac
+done
+for label98 in "Move to top" "Move up" "Move down"; do
+  case "$pg98_code" in *"$q$label98$q"*) ;; *) guard_fail "the console's drag handle no longer offers $q$label98$q in the menu a click opens, so a parent who cannot drag has lost that move." ;; esac
+done
+n98=$(printf '%s\n' "$pg98_code" | grep -cF "dragHandle(" || true)
+[ "${n98:-0}" -ge 3 ] || guard_fail "cardPins and cardRows no longer both build their handles with dragHandle(, so one editor has lost its keyboard and menu moves."
+
+# 105.A device answers from one route table, and only the table's open routes come before the token.
 #     LanServer.handle answered twenty-nine routes from one long `when`, and
 #     three of them were open to every device on the LAN only because they sat
 #     above the token check in the file. Nothing said which three: a branch
