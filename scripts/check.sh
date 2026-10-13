@@ -3845,7 +3845,7 @@ pict101=$(LC_ALL=C grep -nE "$(printf '\360\237')|$(printf '\342')[$(printf '\20
 [ -z "$pict101" ] || guard_fail "the kid page draws an emoji or an arrow as text:
 $pict101
 Chrome is an icon from IconSet: icon(\"name\") in script, or a span.icon with --i: var(--yk-icon-name) in markup."
-names101=$(grep -oE 'icon\("[a-z-]+"\)|--yk-icon-[a-z][a-z-]*' "$kidpage" | sed -E 's/^icon\("//; s/"\)$//; s/^--yk-icon-//' | sort -u)
+names101=$(grep -oE 'icon\("[a-z-]+"\)|--yk-icon-[a-z][a-z-]*' "$kidpage" | sed -E 's/^icon\("//; s/"\)$//; s/^--yk-icon-//' | sort -u || true)
 for n in $names101; do
   grep -qE "^[[:space:]]*\"$n\" to " "$iconset101" ||
     guard_fail "the kid page draws the icon \"$n\", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the page would draw an empty square."

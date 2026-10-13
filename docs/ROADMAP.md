@@ -1727,6 +1727,18 @@ kid page's header pill also sits beside the name rather than at the right
 edge: the claim screen's `.who` rule overrides the header's `margin-right:
 auto`.
 
+**Landed so far** (7c661a8, bd3a4aa): one icon set and one set of numbers.
+`IconSet` holds every icon the app draws, `YosemiteIcons` binds it by name,
+and kid.html draws no emoji as chrome (guard 101). `KidWash` is the phone's
+light at the phone's strength on both faces, which was the band and the
+blob; `KidGeometry` holds the header, the picker, the channel art and the
+feed's breakpoint, which the generator writes because a media query cannot
+read a property (guard 63(d)). The picker is the phone's row, its words
+from `KidWords` through `/kid/kids`, and the `.who` collision is gone. Still
+to come: search as a header button, the You chips, square channel art and
+Surprise on the Channels tab, the theme behind the kid's face, and the
+favourites that travel.
+
 ### 10.12 The television
 
 First focus lands on the rail's Home, not the page's Newest — a child who
