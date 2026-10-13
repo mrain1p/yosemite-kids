@@ -200,6 +200,11 @@ same number: matching numbers = provably in sync.
 
 ## If something doesn't work
 
+- **Forgot the parent PIN** — tap **Forgot the PIN?** under the keypad. If
+  the phone has a screen lock (fingerprint, face, pattern or its own PIN),
+  **Use screen lock** opens settings with it. If it has none, set one in the
+  phone's Settings › Security, then come back and do the same. There is no
+  reset that wipes the PIN, on purpose: it would have to wipe what it guards.
 - **TV shows "offline" on the phone** — open Yosemite Kids on the TV (the
   pairing service runs while the app is open) and check both devices are on
   the same Wi-Fi, then try again.

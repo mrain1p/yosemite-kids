@@ -92,12 +92,12 @@ fun SettingsFlow(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? androidx.fragment.app.FragmentActivity
-    val biometricsAvailable = remember {
+    fun screenLockReady(): Boolean =
         activity != null && androidx.biometric.BiometricManager.from(context).canAuthenticate(
             androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
                 androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
         ) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
-    }
+    val biometricsAvailable = remember { screenLockReady() }
     var stage by remember {
         mutableStateOf(
             when {
@@ -123,6 +123,8 @@ fun SettingsFlow(
         )
     }
     var firstPin by remember { mutableStateOf("") }
+    // "Forgot the PIN?" asks, over the pad; see ForgotPinDialog.
+    var forgot by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // For the parent PIN's lock, whose first read is a prefs file: kept off
     // the main thread even from the biometric callback, which runs on it.
@@ -193,7 +195,25 @@ fun SettingsFlow(
                         DeviceLocks.parent(context).retryAfterSeconds(DeviceLocks.PARENT)
                     }
                 }
-                PinPad(title = "Enter parent PIN", error = error ?: parentWait(closedFor)) { pin ->
+                if (forgot) {
+                    ForgotPinDialog(
+                        // Asked afresh each time the dialog opens, not the
+                        // gate's first answer: the no-lock branch sends the
+                        // parent off to set one, and the next "Forgot the
+                        // PIN?" after they come back must offer it.
+                        screenLock = remember { screenLockReady() },
+                        onUseScreenLock = { forgot = false; stage = Stage.Biometric },
+                        onDismiss = { forgot = false }
+                    )
+                }
+                // What the PIN protects, said where it is asked for; the pad
+                // used to be a title and four dots.
+                PinPad(
+                    title = "Enter parent PIN",
+                    subtitle = "Channels, screen time and every setting on this phone sit behind it.",
+                    error = error ?: parentWait(closedFor),
+                    onForgot = { forgot = true }
+                ) { pin ->
                     if (!checking) {
                         checking = true
                         scope.launch {
@@ -214,7 +234,8 @@ fun SettingsFlow(
             Stage.Create -> key(stage) {
                 PinPad(
                     title = "Set a parent PIN",
-                    subtitle = "Parents will need this 4-digit PIN to change settings",
+                    subtitle = "Only someone with this PIN can change channels, screen time or any " +
+                        "other setting on this phone. Four digits.",
                     error = error
                 ) { pin ->
                     firstPin = pin
@@ -3084,7 +3105,7 @@ private fun SearchIndexSection(
 }
 
 // ---------------------------------------------------------------------------
-// PIN pad (unchanged Google-TV-style entry)
+// The parent PIN pad
 // ---------------------------------------------------------------------------
 
 /**
@@ -3095,28 +3116,60 @@ private fun SearchIndexSection(
 private fun parentWait(seconds: Long): String? =
     if (seconds <= 0) null else "Too many wrong PINs. Try again in ${(seconds + 59) / 60} min."
 
+/** The pad's delete key. Its own key now that a wrong digit is a counted guess. */
+internal const val PIN_BACKSPACE = "⌫"
+
+/**
+ * What the code reads after one key: a digit appends while there are fewer
+ * than four, [PIN_BACKSPACE] takes the last one off. Pure, so the rule is a
+ * JVM test rather than a tap on an emulator.
+ */
+internal fun pinAfter(entered: String, key: String): String = when (key) {
+    PIN_BACKSPACE -> entered.dropLast(1)
+    else -> if (entered.length < 4) entered + key else entered
+}
+
+/**
+ * Four digits on the Google TV layout: three rows and a lone 0, with a
+ * delete key beside it.
+ *
+ * Drawn on a phone or a tablet only — a television goes straight to its QR
+ * screen (SettingsFlow) — so the d-pad cursor and its "▲▼ choose a row" hint
+ * appear only once a d-pad key has been pressed: a phone with a remote or a
+ * keyboard attached gets them the moment it uses one, and every other phone
+ * gets a plain keypad. They used to be drawn always, remote-control words on
+ * a touch screen. Typed digits and a hardware Backspace work either way.
+ *
+ * The delete key matters more than it did: every finished code is a guess the
+ * parent's GuessLock counts, so a mistyped digit with no way back cost a try
+ * towards a wait.
+ */
 @Composable
 private fun PinPad(
     title: String,
     subtitle: String? = null,
     error: String? = null,
+    /** Shown as "Forgot the PIN?" under the pad when set. */
+    onForgot: (() -> Unit)? = null,
     onComplete: (String) -> Unit
 ) {
     var entered by remember { mutableStateOf("") }
     var selectedRow by remember { mutableIntStateOf(0) }
-    // Google TV layout: three digit rows, then a lone centered 0.
+    var dpad by remember { mutableStateOf(false) }
+    // Google TV layout: three digit rows, then a lone centered 0 — with the
+    // delete key at its right, where a phone's keypad keeps it.
     val rows: List<List<String?>> = listOf(
         listOf("1", "2", "3"),
         listOf("4", "5", "6"),
         listOf("7", "8", "9"),
-        listOf(null, "0", null)
+        listOf(null, "0", PIN_BACKSPACE)
     )
     val padFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { padFocus.requestFocus() }
 
     fun press(label: String?) {
         label ?: return
-        if (entered.length < 4) entered += label
+        entered = pinAfter(entered, label)
         if (entered.length == 4) {
             val pin = entered
             entered = ""
@@ -3139,11 +3192,14 @@ private fun PinPad(
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
-                    Key.DirectionUp -> { selectedRow = (selectedRow + rows.size - 1) % rows.size; true }
-                    Key.DirectionDown -> { selectedRow = (selectedRow + 1) % rows.size; true }
-                    Key.DirectionLeft -> { press(rows[selectedRow][0]); true }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { press(rows[selectedRow][1]); true }
-                    Key.DirectionRight -> { press(rows[selectedRow][2]); true }
+                    // The first d-pad key shows the cursor rather than acting,
+                    // so the row it lands on is a row the parent can see.
+                    Key.DirectionUp -> { if (dpad) selectedRow = (selectedRow + rows.size - 1) % rows.size; dpad = true; true }
+                    Key.DirectionDown -> { if (dpad) selectedRow = (selectedRow + 1) % rows.size; dpad = true; true }
+                    Key.DirectionLeft -> { if (dpad) press(rows[selectedRow][0]); dpad = true; true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (dpad) press(rows[selectedRow][1]); dpad = true; true }
+                    Key.DirectionRight -> { if (dpad) press(rows[selectedRow][2]); dpad = true; true }
+                    Key.Backspace, Key.Delete -> { press(PIN_BACKSPACE); true }
                     else -> digitFor(event.key)?.let { press(it); true } ?: false
                 }
             },
@@ -3153,8 +3209,12 @@ private fun PinPad(
         Text(title, style = MaterialTheme.typography.headlineSmall)
         subtitle?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                it, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.widthIn(max = 420.dp)
+            )
         }
         error?.let {
             Spacer(Modifier.height(8.dp))
@@ -3189,7 +3249,8 @@ private fun PinPad(
                     } else {
                         PinCell(
                             label = label,
-                            highlighted = isSelected,
+                            highlighted = dpad && isSelected,
+                            contentDescription = if (label == PIN_BACKSPACE) "Delete the last digit" else null,
                             onClick = { selectedRow = rowIndex; press(label) }
                         )
                     }
@@ -3197,17 +3258,28 @@ private fun PinPad(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "▲▼ choose a row  ·  ◀ / OK / ▶ pick the number",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (dpad) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "▲▼ choose a row  ·  ◀ / OK / ▶ pick the number",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        onForgot?.let {
+            Spacer(Modifier.height(12.dp))
+            TextButton(onClick = it) { Text("Forgot the PIN?") }
+        }
     }
 }
 
 @Composable
-private fun PinCell(label: String, highlighted: Boolean, onClick: () -> Unit) {
+private fun PinCell(
+    label: String,
+    highlighted: Boolean,
+    contentDescription: String? = null,
+    onClick: () -> Unit
+) {
     Card(
         shape = androidx.compose.ui.graphics.RectangleShape,
         colors = CardDefaults.cardColors(
@@ -3220,6 +3292,11 @@ private fun PinCell(label: String, highlighted: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .clickable { onClick() }
             .size(width = 72.dp, height = 60.dp)
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics { this.contentDescription = contentDescription }
+                } else Modifier
+            )
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
@@ -3230,4 +3307,51 @@ private fun PinCell(label: String, highlighted: Boolean, onClick: () -> Unit) {
             )
         }
     }
+}
+
+/**
+ * "Forgot the PIN?": the phone's own screen lock instead. On a phone the gate
+ * is BiometricPrompt with BIOMETRIC_WEAK or DEVICE_CREDENTIAL whenever the
+ * phone has a lock at all, and the PIN is the fallback. So whatever unlocks
+ * the phone opens these settings too, which weakens nothing — it is the door
+ * the flow already prefers. There is deliberately no reset: wiping the PIN
+ * would mean wiping what it guards, and a reinstalled sole admin is refused
+ * by its own televisions. Without a screen lock, the way out is to set one.
+ */
+@Composable
+private fun ForgotPinDialog(screenLock: Boolean, onUseScreenLock: () -> Unit, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Forgot the PIN?") },
+        text = {
+            Text(
+                if (screenLock) {
+                    "Use this phone's own screen lock instead — the fingerprint, face, pattern " +
+                        "or PIN that unlocks the phone opens these settings too."
+                } else {
+                    "This phone has no screen lock, so the PIN is the only way in. Set one in " +
+                        "the phone's Settings › Security, then come back: whatever unlocks the " +
+                        "phone opens these settings too."
+                }
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (screenLock) onUseScreenLock()
+                else {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
+                        )
+                    }
+                    // Closed on the way out, so the parent who comes back with
+                    // a lock set asks again and is offered it, rather than
+                    // finding this "no screen lock" answer still up.
+                    onDismiss()
+                }
+            }) { Text(if (screenLock) "Use screen lock" else "Open phone settings") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
