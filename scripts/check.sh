@@ -3830,7 +3830,7 @@ done
 n98=$(printf '%s\n' "$pg98_code" | grep -cF "dragHandle(" || true)
 [ "${n98:-0}" -ge 3 ] || guard_fail "cardPins and cardRows no longer both build their handles with dragHandle(, so one editor has lost its keyboard and menu moves."
 
-# 105.A device answers from one route table, and only the table's open routes come before the token.
+# 105. A device answers from one route table, and only the table's open routes come before the token.
 #     LanServer.handle answered twenty-nine routes from one long `when`, and
 #     three of them were open to every device on the LAN only because they sat
 #     above the token check in the file. Nothing said which three: a branch

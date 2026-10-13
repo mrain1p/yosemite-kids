@@ -4289,7 +4289,7 @@ foreach ($label98 in @("Move to top", "Move up", "Move down")) {
 }
 if (@($pg98 | Where-Object { $_.Contains("dragHandle(") }).Count -lt 3) { Fail-Guard "cardPins and cardRows no longer both build their handles with dragHandle(, so one editor has lost its keyboard and menu moves." }
 
-# 105.A device answers from one route table, and only the table's open routes come before the token.
+# 105. A device answers from one route table, and only the table's open routes come before the token.
 #     (Same paragraph as check.sh: every route is a LanServer.Route that says
 #     whether it is open; handle() frames and bounds a request and applies the
 #     one gate between the open routes and the rest; serve() answers, and
