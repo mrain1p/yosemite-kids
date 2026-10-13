@@ -271,7 +271,7 @@ private fun ChannelTile(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     Card(
-        shape = if (rounded) androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+        shape = if (rounded) androidx.compose.foundation.shape.RoundedCornerShape(KidGeometry.CHANNEL_TILE_RADIUS.dp)
         else androidx.compose.ui.graphics.RectangleShape,
         modifier = modifier
             .pressScale(interaction)

@@ -580,6 +580,62 @@ object KidGeometry {
     const val DIALOG_RADIUS = 16
 
     /**
+     * Who's watching: one row of faces, each [PICKER_FACE] across on the
+     * kid's own colour, [PICKER_GAP] apart, in a tile padded by [PICKER_PAD].
+     * The phone's ProfilePicker and the browser's sign-in draw the same row.
+     * [PICKER_RING] is the picked face's ring on a touch screen, the width
+     * the television's focus ring already draws (FocusHighlight), so a
+     * picked face reads the same as a focused one.
+     */
+    const val PICKER_FACE = 108
+    const val PICKER_GAP = 28
+    const val PICKER_PAD = 12
+    const val PICKER_RING = 3
+
+    /** The launcher tile at header scale, first thing in every header (AppMarkTile). */
+    const val MARK_SIZE = 34
+    const val MARK_RADIUS = 11
+
+    /**
+     * The header's furniture: the search circle as drawn ([HEADER_BUTTON];
+     * that it equals the platform's 44dp tap floor is coincidence, not
+     * sharing - the floor is a platform rule and stays one), the icon in it,
+     * the kid's face, and the gap between them all.
+     */
+    const val HEADER_BUTTON = 44
+    const val HEADER_ICON = 21
+    const val HEADER_FACE = 40
+    const val HEADER_GAP = 8
+
+    /**
+     * A channel's square art. In a rail: [CHANNEL_ART] of art in a
+     * [CHANNEL_COLUMN] column, its corner [CHANNEL_ART_RADIUS] at that size
+     * (a larger chip keeps the ratio, not the number). In a grid: a full-bleed
+     * square tile at [CHANNEL_TILE_RADIUS].
+     */
+    const val CHANNEL_ART = 72
+    const val CHANNEL_ART_RADIUS = 20
+    const val CHANNEL_COLUMN = 88
+    const val CHANNEL_TILE_RADIUS = 16
+
+    /** A bottom tab's icon. Small on purpose: any larger it out-shouted the selected tab. */
+    const val TAB_ICON = 19
+
+    /**
+     * The home feed: one card a row below [FEED_ONE_UP_BELOW], because a
+     * poster the width of a phone is what a child recognises as a video to
+     * watch, and tiles at least [FEED_MIN_WIDTH] wide above it.
+     *
+     * Not in [roles], deliberately: a CSS media query cannot read a custom
+     * property, so `kidTokensCss` writes these two into a generated rule of
+     * its own (`--yk-feed-columns`) rather than as properties no page could
+     * use in a breakpoint. The page draws the result; it never states the
+     * breakpoint (guard 63(d)).
+     */
+    const val FEED_ONE_UP_BELOW = 600
+    const val FEED_MIN_WIDTH = 240
+
+    /**
      * Every one of them, named the way the stylesheet names them, so the
      * generator has no table of its own to keep in step — the same contract
      * [kidTokenRoles] has for colour.
@@ -621,7 +677,22 @@ object KidGeometry {
         "rest-radius" to REST_RADIUS,
         "rest-icon" to REST_ICON,
         "rest-gap" to REST_GAP,
-        "dialog-radius" to DIALOG_RADIUS
+        "dialog-radius" to DIALOG_RADIUS,
+        "picker-face" to PICKER_FACE,
+        "picker-gap" to PICKER_GAP,
+        "picker-pad" to PICKER_PAD,
+        "picker-ring" to PICKER_RING,
+        "mark-size" to MARK_SIZE,
+        "mark-radius" to MARK_RADIUS,
+        "header-button" to HEADER_BUTTON,
+        "header-icon" to HEADER_ICON,
+        "header-face" to HEADER_FACE,
+        "header-gap" to HEADER_GAP,
+        "channel-art" to CHANNEL_ART,
+        "channel-art-radius" to CHANNEL_ART_RADIUS,
+        "channel-column" to CHANNEL_COLUMN,
+        "channel-tile-radius" to CHANNEL_TILE_RADIUS,
+        "tab-icon" to TAB_ICON
     )
 }
 
@@ -695,6 +766,53 @@ fun kidTinted(base: KidScheme, tint: Int): KidScheme {
         // brand looks, which is how the wash knows to stay off.
         surfaceTint = tint
     )
+}
+
+/**
+ * The "My colour" light in the room: how strongly, and how far, the kid's own
+ * colour is poured over the tinted ground [kidTinted] makes.
+ *
+ * Two soft corners and a floor. The left corner is the light source, the right
+ * one a fainter second light a little way down, and the floor a last breath so
+ * the page does not just go flat. Alphas are percent of opaque; reaches are
+ * percent of the screen's SHORTER side (Compose's `size.minDimension`, CSS's
+ * `vmin`), so a tablet held sideways gets the same light as one held upright.
+ *
+ * **In `:core` because the browser drew it at full strength.** The phone's
+ * `kidBackdrop` had these numbers as literals and the page could not read
+ * them, so it poured the raw colour in at 100% and faded it out by 60%: a
+ * saturated band across the top on a phone, and at 1024px a dark arch where
+ * the two ellipses left a gap. `Theme.kidBackdrop` and the hub's `/kid/home`
+ * theme (`layers`) both read this object now, so the wash is one light.
+ */
+object KidWash {
+    const val LEFT_ALPHA = 22
+    const val RIGHT_ALPHA = 14
+    const val FLOOR_ALPHA = 10
+
+    const val LEFT_REACH = 140
+    const val RIGHT_REACH = 120
+
+    /** How far down the right-hand light sits, in percent of the height. */
+    const val RIGHT_DROP = 12
+
+    /** Where the floor starts to show, in percent of the height. */
+    const val FLOOR_FROM = 75
+
+    /**
+     * The three colours, named the way the stylesheet names them, for a
+     * kid's [tint]: the tint's own red, green and blue at each layer's alpha.
+     * Only "My colour" sends them, so on Dark and Light the page's fallback
+     * (transparent) leaves the wash off, as `surfaceTint` does on the app.
+     */
+    fun layers(tint: Int): List<Pair<String, Int>> = listOf(
+        "wash-left" to withAlpha(tint, LEFT_ALPHA),
+        "wash-right" to withAlpha(tint, RIGHT_ALPHA),
+        "wash-floor" to withAlpha(tint, FLOOR_ALPHA)
+    )
+
+    private fun withAlpha(argb: Int, percent: Int): Int =
+        (Math.round(percent * 255 / 100.0).toInt() shl 24) or (argb and 0x00FFFFFF)
 }
 
 // --- the type scale ---------------------------------------------------------

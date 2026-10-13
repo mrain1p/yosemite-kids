@@ -513,8 +513,9 @@ private fun PhoneHomeGrid(
         // One card to a row on a phone, like YouTube's feed: a poster the
         // width of the screen is what a kid recognises as "a video to watch".
         // Two-up was cramped on phones with display scaling, which is most.
-        val columns = if (maxWidth < 600.dp) GridCells.Fixed(1)
-        else GridCells.Adaptive(minSize = 240.dp)
+        // KidGeometry's numbers, which the browser's feed is generated from.
+        val columns = if (maxWidth < KidGeometry.FEED_ONE_UP_BELOW.dp) GridCells.Fixed(1)
+        else GridCells.Adaptive(minSize = KidGeometry.FEED_MIN_WIDTH.dp)
         LazyVerticalGrid(
             columns = columns,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -271,6 +271,38 @@ object KidWords {
     /** Under this, the countdown stops being information and becomes a warning. */
     const val LOW_SECONDS = 5 * 60L
 
+    // --- who's watching ---------------------------------------------------
+    //
+    // The picker's words. The phone and the television draw them on their
+    // own picker; the hub sends them with /kid/kids and a refused claim, so
+    // the browser's sign-in says the same and names no machine: a child does
+    // not know what a hub is, and "the code on the hub" sent them looking for
+    // a box in a cupboard.
+
+    /** Above the faces, on every face. */
+    const val WHO_IS_WATCHING = "Who's watching?"
+
+    /**
+     * Under the browser's faces. It lists only the children with a password
+     * (the LAN sees no other names), so a child who is not there needs telling
+     * who can let them in - and one fixed sentence, whether or not anyone is
+     * missing, says nothing about how many are.
+     */
+    fun letMeIn(listed: Boolean): String =
+        if (listed) "Not here? Ask a grown-up to let you in." else "Ask a grown-up to let you in."
+
+    /**
+     * A refused sign-in, by `HubBrowsers.Refusal` name. Only the two a child
+     * can act on get sentences of their own; anything else (a family already
+     * watching on as many browsers as the hub allows) is a grown-up's, so it
+     * is [letMeIn]'s sentence.
+     */
+    fun claimRefused(reason: String): String = when (reason) {
+        "WRONG_PASSWORD" -> "That password did not work. Try again."
+        "UNKNOWN_CODE" -> "That code did not work. Ask a grown-up for a new one."
+        else -> letMeIn(false)
+    }
+
     // --- between two videos ----------------------------------------------
     //
     // The card that counts down to the next video. The phone and the

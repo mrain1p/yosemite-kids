@@ -572,6 +572,16 @@ canary 63 "$TILES" \
   "VideoCard writes a bare corner radius" \
   'sed -i "s/RoundedCornerShape(KidGeometry.CARD_RADIUS.dp)/RoundedCornerShape(11.dp)/" "$TILES"'
 
+canary 63 "$KIDPAGE" \
+  "a picker face sized by hand" \
+  "bare length in card geometry" \
+  'sed -i "/^  \.who-face {/a\    width: 96px;" "$KIDPAGE"'
+
+canary 63 "$KIDPAGE" \
+  "a breakpoint written in the page" \
+  "sets a breakpoint of its own" \
+  'sed -i "/^<\/style>/i\  @media (min-width: 700px) { .grid { gap: 0; } }" "$KIDPAGE"'
+
 canary 64 "$GRID" \
   "the grid forgetting whether the child scrolled" \
   "VideoGrid lost childScrolled" \

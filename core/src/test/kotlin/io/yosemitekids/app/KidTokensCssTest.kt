@@ -5,6 +5,7 @@ import io.yosemitekids.app.ui.KID_DARK
 import io.yosemitekids.app.ui.KID_LIGHT
 import io.yosemitekids.app.ui.KidGeometry
 import io.yosemitekids.app.ui.KidType
+import io.yosemitekids.app.ui.KidWash
 import io.yosemitekids.app.ui.kidTokenRoles
 import io.yosemitekids.app.ui.kidTokensCss
 import org.junit.Assert.assertEquals
@@ -95,6 +96,25 @@ class KidTokensCssTest {
         // The hold sheet reads its corner from here; the phone's KidDialog
         // reads the same constant.
         assertTrue("--yk-dialog-radius: ${KidGeometry.DIALOG_RADIUS}px;" in css)
+    }
+
+    @Test
+    fun `the feed's breakpoint is written from KidGeometry, since a media query cannot read a property`() {
+        assertTrue(":root { --yk-feed-columns: 1fr; }" in css)
+        assertTrue("@media (min-width: ${KidGeometry.FEED_ONE_UP_BELOW}px)" in css)
+        assertTrue("minmax(${KidGeometry.FEED_MIN_WIDTH}px, 1fr)" in css)
+        assertEquals("@media (min-width: 600px)", "@media (min-width: ${KidGeometry.FEED_ONE_UP_BELOW}px)")
+    }
+
+    @Test
+    fun `the wash's reach is the phone's, in vmin`() {
+        val root = blockFor(":root")
+        assertTrue("--yk-wash-left-reach: ${KidWash.LEFT_REACH}vmin;" in root)
+        assertTrue("--yk-wash-right-reach: ${KidWash.RIGHT_REACH}vmin;" in root)
+        assertTrue("--yk-wash-right-drop: ${KidWash.RIGHT_DROP}%;" in root)
+        assertTrue("--yk-wash-floor-from: ${KidWash.FLOOR_FROM}%;" in root)
+        // The colours are a kid's, so they are never in the shared sheet.
+        assertTrue("--yk-wash-left:" !in css)
     }
 
     @Test

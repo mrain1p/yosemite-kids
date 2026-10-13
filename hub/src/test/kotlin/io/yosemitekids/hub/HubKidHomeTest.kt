@@ -464,6 +464,19 @@ class HubKidHomeTest {
     // --- what the payload carries that nothing else would notice ----------
 
     @Test
+    fun `my colour carries the wash at the app's strength, and the face keeps the kid's colour`() {
+        val colour = PROFILE_COLORS[2]
+        val home = setUp(colour = colour).home(leo, null)
+        val theme = home.getJSONObject("theme")
+        // The browser poured the raw colour in at full strength; it reads
+        // KidWash's alphas now, the ones Theme.kidBackdrop draws.
+        for ((role, argb) in io.yosemitekids.app.ui.KidWash.layers(colour.toInt())) {
+            assertEquals("--yk-$role", io.yosemitekids.app.ui.Argb.css(argb), theme.getString("--yk-$role"))
+        }
+        assertEquals(io.yosemitekids.app.ui.Argb.css(colour.toInt()), home.getJSONObject("kid").getString("tint"))
+    }
+
+    @Test
     fun `the kid's own colours ride along, and they are the app's`() {
         val colour = PROFILE_COLORS[2]
         val theme = setUp(colour = colour).home(leo, null).getJSONObject("theme")

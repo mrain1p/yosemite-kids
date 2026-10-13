@@ -321,12 +321,12 @@ internal fun VideoGrid(
     val more = videos.size - paged.size
     // Phone: two columns portrait, more on a tablet; the card's own padding
     // sets the gutters. TV: the 240 dp adaptive tiles as before.
-    val columns = if (cards) GridCells.Adaptive(minSize = 170.dp) else GridCells.Adaptive(minSize = 240.dp)
+    val columns = if (cards) GridCells.Adaptive(minSize = KidGeometry.GRID_MIN_WIDTH.dp) else GridCells.Adaptive(minSize = 240.dp)
     LazyVerticalGrid(
         state = gridState,
         columns = columns,
-        horizontalArrangement = Arrangement.spacedBy(if (cards) 12.dp else 20.dp),
-        verticalArrangement = Arrangement.spacedBy(if (cards) 6.dp else 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (cards) KidGeometry.GRID_GAP_X.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (cards) KidGeometry.GRID_GAP_Y.dp else 20.dp),
         // Room for the focus glow on edge tiles — more of it on a TV, where
         // the ring is thicker and the tiles sit closer to the panel edge.
         contentPadding = PaddingValues(if (cards) 8.dp else 12.dp),

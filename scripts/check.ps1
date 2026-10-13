@@ -2530,10 +2530,17 @@ if ($genText -notmatch [regex]::Escape('KidGeometry.roles()')) {
 if ($genText -notmatch 'watched-track') {
     Fail-Guard "$genFile no longer emits the watched-track colour. Without it the page reaches for artwork-scrim, and the same progress bar is pale on a television and dark on a tablet."
 }
+if ($genText -notmatch 'FEED_ONE_UP_BELOW') {
+    Fail-Guard "$genFile no longer writes the feed's breakpoint from KidGeometry.FEED_ONE_UP_BELOW, so the browser's home feed has no rule for one card a row on a phone."
+}
 #     (b) NO BARE LENGTH in the card code on either face. The card, its poster,
 #         the badge, the rail, the grid and the progress bar are the objects
 #         both faces draw, so their numbers come from KidGeometry or they will
-#         drift again - silently, and legally.
+#         drift again - silently, and legally. The chrome around the card is
+#         held the same way since 10.11: the header bar, the mark, the time
+#         pill, the header circles, the kid's face, the channel tiles and the
+#         who's-watching row, each drawn on the phone from KidGeometry too.
+#         A one-pixel hairline (` 1px solid`) is a line, not a shape.
 $webLengths = @()
 $inCardRule = $false
 $lineNo = 0
@@ -2544,10 +2551,10 @@ foreach ($line in (Get-Content $kidPagePath)) {
     # range keyed on that alone stays open and reports the rest of the
     # stylesheet as card code.
     if (($line -match '^  [.#@a-zA-Z]') -and ($line -match '\{')) {
-        $inCardRule = ($line -match '^  \.(card|badge|rail|grid|progress|hero)[ .,:{]')
+        $inCardRule = ($line -match '^  \.(card|badge|rail|grid|progress|hero|chan|bar|mark|pill|icon-btn|face|who-grid|who-tile|who-face)[ .,:{]')
     }
     if ($line -match '^  \}') { $inCardRule = $false }
-    if ($inCardRule -and ($line -match '[0-9]+px') -and ($line -notmatch 'var\(--yk-') -and ($line -notmatch '999px')) {
+    if ($inCardRule -and ($line -match '[0-9]+px') -and ($line -notmatch 'var\(--yk-') -and ($line -notmatch '999px') -and ($line -notmatch ' 1px solid')) {
         $webLengths += "${kidPagePath}:${lineNo}: $line"
     }
 }
@@ -2555,6 +2562,17 @@ if ($webLengths.Count -gt 0) {
     Fail-Guard "the kid page writes a bare length in card geometry:
 $($webLengths -join "`n")
 Those numbers are KidGeometry in :core, emitted into kid-tokens.css. A literal here is the second copy, and the app has the first."
+}
+#     (d) NO BREAKPOINT of the page's own. Where the layout changes is a
+#         KidGeometry number too (FEED_ONE_UP_BELOW is the phone's own
+#         PhoneHomeGrid), and a media query cannot read a custom property, so
+#         the generator writes the rule into kid-tokens.css. A 700px block here
+#         had already overridden KidGeometry with literals of its own.
+$webBreaks = @(Select-String -Path $kidPagePath -Pattern '@media[^{]*[0-9]+px' | ForEach-Object { "${kidPagePath}:$($_.LineNumber): $($_.Line)" })
+if ($webBreaks.Count -gt 0) {
+    Fail-Guard "the kid page sets a breakpoint of its own:
+$($webBreaks -join "`n")
+Breakpoints are KidGeometry numbers, written into kid-tokens.css by KidTokensCss (see --yk-feed-columns)."
 }
 $videoCard = [regex]::Match((Get-Content $tilesFile -Raw), '(?ms)^internal fun VideoCard\(.*?^\}').Value
 $appLengths = @([regex]::Matches($videoCard, 'RoundedCornerShape\([0-9]'))

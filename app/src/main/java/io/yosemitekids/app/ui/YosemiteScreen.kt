@@ -1025,10 +1025,10 @@ fun YosemiteScreen(
                                 // stroked icon, and any larger it out-shouted
                                 // whichever tab was actually selected.
                                 if (tab == Tab.You && activeProfile != null) {
-                                    ProfileAvatar(activeProfile, size = 19)
+                                    ProfileAvatar(activeProfile, size = KidGeometry.TAB_ICON)
                                 } else Icon(
                                     tab.icon, contentDescription = null, tint = fg,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(KidGeometry.TAB_ICON.dp)
                                 )
                             }
                             Spacer(Modifier.height(3.dp))

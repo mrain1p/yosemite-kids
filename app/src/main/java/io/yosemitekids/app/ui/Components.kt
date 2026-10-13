@@ -160,10 +160,10 @@ internal fun PhoneTopBar(
     // around them, not the thing a thumb has to land on.
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(KidGeometry.HEADER_GAP.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = PhoneGutter, end = PhoneGutter, top = 8.dp, bottom = 8.dp)
+            .padding(start = PhoneGutter, end = PhoneGutter, top = KidGeometry.HEADER_GAP.dp, bottom = KidGeometry.HEADER_GAP.dp)
     ) {
         AppMarkTile()
         Column(Modifier.weight(1f)) {
@@ -206,7 +206,7 @@ internal fun PhoneTopBar(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(KidGeometry.HEADER_BUTTON.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable { onOpenSearch() }
@@ -214,7 +214,7 @@ internal fun PhoneTopBar(
                 Icon(
                     YosemiteIcons.Search, contentDescription = "Search",
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(KidGeometry.HEADER_ICON.dp)
                 )
             }
         }
@@ -230,7 +230,7 @@ internal fun PhoneTopBar(
                     .clickable { onOpenHub() }
             ) {
                 if (busy) BusyRing()
-                if (profile != null) ProfileAvatar(profile, size = 40)
+                if (profile != null) ProfileAvatar(profile, size = KidGeometry.HEADER_FACE)
                 else Icon(
                     YosemiteIcons.Person,
                     contentDescription = "Profile",
@@ -255,8 +255,8 @@ internal fun PhoneTopBar(
  */
 @Composable
 internal fun AppMarkTile(
-    size: Dp = 34.dp,
-    radius: Dp = 11.dp
+    size: Dp = KidGeometry.MARK_SIZE.dp,
+    radius: Dp = KidGeometry.MARK_RADIUS.dp
 ) {
     val tokens = kidTokens
     Box(

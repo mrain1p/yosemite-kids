@@ -932,6 +932,9 @@ class HubKidHome(
             .put("id", kidId)
             .put("name", profile?.name.orEmpty())
             .put("avatar", profile?.avatar.orEmpty())
+            // The face keeps the kid's colour in every look, as ProfileAvatar
+            // draws it on the phone; the theme below is the room, not the face.
+            .apply { if (profile != null) put("tint", io.yosemitekids.app.ui.Argb.css(profile.colorArgb.toInt())) }
     }
 
     /**
@@ -953,6 +956,12 @@ class HubKidHome(
         val out = JSONObject()
         for ((role, argb) in tinted.roles()) out.put("--yk-$role", io.yosemitekids.app.ui.Argb.css(argb))
         for ((role, argb) in kidTokenRoles(tinted.background)) {
+            out.put("--yk-$role", io.yosemitekids.app.ui.Argb.css(argb))
+        }
+        // The light in the room, at the phone's strength (KidWash). Only this
+        // theme carries it, so on Dark and Light the page's fallback leaves the
+        // wash off, as a transparent surfaceTint does on the app.
+        for ((role, argb) in io.yosemitekids.app.ui.KidWash.layers(profile.colorArgb.toInt())) {
             out.put("--yk-$role", io.yosemitekids.app.ui.Argb.css(argb))
         }
         return out

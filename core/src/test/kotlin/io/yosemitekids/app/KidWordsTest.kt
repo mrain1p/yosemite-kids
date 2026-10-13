@@ -149,4 +149,19 @@ class KidWordsTest {
         assertEquals("Tap the secret arrows", KidWords.pinPrompt(onRemote = false))
         assertEquals("Press the secret buttons on the remote", KidWords.pinPrompt(onRemote = true))
     }
+
+    @Test
+    fun `the sign-in words name no machine`() {
+        // "Ask a grown-up to show you the code on the hub" sent a child
+        // looking for a box in a cupboard. HubBrowsers.Refusal's names, as
+        // the hub sends them.
+        val said = listOf(KidWords.letMeIn(true), KidWords.letMeIn(false)) +
+            listOf("UNKNOWN_CODE", "TOO_MANY_TRIES", "TOO_MANY_BROWSERS", "WRONG_PASSWORD").map(KidWords::claimRefused)
+        for (s in said) {
+            for (word in listOf("hub", "server", "code on")) assertFalse("\"$s\" says $word", word in s.lowercase())
+        }
+        assertEquals("That password did not work. Try again.", KidWords.claimRefused("WRONG_PASSWORD"))
+        assertEquals(KidWords.letMeIn(false), KidWords.claimRefused("TOO_MANY_BROWSERS"))
+        assertEquals("Who's watching?", KidWords.WHO_IS_WATCHING)
+    }
 }

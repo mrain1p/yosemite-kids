@@ -2243,24 +2243,40 @@ grep -q "KidGeometry.roles()" "$gen" ||
   guard_fail "$gen does not emit KidGeometry.roles(), so the browser cannot read the geometry and will go back to inventing it."
 grep -q "watched-track" "$gen" ||
   guard_fail "$gen no longer emits the watched-track colour. Without it the page reaches for artwork-scrim, and the same progress bar is pale on a television and dark on a tablet."
+grep -q "FEED_ONE_UP_BELOW" "$gen" ||
+  guard_fail "$gen no longer writes the feed's breakpoint from KidGeometry.FEED_ONE_UP_BELOW, so the browser's home feed has no rule for one card a row on a phone."
 #     (b) NO BARE LENGTH in the card code on either face. The card, its poster,
 #         the badge, the rail, the grid and the progress bar are the objects
 #         both faces draw, so their numbers come from KidGeometry or they will
-#         drift again - silently, and legally.
+#         drift again - silently, and legally. The chrome around the card is
+#         held the same way since 10.11: the header bar, the mark, the time
+#         pill, the header circles, the kid's face, the channel tiles and the
+#         who's-watching row, each drawn on the phone from KidGeometry too.
+#         A one-pixel hairline (` 1px solid`) is a line, not a shape.
 #         A new top-level rule closes the previous one, and not only a lone
 #         brace: a one-liner like `.hero { ... }` never produces a `^  }` of its
 #         own, so a range keyed on that alone stays open and reports the rest of
 #         the stylesheet as card code. That is the guard crying wolf, which ends
 #         with someone widening its exceptions until it sees nothing.
 web_lengths=$(awk '
-  /^  [.#@a-zA-Z]/ && /\{/ { inside = ($0 ~ /^  \.(card|badge|rail|grid|progress|hero)[ .,:{]/) }
+  /^  [.#@a-zA-Z]/ && /\{/ { inside = ($0 ~ /^  \.(card|badge|rail|grid|progress|hero|chan|bar|mark|pill|icon-btn|face|who-grid|who-tile|who-face)[ .,:{]/) }
   /^  \}/ { inside = 0 }
-  inside && /[0-9]+px/ && !/var\(--yk-/ && !/999px/ { print FILENAME ":" FNR ": " $0 }
+  inside && /[0-9]+px/ && !/var\(--yk-/ && !/999px/ && !/ 1px solid/ { print FILENAME ":" FNR ": " $0 }
 ' "$kidpage" || true)
 [ -z "$web_lengths" ] ||
   guard_fail "the kid page writes a bare length in card geometry:
 $web_lengths
 Those numbers are KidGeometry in :core, emitted into kid-tokens.css. A literal here is the second copy, and the app has the first."
+#     (d) NO BREAKPOINT of the page's own. Where the layout changes is a
+#         KidGeometry number too (FEED_ONE_UP_BELOW is the phone's own
+#         PhoneHomeGrid), and a media query cannot read a custom property, so
+#         the generator writes the rule into kid-tokens.css. A 700px block here
+#         had already overridden KidGeometry with literals of its own.
+web_breaks=$(grep -nE '@media[^{]*[0-9]+px' "$kidpage" || true)
+[ -z "$web_breaks" ] ||
+  guard_fail "the kid page sets a breakpoint of its own:
+$web_breaks
+Breakpoints are KidGeometry numbers, written into kid-tokens.css by KidTokensCss (see --yk-feed-columns)."
 app_lengths=$(awk '
   /fun VideoCard\(/ { inside = 1 }
   inside && /^}/ { inside = 0 }

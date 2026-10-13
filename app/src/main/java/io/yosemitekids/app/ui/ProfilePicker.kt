@@ -183,12 +183,12 @@ fun WhosWatchingScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             Text(
-                "Who's watching?",
+                KidWords.WHO_IS_WATCHING,
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
             )
             Spacer(Modifier.height(36.dp))
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(KidGeometry.PICKER_GAP.dp, Alignment.CenterHorizontally),
                 contentPadding = PaddingValues(horizontal = 32.dp),
                 modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
             ) {
@@ -202,9 +202,9 @@ fun WhosWatchingScreen(
                             .clickable {
                                 if (profile.pin != null) pinFor = profile else onPicked(profile)
                             }
-                            .padding(12.dp)
+                            .padding(KidGeometry.PICKER_PAD.dp)
                     ) {
-                        ProfileAvatar(profile, size = 108)
+                        ProfileAvatar(profile, size = KidGeometry.PICKER_FACE)
                         Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // The set's lock, as the profile hub's badge and

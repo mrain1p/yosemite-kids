@@ -86,11 +86,30 @@ fun kidTokensCss(): String {
     // Unitless on purpose: it multiplies an opacity, and "0.48px" is nothing.
     sb.append("  --yk-watched-dim: ${KidGeometry.WATCHED_DIM_PERCENT / 100.0};\n")
     sb.append("\n")
+    sb.append("  /* How far the \"My colour\" light reaches (KidWash), in vmin: the CSS\n")
+    sb.append("     spelling of Compose's size.minDimension. The colours themselves\n")
+    sb.append("     arrive with a kid's theme, since only \"My colour\" has them. */\n")
+    sb.append("  --yk-wash-left-reach: ${KidWash.LEFT_REACH}vmin;\n")
+    sb.append("  --yk-wash-right-reach: ${KidWash.RIGHT_REACH}vmin;\n")
+    sb.append("  --yk-wash-right-drop: ${KidWash.RIGHT_DROP}%;\n")
+    sb.append("  --yk-wash-floor-from: ${KidWash.FLOOR_FROM}%;\n")
+    sb.append("\n")
     sb.append("  /* The icon set (IconSet in :core) as masks; the page tints them with\n")
     sb.append("     currentColor, as Compose's Icon tints. One shape on every face. */\n")
     for (name in IconSet.names) {
         sb.append("  --yk-icon-$name: ${IconSet.cssUrl(name)};\n")
     }
+    sb.append("}\n")
+
+    // A media query cannot read a custom property, so the feed's breakpoint
+    // cannot be a --yk-* value the page uses. The generator writes the whole
+    // rule from KidGeometry instead, and the page draws --yk-feed-columns
+    // without ever stating the width (guard 63(d)).
+    sb.append("\n/* The home feed, as the phone's PhoneHomeGrid lays it: one card a row\n")
+    sb.append("   on a phone, tiles at least ${KidGeometry.FEED_MIN_WIDTH}px wide above. */\n")
+    sb.append(":root { --yk-feed-columns: 1fr; }\n")
+    sb.append("@media (min-width: ${KidGeometry.FEED_ONE_UP_BELOW}px) {\n")
+    sb.append("  :root { --yk-feed-columns: repeat(auto-fill, minmax(${KidGeometry.FEED_MIN_WIDTH}px, 1fr)); }\n")
     sb.append("}\n")
 
     sb.append("\n/* The light look. A kid's pick, not the operating system's, so it is\n")

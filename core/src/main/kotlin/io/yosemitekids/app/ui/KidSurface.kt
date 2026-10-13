@@ -263,6 +263,27 @@ object KidSurface {
                 "absent while resting, as the phone's pill is: a refusal is said in words, not counted."
         ),
         KidSurfaceDef(
+            id = "picker",
+            title = KidWords.WHO_IS_WATCHING,
+            kind = SurfaceKind.SCREEN,
+            rules = listOf("KidWords.letMeIn"),
+            route = "/kids",
+            webReady = true,
+            why = "One row of faces, each KidGeometry.PICKER_FACE across on the kid's own colour, " +
+                "PICKER_GAP apart, on every face. The browser lists only the children with a web " +
+                "password, because /kid/kids answers anyone on the LAN before any credential; every " +
+                "other child gets KidWords.letMeIn's sentence, which names no machine and is the " +
+                "same whether or not anyone is missing, so it leaks no count. No minutes under a " +
+                "face, for the same reason. A typed password where a device asks first for the " +
+                "direction code (and offers the password after), because the code is a remote's " +
+                "gesture and a tablet has a keyboard. The " +
+                "faces are the system's emoji, where the APK bundles its own art for the avatars: " +
+                "a browser has only the fonts the device ships.",
+            tvWhy = "The same row at ten feet, first focus on the first kid; the picked face is the " +
+                "focused one, ringed by the focus highlight at the width the browser's picked ring " +
+                "draws (KidGeometry.PICKER_RING)."
+        ),
+        KidSurfaceDef(
             id = "home",
             title = "Home",
             kind = SurfaceKind.SCREEN,
@@ -273,7 +294,10 @@ object KidSurface {
             why = "A pinned card's play circle plays the channel's newest video this child has not " +
                 "finished (KidHome.newestToPlay, which the hub sends as pin.play) and the rest of the " +
                 "card opens the channel, on every face. The browser's pinned card has the play disc " +
-                "and no hold: a pin's heart lives on its channel tile.",
+                "and no hold: a pin's heart lives on its channel tile. The feed below is one card a row under " +
+                "KidGeometry.FEED_ONE_UP_BELOW and tiles at least FEED_MIN_WIDTH wide above it, on the " +
+                "phone and in the browser alike; the browser's rule is generated into kid-tokens.css, " +
+                "because a media query cannot read a custom property.",
             tvWhy = "Same shelves, same order (homeSections), drawn as a LazyColumn with the feed " +
                 "three across beside the rail, where the phone draws one LazyVerticalGrid and the " +
                 "hero is a static row rather than a carousel: a D-pad walks rows, a thumb scrolls a " +

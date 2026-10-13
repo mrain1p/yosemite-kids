@@ -69,15 +69,27 @@
     font-size: var(--yk-font-body-large-size);
     line-height: var(--yk-font-body-large-line);
     -webkit-text-size-adjust: 100%;
-    /* The wash: the kid's colour poured in from the top and gone by halfway,
-       exactly as Modifier.kidBackdrop draws it on Android. Inert until the
-       theme sets --yk-surface-tint, which only "My colour" does. */
+    /* The wash: the light in the room, two soft corners and a floor, at the
+       strength and reach Modifier.kidBackdrop draws on Android - KidWash's
+       numbers, the colours from the kid's theme and the reach from
+       kid-tokens.css. Inert until the theme sends --yk-wash-*, which only
+       "My colour" does. It used to pour the raw colour in at full strength,
+       which was a band across a phone and a dark arch at 1024px.
+       iOS ignores background-attachment: fixed, harmlessly: the wash then
+       scrolls with the page instead of staying put. */
     background-image:
-      radial-gradient(120% 60% at 0% 0%, var(--yk-surface-tint, transparent), transparent 60%),
-      radial-gradient(120% 60% at 100% 0%, var(--yk-surface-tint, transparent), transparent 60%);
+      radial-gradient(circle var(--yk-wash-left-reach) at 0 0, var(--yk-wash-left, transparent), transparent),
+      radial-gradient(circle var(--yk-wash-right-reach) at 100% var(--yk-wash-right-drop), var(--yk-wash-right, transparent), transparent),
+      linear-gradient(to bottom, transparent var(--yk-wash-floor-from), var(--yk-wash-floor, transparent));
     background-attachment: fixed;
     min-height: 100vh;
   }
+
+  /* The page is at least the screen tall and the shelves take what is left,
+     so the tabs sit at the bottom of a short page instead of floating in the
+     middle of it (sticky inside a box that ended halfway down). */
+  #app { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  #app > main { flex: 1; }
 
   /* Today's screen time. Every length is a KidGeometry token (guard 63), and
      no signal colour: a day that is fully spent is a fact, not a failure, and
@@ -121,37 +133,55 @@
 
   /* --- chrome ------------------------------------------------------- */
 
-  header.bar {
+  /* The phone's top bar, in its order and from its numbers (KidGeometry's
+     HEADER_* and MARK_*): the mark, the name, the time pill, the buttons and
+     the kid's face. */
+  .bar {
     position: sticky;
     top: 0;
     z-index: 5;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
-    padding-top: max(10px, env(safe-area-inset-top));
+    gap: var(--yk-header-gap);
+    padding: var(--yk-header-gap) var(--yk-page-gutter);
+    padding-top: max(var(--yk-header-gap), env(safe-area-inset-top));
     border-bottom: 1px solid var(--yk-outline-variant);
     /* Transparent over the wash, blurred so a card scrolling under it stays
        out of the way of the child's name. A solid bar here cut the kid's
        colour off in a hard line an inch down the page, which the app does not
-       do: its top bar sits over the same backdrop. */
+       do: its top bar sits over the same backdrop. Blur only: a saturate()
+       on top amplified the wash into the band it was. The radius is in em
+       because it is this page's own effect, not a shape the phone draws. */
     background: transparent;
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
-    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(1em);
+    backdrop-filter: blur(1em);
   }
   /* Where the browser cannot blur, the bar goes back to being a bar. The hard
      edge is the lesser failure: unreadable is not a trade. */
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    header.bar { background: var(--yk-surface-container); }
+    .bar { background: var(--yk-surface-container); }
   }
-  .avatar {
-    width: 40px; height: 40px;
-    border-radius: 50%;
+  /* The launcher tile at header scale, the app's AppMarkTile: the action
+     colour and IconSet's "mark", the one piece of branding a child sees. */
+  .mark {
     display: grid; place-items: center;
-    font-size: 22px; line-height: 1;
-    background: var(--yk-secondary-container);
-    color: var(--yk-on-secondary-container);
     flex: 0 0 auto;
+    width: var(--yk-mark-size); height: var(--yk-mark-size);
+    border-radius: var(--yk-mark-radius);
+    background: var(--yk-action);
+    color: var(--yk-on-action);
+  }
+  .mark .icon { width: 100%; height: 100%; }
+  /* The kid's face, on their own colour in every look, as the phone's
+     ProfileAvatar draws it. */
+  .face {
+    display: grid; place-items: center;
+    flex: 0 0 auto;
+    width: var(--yk-header-face); height: var(--yk-header-face);
+    border-radius: 50%;
+    background: var(--kid, var(--yk-secondary-container));
+    color: var(--yk-on-secondary-container);
+    font-size: calc(var(--yk-header-face) * 0.5); line-height: 1;
   }
   .who {
     font-size: var(--yk-font-title-medium-size);
@@ -200,15 +230,18 @@
   .pill.low { background: var(--yk-background); border-color: var(--yk-time-warning); }
   .pill.low .amt { color: var(--yk-time-warning); }
 
+  /* A circle in the header, the phone's search circle: drawn at
+     HEADER_BUTTON, the icon in it at HEADER_ICON. */
   .icon-btn {
-    width: 44px; height: 44px;
+    width: var(--yk-header-button); height: var(--yk-header-button);
+    padding: 0;
     border-radius: 50%;
     display: grid; place-items: center;
-    font-size: 20px;
-    background: var(--yk-surface-container-highest);
+    background: var(--yk-surface-container-high);
     color: var(--yk-on-surface);
     flex: 0 0 auto;
   }
+  .icon-btn .icon { width: var(--yk-header-icon); height: var(--yk-header-icon); }
 
   main { padding: 0 0 40px; }
 
@@ -261,6 +294,11 @@
     row-gap: var(--yk-grid-gap-y);
     padding: 0 var(--yk-page-gutter);
   }
+  /* The home feed: one card a row on a phone, tiles above, as PhoneHomeGrid
+     lays it. The breakpoint is KidGeometry's, written into kid-tokens.css by
+     the generator, because a media query cannot read a custom property and a
+     number stated here would be the second copy (guard 63(d)). */
+  .grid.feed { grid-template-columns: var(--yk-feed-columns); }
 
   /* --- cards --------------------------------------------------------- */
 
@@ -579,7 +617,7 @@
     background: var(--yk-surface-container-high);
     color: var(--yk-action);
   }
-  nav.tabs .icon { width: 1.5em; height: 1.5em; }
+  nav.tabs .icon { width: var(--yk-tab-icon); height: var(--yk-tab-icon); }
 
   /* --- states -------------------------------------------------------- */
 
@@ -624,7 +662,7 @@
 
   /* --- the claim screen ---------------------------------------------- */
 
-  #claim { max-width: 26rem; margin: 12vh auto 0; padding: 0 24px; text-align: center; }
+  #claim { max-width: 40rem; margin: 12vh auto 0; padding: 0 24px; text-align: center; }
   #claim h1 {
     font-size: var(--yk-font-headline-small-size);
     line-height: var(--yk-font-headline-small-line);
@@ -632,21 +670,32 @@
   }
   #claim p { color: var(--yk-on-surface-variant); }
   #claim .row { display: flex; gap: 10px; justify-content: center; margin: 20px 0 12px; }
-  /* The avatars a child may sign in as: big enough for a small finger, and
-     the picked one lifts on the action colour so "which one am I" is never
-     a question. */
-  .who { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin: 18px 0 6px; }
-  .whoTile {
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-    width: 96px; padding: 12px 6px;
-    border-radius: 18px;
-    border: 2px solid transparent;
-    background: var(--yk-surface-container-high);
+  /* The faces a child may sign in as: the phone's picker row, from the same
+     KidGeometry numbers (PICKER_*), each face on the kid's own colour. The
+     picked one is ringed in the action colour, the width of the television's
+     focus ring, so "which one am I" is never a question. */
+  .who-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--yk-picker-gap); margin-top: var(--yk-picker-gap); }
+  .who-tile {
+    display: flex; flex-direction: column; align-items: center;
+    padding: var(--yk-picker-pad);
+    border-radius: var(--yk-card-radius);
+    outline: var(--yk-picker-ring) solid transparent;
     color: var(--yk-on-surface);
   }
-  .whoTile.picked { border-color: var(--yk-action); background: var(--yk-surface-container-highest); }
-  .whoFace { font-size: 40px; line-height: 1; }
-  .whoName { font-weight: 600; font-size: var(--yk-font-label-large-size); }
+  .who-tile.picked { outline-color: var(--yk-action); }
+  .who-face {
+    display: grid; place-items: center;
+    width: var(--yk-picker-face); height: var(--yk-picker-face);
+    border-radius: 50%;
+    background: var(--kid, var(--yk-secondary-container));
+    font-size: calc(var(--yk-picker-face) * 0.5); line-height: 1;
+  }
+  .who-name {
+    margin-top: 10px;
+    font-size: var(--yk-font-title-medium-size);
+    line-height: var(--yk-font-title-medium-line);
+    font-weight: var(--yk-font-title-medium-weight, 500);
+  }
   #password {
     width: 11em;
     padding: 12px 14px;
@@ -663,13 +712,6 @@
     color: var(--yk-on-action);
     font-weight: 600;
   }
-
-  /* A tablet held sideways is the common case; keep the rails from becoming
-     one enormous card each. */
-  @media (min-width: 700px) {
-    .rail .card { width: 240px; }
-    .grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-  }
 </style>
 </head>
 <body>
@@ -677,28 +719,29 @@
 <!--
   The sign-in screen. Two ways in and no code box: a grown-up's QR (the
   console's URL lands here with ?c= and is redeemed before this is even
-  shown), or the child's own avatar and password. The avatars come from
+  shown), or the child's own face and password. The faces come from
   /kid/kids - only children with a password set - so a family that signs in
   by QR alone sees the one sentence and nothing to tap.
 -->
-<section id="claim" hidden>
-  <h1>Who's watching?</h1>
-  <div id="whoGrid" class="who"></div>
+<section id="claim" data-surface="picker" hidden>
+  <h1 id="claimTitle">Who's watching?</h1>
+  <div id="whoGrid" class="who-grid"></div>
   <form id="whoForm" class="row" hidden autocomplete="off">
     <input id="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="Your password">
     <button class="go" id="go" type="submit">Watch</button>
   </form>
   <p id="claimWhy"></p>
-  <p id="claimHint">Or ask a grown-up to show you the code on the hub.</p>
+  <p id="claimHint"></p>
 </section>
 
 <div id="app" hidden>
   <header class="bar">
     <button class="icon-btn" id="back" hidden aria-label="Back"><span class="icon" style="--i: var(--yk-icon-back)"></span></button>
-    <div class="avatar" id="avatar"></div>
+    <span class="mark" aria-hidden="true"><span class="icon" style="--i: var(--yk-icon-mark)"></span></span>
     <div class="who" id="who"></div>
     <span class="pill" id="time" role="timer" hidden><span class="amt" aria-hidden="true"><span class="dot"></span><span id="timeAmount"></span></span><span class="clk" id="timeClock" aria-hidden="true"></span></span>
     <button class="icon-btn" id="look" aria-label="Change the colors"></button>
+    <span class="face" id="kidFace" aria-hidden="true"></span>
   </header>
 
   <!--
@@ -1111,8 +1154,8 @@
     return r;
   }
 
-  function grid(videos) {
-    var g = el("div", "grid");
+  function grid(videos, extraClass) {
+    var g = el("div", extraClass ? "grid " + extraClass : "grid");
     for (var i = 0; i < videos.length; i++) g.appendChild(videoCard(videos[i]));
     return g;
   }
@@ -1168,7 +1211,7 @@
       } else if (section.id === "suggested" && home.suggested.length) {
         node = rail(home.suggested, videoCard);
       } else if (section.id === "videos" && home.videos.length) {
-        node = grid(home.videos);
+        node = grid(home.videos, "feed");
       } else if (section.id === "history" && home.history.length) {
         node = rail(home.history, videoCard);
       } else if (home.custom && home.custom[section.id] && home.custom[section.id].videos.length) {
@@ -2067,7 +2110,9 @@
       if (!home) return;
       state.home = home;
       applyLook(state.look || savedLook());
-      document.getElementById("avatar").textContent = (home.kid && home.kid.avatar) || "";
+      var face = document.getElementById("kidFace");
+      face.textContent = (home.kid && home.kid.avatar) || "";
+      if (home.kid && home.kid.tint) face.style.setProperty("--kid", home.kid.tint);
       document.getElementById("who").textContent = (home.kid && home.kid.name) || "";
       showTime(home.time, home.pill);
       document.getElementById("claim").hidden = true;
@@ -2226,10 +2271,17 @@
           why.textContent = b.say || ("Too many tries. Wait " + (b.retryAfter || 60) + " seconds.");
         });
       }
+      if (r.status === 409) {
+        // The hub's sentence for the refusal (KidWords.claimRefused), the
+        // one the picker uses; `said` only covers a hub that sent none.
+        return r.json().then(function (b) { why.textContent = (b && b.say) || said; });
+      }
       why.textContent = said;
     }).catch(function () {
       showClaim();
-      why.textContent = "The hub did not answer.";
+      // The one sentence this page writes for itself: nothing answered, so
+      // there is no hub sentence to draw. It names no machine.
+      why.textContent = "Nothing answered. Try again.";
     });
   }
 
@@ -2254,15 +2306,16 @@
         list.forEach(function (k) {
           var b = document.createElement("button");
           b.type = "button";
-          b.className = "whoTile" + (k.id === whoIs ? " picked" : "");
+          b.className = "who-tile" + (k.id === whoIs ? " picked" : "");
           // A stable handle for the browser smoke test, which signs in the way
           // a family does rather than by poking at the routes underneath.
           b.dataset.kid = k.id;
           var face = document.createElement("span");
-          face.className = "whoFace";
+          face.className = "who-face";
           face.textContent = k.avatar || "";
+          if (k.tint) face.style.setProperty("--kid", k.tint);
           var name = document.createElement("span");
-          name.className = "whoName";
+          name.className = "who-name";
           name.textContent = k.name || "";
           b.appendChild(face);
           b.appendChild(name);
@@ -2273,11 +2326,12 @@
           grid.appendChild(b);
         });
         form.hidden = !whoIs;
+        // The words are the hub's (KidWords): the title the phone's picker
+        // draws, and one fixed sentence for whoever is not listed.
+        if (j && j.title) document.getElementById("claimTitle").textContent = j.title;
         var hint = document.getElementById("claimHint");
         hint.hidden = list.length > 0 && !!whoIs;
-        hint.textContent = list.length
-          ? "Or ask a grown-up to show you the code on the hub."
-          : "Ask a grown-up to show you the code on the hub.";
+        hint.textContent = (j && j.hint) || "";
       });
   }
 
@@ -2434,7 +2488,7 @@
 
   var scanned = codeFromUrl();
   if (scanned) {
-    redeem({ code: scanned }, "That code did not work. Ask for a new one.");
+    redeem({ code: scanned }, "That code did not work. Ask a grown-up for a new one.");
   } else {
     loadHome().catch(function (e) { showTrouble(sayOf(e)); });
   }

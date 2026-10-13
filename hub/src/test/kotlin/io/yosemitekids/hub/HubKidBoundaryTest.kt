@@ -200,11 +200,40 @@ class HubKidBoundaryTest {
     }
 
     @Test
+    fun `the sign-in screen says who is watching and tells the rest who can let them in`() {
+        // Nobody listed: the one sentence, naming no machine.
+        val none = JSONObject(call("/kid/kids").second)
+        assertEquals(KidWords.WHO_IS_WATCHING, none.getString("title"))
+        assertEquals(KidWords.letMeIn(false), none.getString("hint"))
+        assertEquals(0, none.getJSONArray("kids").length())
+
+        // Leo has a password, Sam does not: Sam is still absent, and the hint
+        // is the same sentence it would be if nobody were missing.
+        seed("Sam", "k2")
+        setPassword("otter")
+        val one = JSONObject(call("/kid/kids").second)
+        assertEquals(KidWords.letMeIn(true), one.getString("hint"))
+        val kids = one.getJSONArray("kids")
+        assertEquals(1, kids.length())
+        assertEquals("Leo", kids.getJSONObject(0).getString("name"))
+        val leo = store.load().profile(kidId)!!
+        assertEquals(io.yosemitekids.app.ui.Argb.css(leo.colorArgb.toInt()), kids.getJSONObject(0).getString("tint"))
+    }
+
+    @Test
+    fun `the page's own title is the picker's words`() {
+        val page = javaClass.getResource("/web/kid.html")!!.readText()
+        assertTrue("kid.html no longer says ${KidWords.WHO_IS_WATCHING}", KidWords.WHO_IS_WATCHING in page)
+    }
+
+    @Test
     fun `the right password lets a browser in as that kid and the wrong one does not`() {
         setPassword("otter")
         val wrong = post("/kid/claim", JSONObject().put("kid", kidId).put("password", "badger").toString())
         assertEquals(409, wrong.responseCode)
-        assertEquals("WRONG_PASSWORD", JSONObject(wrong.body()).getString("refused"))
+        val refused = JSONObject(wrong.body())
+        assertEquals("WRONG_PASSWORD", refused.getString("refused"))
+        assertEquals(KidWords.claimRefused("WRONG_PASSWORD"), refused.getString("say"))
         assertNull(wrong.getHeaderField("Set-Cookie"))
 
         val right = post("/kid/claim", JSONObject().put("kid", kidId).put("password", "otter").toString())
