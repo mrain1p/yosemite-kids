@@ -112,6 +112,9 @@ try {
   );
   const channelCards = await page.locator("#main .card.chan").count();
   check("the channels tab draws the family's channels", channelCards > 0, `${channelCards}`);
+  // The browser's one way to Surprise, as on the phone: the card that leads the tab.
+  const surprise = await page.locator('#main [data-surface="surprise"]').count();
+  check("the channels tab leads with the Surprise card", surprise === 1, `${surprise}`);
 
   // --- a channel page ----------------------------------------------------
   await page.locator("#main .card.chan").first().click();
@@ -129,9 +132,21 @@ try {
   const youText = await page.locator("#main").innerText();
   check("the You tab draws its shelves", youText.length > 0);
 
+  // --- the kid's corner --------------------------------------------------
+  // The face opens the theme sheet; its three looks are KidWords.THEMES.
+  await page.click("#kidFace");
+  await page.waitForSelector("#kid-corner[open]", { timeout: 5000 });
+  const looks = await page.locator("#kid-corner #cornerLooks .chip").count();
+  check("the kid's face opens the theme sheet with three looks", looks === 3, `${looks} chips`);
+  await page.click("#cornerClose");
+
   // --- search ------------------------------------------------------------
+  // A header button opens the search page, as on the phone; the box is
+  // hidden everywhere else.
   await page.click("#tab-home");
   await page.waitForTimeout(400);
+  await page.click("#search");
+  await page.waitForSelector("#searchrow:not([hidden])", { timeout: 5000 });
   await page.fill("#q", "otters");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(1200);

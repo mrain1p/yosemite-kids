@@ -76,11 +76,8 @@ const val THEME_LIGHT = "light"
 const val THEME_COLOR = "color"
 val KID_THEMES = listOf(THEME_DARK, THEME_LIGHT, THEME_COLOR)
 
-fun themeLabel(theme: String): String = when (theme) {
-    THEME_LIGHT -> "Light"
-    THEME_COLOR -> "My color"
-    else -> "Dark"
-}
+/** The chip's word, KidWords' own: the browser's kid corner draws the same three. ThemeIdsTest pins the ids. */
+fun themeLabel(theme: String): String = KidWords.themeLabel(theme)
 
 /**
  * The daylight version of the same brand: paper surfaces, the teal kept for

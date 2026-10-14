@@ -618,6 +618,18 @@ object KidGeometry {
     const val CHANNEL_COLUMN = 88
     const val CHANNEL_TILE_RADIUS = 16
 
+    /**
+     * The Surprise card that leads the Channels tab (SurpriseCard on the
+     * phone and the television, `.card.special` in the browser): a raised row
+     * [SURPRISE_RADIUS] round with [SURPRISE_PAD] inside it, and its action
+     * tile [SURPRISE_ART] square at [SURPRISE_ART_RADIUS]. Numbers here
+     * because the browser draws the same card since 10.11.
+     */
+    const val SURPRISE_ART = 52
+    const val SURPRISE_ART_RADIUS = 14
+    const val SURPRISE_RADIUS = 18
+    const val SURPRISE_PAD = 14
+
     /** A bottom tab's icon. Small on purpose: any larger it out-shouted the selected tab. */
     const val TAB_ICON = 19
 
@@ -692,6 +704,10 @@ object KidGeometry {
         "channel-art-radius" to CHANNEL_ART_RADIUS,
         "channel-column" to CHANNEL_COLUMN,
         "channel-tile-radius" to CHANNEL_TILE_RADIUS,
+        "surprise-art" to SURPRISE_ART,
+        "surprise-art-radius" to SURPRISE_ART_RADIUS,
+        "surprise-radius" to SURPRISE_RADIUS,
+        "surprise-pad" to SURPRISE_PAD,
         "tab-icon" to TAB_ICON
     )
 }

@@ -299,9 +299,17 @@ internal fun ChannelArt(
         modifier
             .size(size)
             .clip(RoundedCornerShape(radius))
-            .background(fallback)
+            .background(fallback),
+        contentAlignment = Alignment.Center
     ) {
-        if (url != null) PosterImage(url, name, Modifier.fillMaxSize())
+        // No picture yet: the channel's letter (channelInitial in :core), the
+        // one the browser's tile and the home rail's chip wear too.
+        if (url.isNullOrBlank()) Text(
+            channelInitial(name),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        ) else PosterImage(url, name, Modifier.fillMaxSize())
     }
 }
 

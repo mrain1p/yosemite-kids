@@ -390,6 +390,10 @@ object KidSurface {
             route = "/you",
             caps = listOf(ROW_PREVIEW, YOU_PAGE_MAX),
             webReady = true,
+            why = "No chip strip on any face: the phone removed its four shelf chips as noise " +
+                "(YouScreen) and the browser followed; each shelf header's See all is the control, " +
+                "in the place it acts on. The blocked-times card leads, where the phone's " +
+                "BlockedWindowsCard sits.",
             tvWhy = "Reached from the rail (TvNavRail.RailStop) rather than a bottom tab; the " +
                 "shelves and their order are YOU_SHELVES on every face."
         ),
@@ -470,7 +474,7 @@ object KidSurface {
             title = "Channels",
             kind = SurfaceKind.SCREEN,
             screen = "Channels",
-            rules = listOf("orderChannels", "KidHome.standing"),
+            rules = listOf("orderChannels", "KidHome.standing", "channelInitial"),
             route = "/channels",
             webReady = true,
             why = "Two of the app's six sorts are absent and that is deliberate: Most watched needs open counts the hub does not keep, and Just added needs the phone's first-seen ledger. Latest video arrived with 1.9.0, when the index started keeping publishedAt (roadmap 2M). SearchOrder set the precedent - a chip that sorts by an all-equal key is worse than no chip. " +
@@ -480,7 +484,11 @@ object KidSurface {
                 "\"N channels\" is every channel this child can see, pinned ones included, said only " +
                 "once nothing is still settling (KidHome.tally) - so the number never moves. The " +
                 "pinned row repeats channels the list also holds, on every face, because the list " +
-                "is every channel.",
+                "is every channel. Square art on every face, and a channel with no picture wears " +
+                "channelInitial on its square rather than a blank one. The browser draws the grid " +
+                "at every width (the television's TvChannelsGrid shape), where the phone lists " +
+                "rounded tiles with shelves, because a tablet is the browser's common case and a " +
+                "grid fills it. The Surprise card leads the tab on every face.",
             tvWhy = "A rail stop rather than a bottom tab, and a grid of large tiles for ten feet " +
                 "(TvChannelsGrid) where the phone lists rounded tiles with shelves " +
                 "(PhoneChannelsList). Same channels, same orderChannels."
@@ -497,7 +505,9 @@ object KidSurface {
                 "kid's recents on the device (SearchHistoryStore) and the browser's live on the " +
                 "hub per kid (HubKidSearches), both through RecentSearches in :core; the chips are " +
                 "SearchOrder.label on every face. The browser searches as you type, so a search " +
-                "joins the recents only when Enter or a chip says the child meant it.",
+                "joins the recents only when Enter or a chip says the child meant it. Reached from a " +
+                "header button on the phone and in the browser, because search is a task, not a " +
+                "place; the box shows only on the search page and its results.",
             tvWhy = "A rail stop with the system's on-screen keyboard; the phone has the mic. Same " +
                 "recents, same SearchOrder."
         ),
@@ -511,7 +521,26 @@ object KidSurface {
             webReady = true,
             why = "Seeded on both faces, so a mix holds still for a sitting. The faces share the " +
                 "rule, not the mix: a device draws from its own cached pages and the browser from " +
-                "the whole index."
+                "the whole index. Reached from the card that leads the Channels tab on the phone and " +
+                "in the browser, worded by KidWords.SURPRISE_LINE.",
+            tvWhy = "The first cell of the channels grid, so the d-pad never leaves the grid to find it."
+        ),
+        KidSurfaceDef(
+            id = "kid-corner",
+            title = KidWords.THEME_HEADING,
+            kind = SurfaceKind.DIALOG,
+            rules = listOf("KidWords.themeLabel"),
+            route = "/home",
+            webReady = true,
+            why = "Behind the kid's face in the header on both faces, and the theme is per viewer " +
+                "on both (KidPrefs on a device, localStorage in a browser), with KidWords.THEMES' " +
+                "three looks and labels. The phone's ProfileHub also switches who is watching, " +
+                "restyles the avatar and opens the locked parent settings; the browser's carries " +
+                "the theme only, because a browser is let in for one child by a grown-up's QR or " +
+                "that child's password, and parent settings are the console, which a child's page " +
+                "must never reach (guards 57 and 59).",
+            tvWhy = "The avatar opens the same rows as a dialog in the middle of the screen " +
+                "(ProfileHubDialog) instead of a sheet, plain focusable buttons a remote walks."
         ),
         KidSurfaceDef(
             id = "playlists",

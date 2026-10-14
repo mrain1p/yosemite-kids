@@ -680,6 +680,14 @@ internal fun ChannelChip(
                         modifier = Modifier.size(art * 0.47f)
                     )
                     emoji != null -> Text(emoji, fontSize = TextUnit(30f, TextUnitType.Sp))
+                    // No picture yet (the crawl has not reached it): its letter on the
+                    // tinted square, channelInitial in :core, as the browser draws it.
+                    avatarUrl.isNullOrBlank() -> Text(
+                        channelInitial(name),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     else -> PosterImage(avatarUrl, name, Modifier.fillMaxSize())
                 }
             }

@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -283,7 +284,25 @@ private fun ChannelTile(
         Column {
             // Full-bleed cover, video-tile style (1:1 — avatars are square).
             Box {
-                PosterImage(
+                if (channel.avatarUrl.isNullOrBlank()) {
+                    // No picture yet: the channel's letter on the square
+                    // (channelInitial in :core), as the phone's chip and the
+                    // browser's tile draw it, rather than a blank block.
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Text(
+                            channelInitial(channel.name),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else PosterImage(
                     url = channel.avatarUrl,
                     contentDescription = channel.name,
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f)

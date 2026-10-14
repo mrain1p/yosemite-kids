@@ -164,4 +164,14 @@ class KidWordsTest {
         assertEquals(KidWords.letMeIn(false), KidWords.claimRefused("TOO_MANY_BROWSERS"))
         assertEquals("Who's watching?", KidWords.WHO_IS_WATCHING)
     }
+
+    @Test
+    fun `the three looks are one list, and an unknown one is the dark ground`() {
+        // The phone's chips, the browser's sheet and the hub's /kid/home all
+        // read KidWords.THEMES; US spelling on screen, so "My color".
+        assertEquals(listOf("dark", "light", "color"), KidWords.THEMES.map { it.first })
+        assertEquals("My color", KidWords.themeLabel("color"))
+        assertEquals("Dark", KidWords.themeLabel("colour"))
+        assertEquals("Theme", KidWords.THEME_HEADING)
+    }
 }

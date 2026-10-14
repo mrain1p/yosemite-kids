@@ -132,7 +132,7 @@ private fun HubRows(
         // rather than buried in the parent's settings — it is theirs.
         if (onTheme != null) {
             Text(
-                "Theme",
+                KidWords.THEME_HEADING,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 12.dp, top = 4.dp)

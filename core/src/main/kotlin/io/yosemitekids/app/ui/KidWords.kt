@@ -366,4 +366,27 @@ object KidWords {
     fun channelsLine(shown: Int, waiting: Int, fresh: Int): String =
         (if (waiting > 0) moreLoading(waiting) else channels(shown)) +
             (if (fresh > 0) " · $fresh with new videos" else "")
+
+    // --- Surprise me -----------------------------------------------------
+
+    /**
+     * Under "Surprise me" on the card that leads the Channels tab, on the
+     * phone and in the browser: what the card does, before a child presses it.
+     */
+    const val SURPRISE_LINE = "A mix from all your channels"
+
+    // --- the kid's corner ------------------------------------------------
+    //
+    // Behind the kid's face in the header: the look of the whole app, which
+    // is theirs to pick. The ids are the phone's KidPrefs values and the
+    // browser's stored choice; the labels are what both draw on the chips.
+
+    /** Over the theme chips, in the phone's sheet and the browser's. */
+    const val THEME_HEADING = "Theme"
+
+    /** The three looks, in the order every face offers them. */
+    val THEMES: List<Pair<String, String>> = listOf("dark" to "Dark", "light" to "Light", "color" to "My color")
+
+    /** A look's chip label; an id nobody knows is the dark ground, as every face falls back. */
+    fun themeLabel(id: String): String = THEMES.firstOrNull { it.first == id }?.second ?: "Dark"
 }

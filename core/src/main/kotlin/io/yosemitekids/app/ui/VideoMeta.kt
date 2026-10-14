@@ -48,3 +48,25 @@ fun metaLine(channel: String, age: String?): String =
     listOf(channel, age)
         .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
         .joinToString(" · ")
+
+/**
+ * The letter a channel with no picture wears on its square: the first letter
+ * or digit of its name, upper-cased, or nothing for a name with neither.
+ *
+ * Every face draws it, so it is decided once. A channel the crawl has not
+ * reached yet has no art on the phone, the television or the tablet, and a
+ * blank grey square is three faces telling a child nothing; "S" for SciShow
+ * Kids is the tile still saying which one it is. Code points, not chars, so
+ * a name that opens on an emoji ("🐸 Frogs") skips the emoji whole instead
+ * of handing back half a surrogate pair; [Locale.ROOT] so the letter does
+ * not change with the device's language (a Turkish phone's "i").
+ */
+fun channelInitial(name: String): String {
+    var i = 0
+    while (i < name.length) {
+        val cp = name.codePointAt(i)
+        if (Character.isLetterOrDigit(cp)) return String(Character.toChars(cp)).uppercase(java.util.Locale.ROOT)
+        i += Character.charCount(cp)
+    }
+    return ""
+}
