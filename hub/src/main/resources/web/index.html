@@ -202,10 +202,11 @@
     box-shadow: 0 6px 18px rgba(0, 0, 0, .18); cursor: grabbing; }
   ul.rows > li.shifting { transition: transform .12s; }
   .movemenu { margin: 6px 0 0 54px; }
-  /* A kid's picture and colour, from the phone's own set (state.kidLook). */
+  /* A kid's picture and colour, from the phone's own set (state.kidLook). A
+     swatch is a tap target like any button here, so it is 44px (guard 74). */
   .looks { margin-top: 8px; }
   button.chip.avatar { font-size: 20px; line-height: 1.2; padding: 4px 9px; }
-  button.swatch { width: 32px; height: 32px; border-radius: 50%; padding: 0; cursor: pointer;
+  button.swatch { width: 44px; height: 44px; border-radius: 50%; padding: 0; cursor: pointer;
     border: 2px solid var(--line); }
   button.swatch[aria-pressed="true"] { outline: 3px solid var(--brand); outline-offset: 2px; }
   .grow { flex: 1; min-width: 0; }
@@ -1258,18 +1259,48 @@
   function words() { return state.words || {}; }
 
   /**
-   * A pause's row: its [heading] and its [stateText] as the hub words them
-   * (state.lines.pause), or what an idle switch will do.
+   * A pause's row, on the family card and on a kid's page: its [heading] and
+   * its [stateText] as the hub words them (state.lines.pause), and then the
+   * phone's two lengths or Resume. It was a switch that could only mean
+   * midnight, so the console could not do what the phone's dialog does.
+   *
+   * Each posts /api/pause ([kidId] absent for everyone), never a patch of the
+   * limits: the open-ended pause is Long.MAX_VALUE, which this language
+   * cannot hold, so it travels by name ({open: true}) as a device's pause
+   * does, and this page reads and writes no pausedUntil of a kid's or the
+   * family's (guard 100). [note] says why an idle row does not mean the kid
+   * can watch.
    */
-  function pauseRow(heading, stateText, commit) {
+  function pauseRow(heading, stateText, kidId, note) {
     var row = el("div", "ctl");
     row.dataset.control = "rules-pause";
-    row.appendChild(toggleRow(
-      heading,
-      stateText || words().pauseIdle,
-      !!stateText,
-      function (on) { return commit(on ? endOfTodayLocal() : null); }
-    ));
+    row.appendChild(el("div", "name", heading || ""));
+    row.appendChild(el("div", "sub", stateText || words().pauseIdle || ""));
+    if (note) row.appendChild(el("div", "sub", note));
+    function send(body) {
+      if (kidId) body.kid = kidId;
+      return api("/api/pause", body).then(function (r) {
+        // BAD_UNTIL is this browser's clock a day and a half off the hub's.
+        if (r && r.paused === false) throw new Error("This browser's clock and the hub's disagree by more than a day, so nothing was paused.");
+        flashSaved();
+        return refresh();
+      });
+    }
+    var acts = el("div", "line");
+    acts.style.marginTop = "8px";
+    if (stateText) {
+      acts.appendChild(button(words().pauseResume || "", "primary", function () {
+        return send({ resume: true });
+      }));
+    } else {
+      acts.appendChild(button(words().pauseTonight || "", "primary", function () {
+        return send({ until: endOfTodayLocal() });
+      }));
+      acts.appendChild(button(words().pauseOpen || "", "quiet", function () {
+        return send({ open: true });
+      }));
+    }
+    row.appendChild(acts);
     return row;
   }
 
@@ -1702,16 +1733,7 @@
     // pause and this one can both be on, and the later of the two wins.
     var fam = (lines().pause || {}).family || {};
     var everyone = card("Everyone at once", words().familyPauseHelp);
-    everyone.appendChild(pauseRow(
-      fam.heading,
-      fam.state,
-      function (until) {
-        var lim = Object.assign({}, cfg().limits || {});
-        delete lim.pausedOpen;
-        if (until === null) delete lim.pausedUntil; else lim.pausedUntil = until;
-        return patch({ limits: lim });
-      }
-    ));
+    everyone.appendChild(pauseRow(fam.heading, fam.state, null, null));
     out.appendChild(everyone);
 
     out.appendChild(feedCard(4));
@@ -2022,7 +2044,8 @@
     look.colors.forEach(function (c, i) {
       var b = el("button", "swatch");
       // ARGB as the phone stores it; the low three bytes are the colour.
-      b.style.background = "#" + ("00000" + (c % 16777216).toString(16)).slice(-6);
+      // (Bitwise ops keep the low 32 bits, which is all an ARGB holds.)
+      b.style.background = "rgb(" + ((c >> 16) & 255) + ", " + ((c >> 8) & 255) + ", " + (c & 255) + ")";
       b.setAttribute("aria-pressed", String(c === k.color));
       b.setAttribute("aria-label", "Color " + (i + 1) + " of " + look.colors.length);
       b.onclick = function () { b.disabled = true; saving(editKid({ color: c })); };
@@ -2074,12 +2097,12 @@
     tonight.appendChild(pauseRow(
       mine.heading,
       mine.own,
-      function (until) {
-        return patch({ profiles: withLimits(idx, function (lim) {
-          delete lim.pausedOpen;
-          if (until === null) delete lim.pausedUntil; else lim.pausedUntil = until;
-        }) });
-      }
+      k.id,
+      // Her own row is idle while everyone is paused, and Resume here would
+      // not let her watch: the family pause is lifted where it was set.
+      !mine.own && ((lines().pause || {}).family || {}).state
+        ? "Everyone is paused — turn it back on from the home page."
+        : null
     ));
     tonight.appendChild(grantRow(k.id, k.name));
     out.appendChild(tonight);
@@ -3364,9 +3387,11 @@
   function browsersCard() {
     var c = card(
       "Watch in a browser",
-      "A tablet or laptop can watch at this hub's kid address. Point it at the QR below " +
-        "and it is signed in as that kid - or set the kid a password on their page and they " +
-        "sign themselves in from \"Who's watching?\"."
+      // In the order a parent acts: the QR is made by the choice under this,
+      // so "the QR below" pointed at something not yet on the screen.
+      "A tablet or laptop can watch at this hub's kid address. Choose who it is for: a QR " +
+        "appears — point the tablet's camera at it and it is signed in as that kid. Or set " +
+        "the kid a password on their page and they sign themselves in from \"Who's watching?\"."
     );
 
     var where = el("p", "sub");
@@ -3456,10 +3481,16 @@
       var li = el("li");
       var line = el("div", "line");
       var box = el("div", "grow");
-      box.appendChild(el("div", "name", kid ? kid.name + "'s browser" : "A browser"));
-      box.appendChild(el("div", "sub", b.lastSeenAt
-        ? "last watched " + changeAge(b.lastSeenAt)
-        : "claimed " + changeAge(b.claimedAt) + ", has not watched yet"));
+      // Named by the screen the hub recorded at claim time (HubBrowsers.hintFrom),
+      // so two of one kid's screens are two names and a parent removes the
+      // right one; a row claimed before that is still "browser".
+      var what = b.device || "browser";
+      box.appendChild(el("div", "name", kid ? kid.name + "'s " + what : "A " + what));
+      box.appendChild(el("div", "sub", [
+        b.browser,
+        "since " + new Date(b.claimedAt).toLocaleDateString(),
+        b.lastSeenAt ? "last watched " + changeAge(b.lastSeenAt) : "has not watched yet"
+      ].filter(Boolean).join(" · ")));
       line.appendChild(box);
       line.appendChild(button("Remove", "quiet", function () {
         if (!window.confirm("Stop that browser watching?")) return Promise.resolve();

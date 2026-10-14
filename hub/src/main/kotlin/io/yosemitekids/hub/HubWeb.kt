@@ -346,6 +346,11 @@ object HubWeb {
                     .put("kid", it.kid)
                     .put("claimedAt", it.claimedAt)
                     .put("lastSeenAt", it.lastSeenAt)
+                    // Coarse words HubBrowsers chose at claim time, blank for
+                    // a row from before it did, so two of a kid's screens read
+                    // as two things and not as "browser" twice.
+                    .put("device", it.device)
+                    .put("browser", it.app)
             )
         }
 
@@ -1692,21 +1697,59 @@ object HubWeb {
         val device = tokens.devices().singleOrNull { deviceRef(it.token) == ref }
             ?: return Assigned.NO_SUCH_DEVICE
         val id = device.deviceId ?: return Assigned.NEVER_CALLED
-        val bounded = when {
-            until == null -> null
-            until == PAUSE_UNTIL_RESUMED -> until
-            until in 1..(now + PAUSE_MAX_AHEAD_MS) -> until
-            else -> return Assigned.BAD_UNTIL
-        }
+        if (!pauseInBounds(until, now)) return Assigned.BAD_UNTIL
         store.edit(who, now) { current ->
             // As the assignment does: what an older hub filed under the
             // enrolment token comes off with it.
             val cleared = current.devicePaused.withoutMisfiled(device.token) - id
             current.copy(
-                devicePaused = if (bounded == null) cleared else cleared + (id to bounded)
+                devicePaused = if (until == null) cleared else cleared + (id to until)
             )
         }
         return Assigned.OK
+    }
+
+    /**
+     * Every pause a browser can set, bounded one way: off (null), the named
+     * open-ended state, or an instant no further ahead than
+     * [PAUSE_MAX_AHEAD_MS]. A non-positive instant is out of bounds, never a
+     * resume: a page that meant "on" and sent garbage must not lift a pause.
+     */
+    private fun pauseInBounds(until: Long?, now: Long): Boolean =
+        until == null || until == PAUSE_UNTIL_RESUMED || until in 1..(now + PAUSE_MAX_AHEAD_MS)
+
+    /** What a kid's or the family's pause did, named like a device's. */
+    enum class Paused { OK, NO_SUCH_KID, BAD_UNTIL }
+
+    /**
+     * Turn a kid's watching off, or everyone's when [kidId] is null, until
+     * [until]: an instant (the parent's browser works out midnight, since this
+     * container reads no calendar), [PAUSE_UNTIL_RESUMED], or null to turn it
+     * back on.
+     *
+     * A route of its own rather than a patch of the limits, for the reason
+     * [pauseDevice] is one: the open-ended pause is Long.MAX_VALUE, which a
+     * browser cannot hold, so `POST /api/pause` takes it by name
+     * (`open: true`) and only this edits the one field. Nothing else in the
+     * limits travels, so a page a moment behind cannot put back a rule it
+     * drew before another parent changed it.
+     */
+    fun pauseKid(store: HubStore, who: String, now: Long, kidId: String?, until: Long?): Paused {
+        if (!pauseInBounds(until, now)) return Paused.BAD_UNTIL
+        var found = kidId == null
+        store.edit(who, now) { current ->
+            if (kidId == null) {
+                current.copy(limits = current.limits.copy(pausedUntilMillis = until))
+            } else {
+                found = current.profiles.any { it.id == kidId }
+                current.copy(
+                    profiles = current.profiles.map { p ->
+                        if (p.id != kidId) p else p.copy(limits = p.limits.copy(pausedUntilMillis = until))
+                    }
+                )
+            }
+        }
+        return if (found) Paused.OK else Paused.NO_SUCH_KID
     }
 
     /** What a mint did, so the page can say something true when it did nothing. */

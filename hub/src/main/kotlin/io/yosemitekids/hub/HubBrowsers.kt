@@ -61,7 +61,11 @@ class HubBrowsers(dataDir: File) {
         val token: String,
         val kid: String,
         val claimedAt: Long,
-        val lastSeenAt: Long = 0L
+        val lastSeenAt: Long = 0L,
+        /** What kind of screen, from [hintFrom]: "iPad", "Windows PC", or "". */
+        val device: String = "",
+        /** Which browser on it, from [hintFrom]: "Safari", "Chrome", or "". */
+        val app: String = ""
     ) {
         /** What the admin page names it by. Never the token: that is a bearer credential. */
         val ref: String get() = token.take(8)
@@ -129,6 +133,44 @@ class HubBrowsers(dataDir: File) {
          * otherwise rewrite this file for the length of every video.
          */
         const val SEEN_WRITE_INTERVAL_MS = 60 * 60 * 1000L
+
+        /**
+         * A coarse name for the screen a claim came from, and the browser on
+         * it, so the console can tell a parent "Ada's iPad" from "Ada's
+         * Windows PC" where it once listed two rows that both read "Ada's
+         * browser". Words from a fixed list, never the User-Agent itself: the
+         * raw string is a fingerprint, and this file needs only enough to
+         * tell two of one child's screens apart. "" when the string says
+         * nothing this list knows, and the console falls back to "browser".
+         *
+         * Order matters. An iPad on iPadOS asks for desktop pages and calls
+         * itself a Macintosh, so that answer is "Mac or iPad"; Edge and
+         * Samsung Internet both also say Chrome, and Chrome also says Safari.
+         */
+        fun hintFrom(userAgent: String?): Pair<String, String> {
+            val ua = userAgent.orEmpty().take(512)
+            val device = when {
+                "iPad" in ua -> "iPad"
+                "iPhone" in ua -> "iPhone"
+                "CrOS" in ua -> "Chromebook"
+                "SmartTV" in ua || "Tizen" in ua || "Web0S" in ua -> "TV"
+                "Android" in ua && "Mobile" in ua -> "Android phone"
+                "Android" in ua -> "Android tablet"
+                "Macintosh" in ua -> "Mac or iPad"
+                "Windows" in ua -> "Windows PC"
+                "Linux" in ua -> "Linux PC"
+                else -> ""
+            }
+            val app = when {
+                "Edg/" in ua || "EdgA/" in ua || "EdgiOS/" in ua -> "Edge"
+                "SamsungBrowser/" in ua -> "Samsung Internet"
+                "Firefox/" in ua || "FxiOS/" in ua -> "Firefox"
+                "Chrome/" in ua || "CriOS/" in ua -> "Chrome"
+                "Safari/" in ua -> "Safari"
+                else -> ""
+            }
+            return device to app
+        }
     }
 
     private fun read(): JSONObject = synchronized(lock) {
@@ -194,7 +236,7 @@ class HubBrowsers(dataDir: File) {
      * it resembles, for the reason `HubTokens.approve` gives: per-code tries
      * hand an attacker five guesses per outstanding code.
      */
-    fun claim(code: String, now: Long): Result<Claimed> = synchronized(lock) {
+    fun claim(code: String, now: Long, hint: Pair<String, String> = "" to ""): Result<Claimed> = synchronized(lock) {
         val root = read()
         val arr = root.optJSONArray("pending") ?: JSONArray()
         val wanted = code.trim().uppercase()
@@ -226,7 +268,7 @@ class HubBrowsers(dataDir: File) {
         // survived a refusal would be a code an attacker gets to keep trying
         // against a full list until somebody revokes something.
         root.put("pending", kept)   // the redeemed one is consumed
-        return admit(root, found.optString("kid"), now)
+        return admit(root, found.optString("kid"), now, hint)
     }
 
     /**
@@ -238,11 +280,11 @@ class HubBrowsers(dataDir: File) {
      * the cap. Which child a browser watches as is bound here and never
      * afterwards taken from a request (guard 60).
      */
-    fun admit(kid: String, now: Long): Result<Claimed> = synchronized(lock) {
-        admit(read(), kid, now)
+    fun admit(kid: String, now: Long, hint: Pair<String, String> = "" to ""): Result<Claimed> = synchronized(lock) {
+        admit(read(), kid, now, hint)
     }
 
-    private fun admit(root: JSONObject, kid: String, now: Long): Result<Claimed> {
+    private fun admit(root: JSONObject, kid: String, now: Long, hint: Pair<String, String>): Result<Claimed> {
         val live = liveBrowsers(root, now)
         if (live.length() >= MAX_BROWSERS) {
             root.put("browsers", live)
@@ -253,6 +295,7 @@ class HubBrowsers(dataDir: File) {
         live.put(
             JSONObject().put("token", token).put("kid", kid)
                 .put("claimedAt", now).put("lastSeenAt", 0L)
+                .put("device", hint.first).put("app", hint.second)
         )
         root.put("browsers", live)
         write(root)
@@ -314,7 +357,10 @@ class HubBrowsers(dataDir: File) {
                 write(root)
                 renewed = true
             }
-            return Seen(Browser(stored, b.optString("kid"), claimedAt, lastSeenAt), renewed)
+            return Seen(
+                Browser(stored, b.optString("kid"), claimedAt, lastSeenAt, b.optString("device"), b.optString("app")),
+                renewed
+            )
         }
         return null
     }
@@ -323,9 +369,12 @@ class HubBrowsers(dataDir: File) {
         val arr = read().optJSONArray("browsers") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             arr.optJSONObject(i)?.let {
+                // A row from before the hint was stored reads blank, and the
+                // console names it "browser" as it always did.
                 Browser(
                     it.optString("token"), it.optString("kid"),
-                    it.optLong("claimedAt"), it.optLong("lastSeenAt")
+                    it.optLong("claimedAt"), it.optLong("lastSeenAt"),
+                    it.optString("device"), it.optString("app")
                 )
             }
         }

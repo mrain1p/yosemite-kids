@@ -261,4 +261,39 @@ class HubBrowsersTest {
         assertTrue(b.watching(token, later)!!.renewed)
         assertNotEquals(T, b.watching(token, later)!!.browser.lastSeenAt)
     }
+    // --- telling two of one kid's screens apart ---------------------------
+
+    @Test
+    fun `a claim is named by the screen it came from, in a fixed vocabulary`() {
+        val ipad = "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
+        val windowsEdge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0"
+        val pixel = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        val galaxyTab = "Mozilla/5.0 (Linux; Android 13; SM-X200) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/24.0 Chrome/115.0.0.0 Safari/537.36"
+        val tizen = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/6.0 TV Safari/538.1"
+        val macFirefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14.4; rv:125.0) Gecko/20100101 Firefox/125.0"
+        assertEquals("iPad" to "Safari", HubBrowsers.hintFrom(ipad))
+        assertEquals("Windows PC" to "Edge", HubBrowsers.hintFrom(windowsEdge))
+        assertEquals("Android phone" to "Chrome", HubBrowsers.hintFrom(pixel))
+        assertEquals("Android tablet" to "Samsung Internet", HubBrowsers.hintFrom(galaxyTab))
+        assertEquals("TV", HubBrowsers.hintFrom(tizen).first)
+        // iPadOS asks for desktop pages and calls itself a Macintosh.
+        assertEquals("Mac or iPad" to "Firefox", HubBrowsers.hintFrom(macFirefox))
+        assertEquals("" to "", HubBrowsers.hintFrom(null))
+        assertEquals("" to "", HubBrowsers.hintFrom("curl/8.6.0"))
+    }
+
+    @Test
+    fun `the hint is stored beside the claim and the raw string is not`() {
+        val b = store()
+        val ua = "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Version/17.4 Mobile/15E148 Safari/604.1"
+        val code = b.mint(ADA, T)!!
+        b.claim(code, T, HubBrowsers.hintFrom(ua)).getOrThrow()
+        b.admit(BEN, T)
+        val rows = b.browsers().associateBy { it.kid }
+        assertEquals("iPad", rows.getValue(ADA).device)
+        assertEquals("Safari", rows.getValue(ADA).app)
+        assertEquals("a claim with no hint reads blank, as an old row does", "", rows.getValue(BEN).device)
+        val onDisk = java.io.File(tmp.root.listFiles()!!.single(), "browsers.json").readText()
+        assertFalse("the User-Agent is a fingerprint and is never written", "AppleWebKit" in onDisk)
+    }
 }

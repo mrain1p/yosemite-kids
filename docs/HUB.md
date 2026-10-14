@@ -343,9 +343,10 @@ Open `http://<host>:8765/` in a browser on the same network and sign in with
 your hub password — or, before you have set one, the admin token from the log.
 From there you can manage channels and blocked videos, rule on the videos the
 AI is holding back, see and remove devices (each with its kind and when it last
-called, to the hour), give a kid bonus minutes or turn
-watching off until midnight, set or change the password, and see what the hub
-holds.
+called, to the hour), give a kid bonus minutes, turn a kid's or everyone's
+watching off until midnight or until you turn it back on, see which screens
+are signed in to watch (named by kind, "Ada's iPad"), set or change the
+password, and see what the hub holds.
 
 It opens on a home page rather than a row of tabs: the kids at the top with
 what each one's rules currently say, two status tiles, then the settings

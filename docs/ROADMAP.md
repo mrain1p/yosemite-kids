@@ -1702,10 +1702,19 @@ protects, has a delete key, shows its d-pad cursor and hint only after a
 d-pad key, and offers "Forgot the PIN?" through the phone's own screen lock;
 the add sheet's rows have icon tiles, and the rate chips come from core's
 list with what they do said over them. The channel list also reads the tile
-cache once on its own, so a labelled channel shows its art. Still to come:
-the drag-handle reorder and Hide switches, and the console's half (its words
-from the same `SettingsLines`, the open-ended pause, the two-pane layout,
-browser names, the mark, token copy). Deliberately left: no PIN reset, since
+cache once on its own, so a labelled channel shows its art. Then (8c973c7,
+fdf7d6a, fc96611 and the console's pause commit): pins and home rows move
+by a drag handle on both faces, and a tap or long press on it opens Move to
+top / up / down, so a parent who cannot drag still reorders (guard 98); the
+Hide links are switches; the console draws the phone's sentences from
+`SettingsLines` as `/api/state`'s `lines` and `words` (guard 99), picks a
+kid's picture, colour and age from the phone's sets, offers only core's
+rates (the hub refuses others with BAD_RATE and keeps an age outside the
+range); a console edit no longer lifts an open-ended pause, the console
+sets one itself through `/api/pause` (guard 100), and claimed browsers are
+named by the screen they came from. Still to come: the two-pane layout on
+a wide screen, the mark on the sign-in pages, token copy and download.
+Deliberately left: no PIN reset, since
 wiping the PIN would mean wiping what it guards; "Forgot" offers the screen
 lock, or on a phone with none says to set one.
 

@@ -348,8 +348,12 @@ class HubKidServer(
         val body = readBody(ex) ?: return respond(ex, 413, "too large")
         val json = runCatching { JSONObject(body) }.getOrNull()
             ?: return respond(ex, 400, JSONObject().put("error", "bad request").toString())
+        // What kind of screen this is, in HubBrowsers' own coarse words, so
+        // the console can tell two of one child's screens apart. The header
+        // itself is never stored.
+        val hint = HubBrowsers.hintFrom(ex.requestHeaders.getFirst("User-Agent"))
         val outcome: Result<HubBrowsers.Claimed> = when {
-            json.has("code") -> browsers.claim(json.optString("code"), now())
+            json.has("code") -> browsers.claim(json.optString("code"), now(), hint)
             json.has("kid") -> {
                 // Bounded off the wire, like everything else here.
                 val kid = json.optString("kid").take(64)
@@ -370,7 +374,7 @@ class HubKidServer(
                 val lockKey = if (record != null) kid else NO_PASSWORD_KEY
                 when (val a = kidLock.attempt(lockKey) { io.yosemitekids.app.data.KidPassword.verify(record, password) }) {
                     is GuessLock.Attempt.Wait -> return tooManyTries(ex, a.seconds)
-                    GuessLock.Attempt.Open -> browsers.admit(kid, now())
+                    GuessLock.Attempt.Open -> browsers.admit(kid, now(), hint)
                     // The miss that closes the door says so at once, as the
                     // picker on a television does for the same lock. A 409
                     // here told the child the password was wrong and let them

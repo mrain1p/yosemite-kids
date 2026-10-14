@@ -1019,6 +1019,28 @@ class HubServer(
                     .put("why", outcome.name)
             }
 
+            // A kid's pause, or the family's with no kid named, as the device
+            // arm of /api/devices takes one: the open-ended pause by NAME
+            // (open: true), because PAUSE_UNTIL_RESUMED is Long.MAX_VALUE and
+            // a browser sends it back as a number that wraps negative; an
+            // instant for "until midnight", computed in the parent's browser;
+            // or resume. A body naming none of the three is a 400, and a
+            // non-positive until is BAD_UNTIL, never a resume.
+            "/api/pause" -> mutate(ex) { body ->
+                val until = when {
+                    body.optBoolean("open", false) -> PAUSE_UNTIL_RESUMED
+                    body.has("until") -> body.optLong("until", 0L).takeIf { it > 0L } ?: -1L
+                    body.optBoolean("resume", false) -> null
+                    else -> return@mutate null
+                }
+                val outcome = HubWeb.pauseKid(
+                    store, WHO, now(), body.optString("kid").take(64).ifEmpty { null }, until
+                )
+                JSONObject()
+                    .put("paused", outcome == HubWeb.Paused.OK)
+                    .put("why", outcome.name)
+            }
+
             // A ruling on one video, decided here by VideoRulings rather than
             // patched in as whole maps by a page that may be a moment behind
             // (guard 87). Always 200 with a reason, like /api/grant.

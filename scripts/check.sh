@@ -3842,7 +3842,8 @@ n98=$(printf '%s\n' "$pg98_code" | grep -cF "dragHandle(" || true)
 #     (a) SettingsLines declares the five. (b) HubWeb calls each. (c) The
 #     phone's ui/*.kt calls each. (d) No ui/*.kt or index.html code line
 #     spells a pause state of its own. (e) The console reads state.lines
-#     and state.words.
+#     and state.words. It reads hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
+#     and hub/src/main/resources/web/index.html besides.
 sl99=core/src/main/kotlin/io/yosemitekids/app/data/SettingsLines.kt
 [ -f "$sl99" ] || guard_fail "guard 99: $sl99 is gone, so nothing builds the sentences the phone and the console share. Tell the guard where they went before trusting it."
 sl99_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$sl99" 2>/dev/null || true)
@@ -3853,7 +3854,7 @@ for fn99 in pauseState playback listing screening screeningTile; do
   case "$hw99_code" in *"SettingsLines.$fn99("*) ;; *) guard_fail "HubWeb no longer ships SettingsLines.$fn99( in /api/state, so the console builds that sentence for itself again and the faces drift." ;; esac
   case "$ui99_code" in *"SettingsLines.$fn99("*) ;; *) guard_fail "the phone no longer draws SettingsLines.$fn99(, so it builds that sentence for itself again and the faces drift." ;; esac
 done
-own99=$(grep -nF "${q}Paused until" app/src/main/java/io/yosemitekids/app/ui/*.kt "$hubhtml" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+own99=$(grep -nF "${q}Paused until" app/src/main/java/io/yosemitekids/app/ui/*.kt "$hubhtml" | grep -vE '^([A-Za-z]:)?[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
 [ -z "$own99" ] || guard_fail "a parent face spells a pause state of its own:
 $own99
 Ask SettingsLines.pauseState; the console reads it from state.lines.pause. The phone's card once said midnight for a pause with no end, because it spelled its own."
@@ -3861,6 +3862,36 @@ pg99_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$hubhtml" || true)
 for read99 in state.lines state.words; do
   case "$pg99_code" in *"$read99"*) ;; *) guard_fail "the console no longer reads $read99, so it words the settings for itself again instead of drawing what the hub built from SettingsLines." ;; esac
 done
+
+# 100. The open-ended pause travels by name, on every route a browser can send it.
+#     PAUSE_UNTIL_RESUMED is Long.MAX_VALUE. A browser holds it as
+#     9223372036854776000, and org.json reads that back as a BigInteger whose
+#     long value wraps to -9223372036854775616. So every console edit that
+#     sent a kid's limits back - a rename, an age, a rule - lifted each
+#     open-ended pause a phone had set, stamped the lift and pushed it to
+#     every device. Now the console is handed pausedOpen instead of the
+#     number, the patch path turns it back into the sentinel and keeps what
+#     is stored for a number no Long can hold, and a pause is set through
+#     /api/pause with {open: true}, the shape /api/devices already took.
+#     Code lines only. (a) HubWeb names pausedOpen on the way out and the
+#     way in. (b) HubServer reads open by name on both pause routes and
+#     answers /api/pause. (c) The console posts /api/pause and reads or
+#     writes no kid's or family's pausedUntil (a device's, read only, is
+#     dev.pausedUntil). It reads hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
+#     and hub/src/main/resources/web/index.html besides.
+hw100_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$hubweb" || true)
+n100=$(printf '%s\n' "$hw100_code" | grep -cF "${q}pausedOpen${q}" || true)
+[ "${n100:-0}" -ge 2 ] || guard_fail "HubWeb no longer names pausedOpen both on the way out and on the way in, so the console is handed Long.MAX_VALUE as a number again and sends it back as one that wraps negative."
+srv100_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt || true)
+o100=$(printf '%s\n' "$srv100_code" | grep -cF "optBoolean(${q}open${q}" || true)
+[ "${o100:-0}" -ge 2 ] || guard_fail "a pause route on the hub no longer reads open by name, and the open-ended pause cannot travel as a number."
+case "$srv100_code" in *"$q/api/pause$q"*) ;; *) guard_fail "HubServer no longer answers /api/pause, so the console cannot turn a kid's or the family's watching off until a grown-up turns it back on." ;; esac
+pg100_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$hubhtml" || true)
+case "$pg100_code" in *"$q/api/pause$q"*) ;; *) guard_fail "the console no longer posts /api/pause, so its pause goes back through a patch of the limits and the open-ended one through a number." ;; esac
+echo100=$(grep -nF "pausedUntil" "$hubhtml" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | grep -vF "dev.pausedUntil" || true)
+[ -z "$echo100" ] || guard_fail "the console reads or writes a kid's or the family's pausedUntil again:
+$echo100
+Read state.lines.pause and post /api/pause; the number cannot survive a browser."
 
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     LanServer.handle answered twenty-nine routes from one long `when`, and

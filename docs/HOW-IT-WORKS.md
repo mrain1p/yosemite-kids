@@ -112,7 +112,7 @@ Everything else is a credential, and each is minted by the side granting access:
 | **Console session** | the hub at `/login` (48 hex) | `X-Session` header — never a cookie (guard 59) | memory only | 12 h; a container restart signs everyone out |
 | **Enrolment code** | the hub at `POST /enrol` (8 chars, one no-look-alike alphabet) | `/approve` body, sent only by the joining phone where the admin secret is typed; the console lists outstanding codes by name, read-only, and approves nothing | `devices.json` pending | 10 min; a wrong guess burns a try on *every* live code (5 total); 20 pending, refused at the cap rather than evicting |
 | **Browser claim code** | the console, `POST /api/browsers {claim}` (6 chars) → QR for `/kid?c=…` | `POST /kid/claim` | `browsers.json` pending | 10 min, 5 tries across all, 5 pending |
-| **Browser claim cookie** | the hub's `admit()` (32 hex) | `yk_kid` cookie, `HttpOnly`, `Path=/kid/` | `browsers.json`; the browser | 180 days sliding from last use (it was from the claim for one release, and cut off a daily tablet mid-afternoon); console Revoke; deleting the kid revokes every browser claimed for them |
+| **Browser claim cookie** | the hub's `admit()` (32 hex) | `yk_kid` cookie, `HttpOnly`, `Path=/kid/` | `browsers.json` (with a coarse device and browser name from `HubBrowsers.hintFrom`, never the User-Agent, so the console can tell two of a kid's screens apart); the browser | 180 days sliding from last use (it was from the claim for one release, and cut off a daily tablet mid-afternoon); console Revoke; deleting the kid revokes every browser claimed for them |
 | **Kid web password** | the parent, on the kid's page (phone or console), min 4, same KDF record | `/kid/claim {kid, password}`; *also* the on-device picker's "Use the password instead" | `Profile.webPassword` in `config.json` — it travels | per-kid escalating lock (`GuessLock`: five wrong, then a minute, doubling to fifteen) on every door that takes it — the hub's in memory and keyed only by kids with a password (every other name shares one door, so names invented off the wire cannot crowd a kid's count out), the device picker's in `guess_lock` prefs, counted together with the direction PIN; both faces tell the child the wait in `KidWords.tooManyTries`, from the miss that closes the door |
 | **Kid direction PIN** | the parent, kid's page | the picker's four arrows | `Profile.pin`, plaintext in `config.json` on purpose | counted with the password in the picker's per-kid lock, kept across a restart; compared in constant time (`directionPinMatches`, never `==` — guard 83) |
 | **Parent PIN** | the parent, first Settings open; biometrics first where available | the settings gate on a phone or tablet. **A TV has no gate**, on purpose; see §2.1 | `settings.xml`, PBKDF2 | no reset path: "Forgot the PIN?" under the pad offers the phone's own screen lock instead (the same prompt the gate opens first), or, on a phone with none, says to set one. Five wrong close the PIN path for a minute, doubling to five (its own `GuessLock` in `guess_lock` prefs, so a child's guessing at a sibling's code never touches it); a biometric unlock clears it, and biometrics are never counted |
@@ -377,6 +377,14 @@ slots; bytes always differ) → `outcome` compares fingerprint and syncHash
 `/sync-now` on every enrolled device whose `host:port` it learned from that
 device's own authenticated calls → each device runs its ordinary reconcile and
 pulls.
+
+Most console edits are patches of the document (`POST /api/config`), but a
+value a browser cannot carry, or an array a patch would replace whole, has a
+route of its own that edits one field: a grant, a ruling, a device's pause,
+and a kid's or the family's pause (`POST /api/pause`). The open-ended pause
+is `Long.MAX_VALUE`, which JavaScript cannot hold, so the view hands it to
+the page as `pausedOpen: true`, the patch path turns that name back into
+the sentinel, and the pause routes take it as `open: true` (guard 100).
 
 **Every path lands the rule the same way.** The nudged reconcile merges under
 the lock and runs `ConfigSync.applyArrived`, which rewrites every kid's
@@ -852,7 +860,10 @@ with no end. The console draws the phone's pause lines, built on the hub by
 99), and is handed the open-ended pause by name (`pausedOpen`), because the
 sentinel as a number does not survive a browser: every console edit that
 copied a kid's limits once sent it back wrapped negative and lifted the
-pause. It still offers midnight only (`ROADMAP.md` §10.10).
+pause. It offers the same two lengths and Resume, for everyone on the home
+page and for a kid on theirs, through `POST /api/pause` with the open-ended
+one sent as `open: true` (`HubWeb.pauseKid`, guard 100), the shape a
+device's pause already took.
 
 **Rules live on a kid once one exists.** `limitsFor` reads a kid's own
 limits as soon as the profile resolves, so the family block is dead then

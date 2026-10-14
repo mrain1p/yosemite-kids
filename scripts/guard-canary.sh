@@ -1051,6 +1051,18 @@ canary 99 "$CONSOLE" \
   "spells a pause state of its own" \
   'sed -i "s/^  var BONUS_PRESETS = /  var canaryPaused = \"Paused until midnight\"; var BONUS_PRESETS = /" "$CONSOLE"'
 
+# The console reading a kid's pause off the number again: the number a
+# browser holds for the open-ended pause is not the one the hub stored.
+canary 100 "$CONSOLE" \
+  "the console reading a kid's pause off the number again" \
+  "pausedUntil again" \
+  'sed -i "s/^  function kidLine(k) {$/  function kidLine(k) { var canaryPaused = (k.limits || {}).pausedUntil;/" "$CONSOLE"'
+
+canary 100 "$HUBWEB" \
+  "the hub handing the console the sentinel as a number again" \
+  "no longer names pausedOpen" \
+  'sed -i "s/\"pausedOpen\"/\"pausedOpenCanary\"/g" "$HUBWEB"'
+
 # A route answered outside the table: a path test in handle() is a route
 # nobody declared, open or not. /status has a LAN-API row and an
 # authenticated handler on the hub, so guards 14, 22 and 29 stay quiet.

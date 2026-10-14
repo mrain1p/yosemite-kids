@@ -4301,7 +4301,8 @@ if (@($pg98 | Where-Object { $_.Contains("dragHandle(") }).Count -lt 3) { Fail-G
 #     (a) SettingsLines declares the five. (b) HubWeb calls each. (c) The
 #     phone's ui/*.kt calls each. (d) No ui/*.kt or index.html code line
 #     spells a pause state of its own. (e) The console reads state.lines
-#     and state.words.
+#     and state.words. It reads hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
+#     and hub/src/main/resources/web/index.html besides.
 $sl99 = "core/src/main/kotlin/io/yosemitekids/app/data/SettingsLines.kt"
 if (-not (Test-Path $sl99)) {
     Fail-Guard "guard 99: $sl99 is gone, so nothing builds the sentences the phone and the console share. Tell the guard where they went before trusting it."
@@ -4324,6 +4325,32 @@ $pg99Code = @(Get-Content "hub/src/main/resources/web/index.html" -Encoding UTF8
 foreach ($read99 in @("state.lines", "state.words")) {
     if (-not $pg99Code.Contains($read99)) { Fail-Guard "the console no longer reads $read99, so it words the settings for itself again instead of drawing what the hub built from SettingsLines." }
 }
+
+# 100. The open-ended pause travels by name, on every route a browser can send it.
+#     PAUSE_UNTIL_RESUMED is Long.MAX_VALUE. A browser holds it as
+#     9223372036854776000, and org.json reads that back as a BigInteger whose
+#     long value wraps to -9223372036854775616. So every console edit that
+#     sent a kid's limits back - a rename, an age, a rule - lifted each
+#     open-ended pause a phone had set, stamped the lift and pushed it to
+#     every device. Now the console is handed pausedOpen instead of the
+#     number, the patch path turns it back into the sentinel and keeps what
+#     is stored for a number no Long can hold, and a pause is set through
+#     /api/pause with {open: true}, the shape /api/devices already took.
+#     Code lines only. (a) HubWeb names pausedOpen on the way out and the
+#     way in. (b) HubServer reads open by name on both pause routes and
+#     answers /api/pause. (c) The console posts /api/pause and reads or
+#     writes no kid's or family's pausedUntil (a device's, read only, is
+#     dev.pausedUntil). It reads hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt
+#     and hub/src/main/resources/web/index.html besides.
+$hw100 = @(Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' })
+if (@($hw100 | Where-Object { $_.Contains('"pausedOpen"') }).Count -lt 2) { Fail-Guard "HubWeb no longer names pausedOpen both on the way out and on the way in, so the console is handed Long.MAX_VALUE as a number again and sends it back as one that wraps negative." }
+$srv100 = @(Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' })
+if (@($srv100 | Where-Object { $_.Contains('optBoolean("open"') }).Count -lt 2) { Fail-Guard "a pause route on the hub no longer reads open by name, and the open-ended pause cannot travel as a number." }
+if (-not (($srv100 -join "`n").Contains('"/api/pause"'))) { Fail-Guard "HubServer no longer answers /api/pause, so the console cannot turn a kid's or the family's watching off until a grown-up turns it back on." }
+$pg100 = @(Get-Content "hub/src/main/resources/web/index.html" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' })
+if (-not (($pg100 -join "`n").Contains('"/api/pause"'))) { Fail-Guard "the console no longer posts /api/pause, so its pause goes back through a patch of the limits and the open-ended one through a number." }
+$echo100 = @(Select-String -Path "hub/src/main/resources/web/index.html" -Pattern 'pausedUntil' -SimpleMatch -CaseSensitive -Encoding UTF8 | Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' -and -not $_.Line.Contains('dev.pausedUntil') } | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($echo100.Count -gt 0) { Fail-Guard "the console reads or writes a kid's or the family's pausedUntil again:`n$($echo100 -join "`n")`nRead state.lines.pause and post /api/pause; the number cannot survive a browser." }
 
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     (Same paragraph as check.sh: every route is a LanServer.Route that says

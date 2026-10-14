@@ -614,6 +614,50 @@ class HubWebTest {
         assertEquals("null is not set, and never fails the document", null, store.load().profiles.first().age)
     }
 
+    // --- the console's pause, by name --------------------------------------
+
+    @Test
+    fun thePauseRouteTakesTheOpenEndedPauseByName() {
+        seedFamily()
+        val session = signIn()!!
+        fun pause(body: JSONObject): JSONObject {
+            val (code, reply) = post("/api/pause", body.toString(), session)
+            assertEquals(200, code)
+            return JSONObject(reply)
+        }
+        fun leo() = store.load().profile("11111111")!!.limits.pausedUntilMillis
+
+        val open = pause(JSONObject().put("kid", "11111111").put("open", true))
+        assertTrue(open.getBoolean("paused"))
+        assertEquals("OK", open.getString("why"))
+        assertEquals("the sentinel, which no browser could have sent as a number", PAUSE_UNTIL_RESUMED, leo())
+        assertEquals("the family is untouched", null, store.load().limits.pausedUntilMillis)
+
+        pause(JSONObject().put("kid", "11111111").put("resume", true))
+        assertEquals(null, leo())
+
+        val tonight = clock + 3_600_000L
+        pause(JSONObject().put("until", tonight))
+        assertEquals("no kid named is everyone", tonight, store.load().limits.pausedUntilMillis)
+    }
+
+    @Test
+    fun thePauseRouteRefusesByNameAndNeverResumesByAccident() {
+        seedFamily()
+        val session = signIn()!!
+        HubWeb.pauseKid(store, "test", clock, "11111111", PAUSE_UNTIL_RESUMED)
+        val before = store.load()
+        fun pause(body: JSONObject) = JSONObject(post("/api/pause", body.toString(), session).second)
+
+        assertEquals("NO_SUCH_KID", pause(JSONObject().put("kid", "99999999").put("open", true)).getString("why"))
+        // A garbled instant is out of bounds, not "off": a page that meant
+        // to pause must not lift the pause a phone set.
+        assertEquals("BAD_UNTIL", pause(JSONObject().put("kid", "11111111").put("until", 0)).getString("why"))
+        assertEquals("BAD_UNTIL", pause(JSONObject().put("kid", "11111111").put("until", clock + 3 * 86_400_000L)).getString("why"))
+        assertEquals("nothing moved, and nothing was stamped", before, store.load())
+        assertEquals("a body naming no pause at all is refused", 400, post("/api/pause", "{\"kid\":\"11111111\"}", session).first)
+    }
+
     // --- editing plain config ---------------------------------------------
 
     @Test
