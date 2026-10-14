@@ -2619,12 +2619,15 @@
     var moves = reorderMoves(index, count);
     var menu = null;
     // The list is redrawn after every save; a keyboard parent pressing Down
-    // three times must not have to find the row again between presses.
-    if (moveFocus === label) { moveFocus = null; setTimeout(function () { b.focus(); }, 0); }
+    // three times must not have to find the row again between presses. A
+    // save can redraw more than once before it settles, so every redraw
+    // hands focus on, and only the settled save stops it: clearing it on the
+    // first left the second drawing the list with nothing focused.
+    if (moveFocus === label) setTimeout(function () { b.focus(); }, 0);
     function move(to) {
       if (to === index) return;
       b.disabled = true;
-      saving(onMove(index, to)).then(function () { b.disabled = false; });
+      saving(onMove(index, to)).then(function () { b.disabled = false; moveFocus = null; });
     }
     function closeMenu() {
       if (menu) { menu.remove(); menu = null; }
@@ -2781,7 +2784,8 @@
       var line = el("div", "line");
       var label = shelfLabel(row.id);
       line.appendChild(dragHandle(li, i, rows.length, label, function (f, t) {
-        return editRows(kidId, function (cur) { return movedTo(cur, f, t); }).then(refresh);
+        // editRows saves through patch, which already reads the state back.
+        return editRows(kidId, function (cur) { return movedTo(cur, f, t); });
       }));
       var nameBox = el("div", "grow");
       nameBox.appendChild(el("div", row.on ? "name" : "sub", (i + 1) + ". " + label));
