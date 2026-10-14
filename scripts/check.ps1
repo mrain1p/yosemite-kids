@@ -4289,6 +4289,42 @@ foreach ($label98 in @("Move to top", "Move up", "Move down")) {
 }
 if (@($pg98 | Where-Object { $_.Contains("dragHandle(") }).Count -lt 3) { Fail-Guard "cardPins and cardRows no longer both build their handles with dragHandle(, so one editor has lost its keyboard and menu moves." }
 
+# 99. A sentence two parent faces draw is built in one place.
+#     The walk found one state worded per face, three times over. A kid
+#     paused until a grown-up turns it back on read "Paused until midnight"
+#     on the phone's own card and on every console page; Playback said
+#     "quality auto" on one face and "TVs auto" on the other; the screening
+#     tile and the row under it said "Off" twice. Each sentence was built
+#     where it was drawn. SettingsLines in :core builds them now, HubWeb
+#     ships them in /api/state's lines and words, and both faces draw. Code
+#     lines only: a comment that names a call is not the call.
+#     (a) SettingsLines declares the five. (b) HubWeb calls each. (c) The
+#     phone's ui/*.kt calls each. (d) No ui/*.kt or index.html code line
+#     spells a pause state of its own. (e) The console reads state.lines
+#     and state.words.
+$sl99 = "core/src/main/kotlin/io/yosemitekids/app/data/SettingsLines.kt"
+if (-not (Test-Path $sl99)) {
+    Fail-Guard "guard 99: $sl99 is gone, so nothing builds the sentences the phone and the console share. Tell the guard where they went before trusting it."
+}
+$sl99Code = @(Get-Content $sl99 -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+$hw99Code = @(Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubWeb.kt" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+$ui99Files = @(Get-ChildItem "app/src/main/java/io/yosemitekids/app/ui" -Filter "*.kt" | ForEach-Object { $_.FullName })
+$ui99Code = @($ui99Files | ForEach-Object { Get-Content $_ -Encoding UTF8 } | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+foreach ($fn99 in @("pauseState", "playback", "listing", "screening", "screeningTile")) {
+    if (-not $sl99Code.Contains("fun $fn99(")) { Fail-Guard "SettingsLines no longer declares ${fn99}(. Both parent faces draw that sentence; if it moved, move guard 99 with it." }
+    if (-not $hw99Code.Contains("SettingsLines.$fn99(")) { Fail-Guard "HubWeb no longer ships SettingsLines.${fn99}( in /api/state, so the console builds that sentence for itself again and the faces drift." }
+    if (-not $ui99Code.Contains("SettingsLines.$fn99(")) { Fail-Guard "the phone no longer draws SettingsLines.${fn99}(, so it builds that sentence for itself again and the faces drift." }
+}
+$own99 = @(@($ui99Files + "hub/src/main/resources/web/index.html") |
+    ForEach-Object { Select-String -Path $_ -Pattern '"Paused until' -SimpleMatch -CaseSensitive -Encoding UTF8 } |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } |
+    ForEach-Object { "$($_.Path):$($_.LineNumber):$($_.Line)" })
+if ($own99.Count -gt 0) { Fail-Guard "a parent face spells a pause state of its own:`n$($own99 -join "`n")`nAsk SettingsLines.pauseState; the console reads it from state.lines.pause. The phone's card once said midnight for a pause with no end, because it spelled its own." }
+$pg99Code = @(Get-Content "hub/src/main/resources/web/index.html" -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+foreach ($read99 in @("state.lines", "state.words")) {
+    if (-not $pg99Code.Contains($read99)) { Fail-Guard "the console no longer reads $read99, so it words the settings for itself again instead of drawing what the hub built from SettingsLines." }
+}
+
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     (Same paragraph as check.sh: every route is a LanServer.Route that says
 #     whether it is open; handle() frames and bounds a request and applies the

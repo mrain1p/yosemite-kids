@@ -22,7 +22,12 @@ import io.yosemitekids.app.data.Pins
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.Rulings
 import io.yosemitekids.app.data.ScreeningStore
+import io.yosemitekids.app.data.PROFILE_AVATARS
+import io.yosemitekids.app.data.PROFILE_COLORS
+import io.yosemitekids.app.data.SettingsLines
 import io.yosemitekids.app.data.SettingsSurface
+import io.yosemitekids.app.data.TIME_MULTIPLIERS
+import io.yosemitekids.app.data.timeMultiplierLabel
 import io.yosemitekids.app.data.SourceDoor
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.VideoRulings
@@ -344,6 +349,9 @@ object HubWeb {
             )
         }
 
+        // Read once: the review card shows it, and the screening row counts it.
+        val reviewView = reviewJson(screening, config)
+
         val outstanding = JSONArray()
         SettingsSurface.outstandingOnHub().forEach {
             outstanding.put(JSONObject().put("title", it.title).put("page", it.page.title))
@@ -421,10 +429,34 @@ object HubWeb {
             )
             // Today, per kid, decided where every other face's day is decided.
             .put("today", todayJson(config, policy))
+            // The parent's sentences about these settings, built where the
+            // phone builds them, so the console draws them and spells none of
+            // its own (guard 99): the root rows, the screening tile, and every
+            // pause, with the hub's clock and its own review queue.
+            .put("lines", linesJson(config, reviewView, now))
+            .put("words", JSONObject(SettingsLines.words()))
+            // A channel's rates, slowest-counting first, with the tag a kid
+            // sees on the tile. One list: the console offered a 2x no other
+            // face has, and editChannel now refuses anything off it.
+            .put(
+                "rates",
+                JSONArray().also { arr ->
+                    SettingsLines.rates.forEach { arr.put(JSONObject().put("value", it).put("label", timeMultiplierLabel(it))) }
+                }
+            )
+            // What a kid can look like and how old they can be, from :core,
+            // so the console's pickers offer the phone's set and nothing else.
+            .put(
+                "kidLook",
+                JSONObject()
+                    .put("avatars", JSONArray(PROFILE_AVATARS))
+                    .put("colors", JSONArray(PROFILE_COLORS))
+                    .put("ages", JSONObject().put("min", SettingsLines.KID_AGES.first).put("max", SettingsLines.KID_AGES.last))
+            )
             // What the AI is holding back, and what it blocked. Null on a hub
             // built without a verdict store at all, which the page renders as
             // "nothing here yet" rather than as an error.
-            .put("review", reviewJson(screening, config))
+            .put("review", reviewView)
             // How many indexed videos the browser cannot show for want of a
             // verdict, and who is screening them, in sentences the phone's AI
             // page says too (CatalogueWords): the page draws them and decides
@@ -805,10 +837,65 @@ object HubWeb {
                     .put("spentFraction", today.spentFraction)
                     .put("bonusFraction", today.bonusFraction)
                     .put("shared", config.limitsFor(p.id).sharesBudget)
+                    // The legend's words for that, the phone's own.
+                    .put("scope", SettingsLines.usageScope(config.limitsFor(p.id).sharesBudget))
                     .put("day", verdict.day ?: "")
             )
         }
         return out
+    }
+
+    /**
+     * `lines` in `/api/state`: every sentence about the settings that both
+     * parent faces draw, from [SettingsLines] as the phone draws it. Playback
+     * once said "quality auto" on the phone and "TVs auto" here, the screening
+     * tile and the row under it said "Off" twice, and a pause with no end read
+     * "Paused until midnight" on every console page, because each face built
+     * its own. Here they are built once and the page only draws.
+     *
+     * A kid's `state` is the later of their own pause and the family's, as the
+     * phone's kid card reads it; `own` is theirs alone, for their own page.
+     * The channels row has no "with new videos" clause here: that is the
+     * phone's own reading of its own tile cache, which this box does not keep.
+     */
+    private fun linesJson(config: Whitelist, review: Any, now: Long): JSONObject {
+        val held = (review as? JSONObject)?.optInt("queueTotal", 0) ?: 0
+        val family = config.limits.pausedUntilMillis
+        val kids = JSONObject()
+        config.profiles.forEach { p ->
+            val own = p.limits.pausedUntilMillis
+            val either = maxOf(own ?: 0L, family ?: 0L).takeIf { it > 0L }
+            kids.put(
+                p.id,
+                JSONObject()
+                    .put("heading", SettingsLines.pauseHeading(SettingsLines.PauseFor.Kid(p.name)))
+                    .putOpt("state", SettingsLines.pauseState(either, now))
+                    .putOpt("own", SettingsLines.pauseState(own, now))
+            )
+        }
+        return JSONObject()
+            .put("channels", SettingsLines.channels(config.sources.size, 0))
+            .put("screening", SettingsLines.screening(config.ai.enabled, held, config.blockedVideoIds.size))
+            .put(
+                "screeningTile",
+                JSONObject().put("text", SettingsLines.screeningTile(config.ai.enabled)).put("on", config.ai.enabled)
+            )
+            .put("playback", SettingsLines.playback(config.autoplayNext, config.qualityTv, config.qualityPhone))
+            .put(
+                "listing",
+                SettingsLines.listing(config.pins.size, config.showVideoAge, config.channelLayout, config.channelOrder)
+            )
+            .put(
+                "pause",
+                JSONObject()
+                    .put(
+                        "family",
+                        JSONObject()
+                            .put("heading", SettingsLines.pauseHeading(SettingsLines.PauseFor.Everyone))
+                            .putOpt("state", SettingsLines.pauseState(family, now))
+                    )
+                    .put("kids", kids)
+            )
     }
 
     /**
@@ -932,6 +1019,7 @@ object HubWeb {
             withDeclaredRanges(patch)
             keys.forEach { if (patch.isNull(it)) doc.remove(it) else doc.put(it, patch.get(it)) }
             mintKidIds(doc)
+            keepAgesInRange(doc, current)
             refuseDistantPauses(doc, current, now)
             val patched = ConfigJson.fromJson(scrubPatch(doc, current).toString())
             // A kid this patch adds starts the way one added on the phone
@@ -1031,6 +1119,30 @@ object HubWeb {
      * mistyped or hostile value cannot pause a household for a month.
      */
     internal const val PAUSE_MAX_AHEAD_MS = 36L * 60 * 60 * 1000
+
+    /**
+     * A kid's age is one of [SettingsLines.KID_AGES], the range both faces
+     * offer and the AI screener judges against. A patch naming any other age,
+     * or one that is not a whole number, keeps the age stored - or none, for a
+     * kid this patch adds. The console's free number field took a 40, and the
+     * screener would have judged videos for a forty-year-old. Null is "not
+     * set" and stays allowed.
+     */
+    private fun keepAgesInRange(doc: JSONObject, current: Whitelist) {
+        val kids = doc.optJSONArray("profiles") ?: return
+        val ages = SettingsLines.KID_AGES.first.toLong()..SettingsLines.KID_AGES.last.toLong()
+        for (i in 0 until kids.length()) {
+            val kid = kids.optJSONObject(i) ?: continue
+            if (!kid.has("age")) continue
+            // ConfigJson reads an age with getInt, so a null would fail the
+            // whole document: "not set" is no key at all.
+            if (kid.isNull("age")) { kid.remove("age"); continue }
+            val sent = kid.opt("age")
+            if ((sent is Int || sent is Long) && (sent as Number).toLong() in ages) continue
+            val was = current.profile(kid.optString("id"))?.age
+            if (was == null) kid.remove("age") else kid.put("age", was)
+        }
+    }
 
     /**
      * The open-ended pause as the console is handed it: `pausedOpen: true` in
@@ -1461,12 +1573,14 @@ object HubWeb {
         profileIds: Set<String>?
     ): Boolean {
         var found = false
+        // A rate off core's list keeps the stored one; the route says why.
+        val rate = multiplier?.takeUnless { rateRefused(it) }
         store.edit(who, now) { current ->
             found = current.sources.any { it.id == id }
             current.copy(
                 sources = current.sources.map { e ->
                     if (e.id != id) e else e.copy(
-                        timeMultiplierPercent = multiplier ?: e.timeMultiplierPercent,
+                        timeMultiplierPercent = rate ?: e.timeMultiplierPercent,
                         aiNote = note ?: e.aiNote,
                         profileIds = profileIds ?: e.profileIds
                     )
@@ -1475,6 +1589,14 @@ object HubWeb {
         }
         return found
     }
+
+    /**
+     * A rate no face offers: [TIME_MULTIPLIERS] is the one list, and the
+     * console's chips once sent a 2x that the phone has never had. Refused
+     * rather than clamped, so the stored rate stays and the reply says
+     * BAD_RATE instead of saving a number nobody chose.
+     */
+    fun rateRefused(multiplier: Int): Boolean = multiplier !in TIME_MULTIPLIERS
 
     fun unblock(store: HubStore, who: String, now: Long, videoId: String): Boolean {
         var found = false

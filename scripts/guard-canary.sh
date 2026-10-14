@@ -1038,6 +1038,19 @@ canary 98 "$CONSOLE" \
   "no longer moves a row on ArrowDown" \
   'sed -i "s/e[.]key === \"ArrowDown\"/e.key === \"PageDown\"/" "$CONSOLE"'
 
+# The console's Playback row built from a sentence the hub no longer ships:
+# HubWeb stops calling SettingsLines.playback, and the console would draw an
+# empty row or go back to wording it itself.
+canary 99 "$HUBWEB" \
+  "the console building its Playback line for itself again" \
+  "HubWeb no longer ships SettingsLines.playback" \
+  'sed -i "s/SettingsLines[.]playback(/SettingsLinesCanary.playback(/" "$HUBWEB"'
+
+canary 99 "$CONSOLE" \
+  "the console spelling a pause state of its own" \
+  "spells a pause state of its own" \
+  'sed -i "s/^  var BONUS_PRESETS = /  var canaryPaused = \"Paused until midnight\"; var BONUS_PRESETS = /" "$CONSOLE"'
+
 # A route answered outside the table: a path test in handle() is a route
 # nobody declared, open or not. /status has a LAN-API row and an
 # authenticated handler on the hub, so guards 14, 22 and 29 stay quiet.

@@ -354,6 +354,14 @@ and a device are each a page of their own â€” `#/kids/<id>`, `#/devices/<ref>` â
 and the browser's Back button is what comes out of them, because when this is
 installed on a phone Back is the only navigation there is.
 
+The sentences on those rows, the pause lines and the hints are the phone's
+own: the hub builds them from `SettingsLines` in :core and the page only
+draws them, so the two faces cannot word one state two ways. A kid's page
+picks the kid's picture and colour from the phone's set and an age from the
+range the AI screener judges against; a channel's rate offers the phone's
+rates and no others. Blocked videos are listed on **Content screening**,
+beside the review queue, as they are on the phone.
+
 The **change feed** at the bottom of the home page is the same feed the phone
 shows under Recent changes, in the same sentences. Nothing on the hub computes
 it: every stamped edit and every merge writes a line, the lines ride inside the

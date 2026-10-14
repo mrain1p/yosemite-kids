@@ -847,8 +847,12 @@ asks which, in one dialog and one set of words (`PauseChoiceDialog` over
 `SettingsLines`): the family switch under *Everyone at once*, a kid's card on
 the root and their page, and a device's page. The kid card used to pause
 straight to midnight, and then said "Paused until midnight" even for a pause
-with no end. The console still offers midnight only, and says "Paused until
-midnight" for both (`ROADMAP.md` §10.10).
+with no end. The console draws the phone's pause lines, built on the hub by
+`SettingsLines` with the hub's clock (`/api/state`'s `lines.pause`, guard
+99), and is handed the open-ended pause by name (`pausedOpen`), because the
+sentinel as a number does not survive a browser: every console edit that
+copied a kid's limits once sent it back wrapped negative and lifted the
+pause. It still offers midnight only (`ROADMAP.md` §10.10).
 
 **Rules live on a kid once one exists.** `limitsFor` reads a kid's own
 limits as soon as the profile resolves, so the family block is dead then

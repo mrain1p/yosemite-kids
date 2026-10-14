@@ -202,6 +202,12 @@
     box-shadow: 0 6px 18px rgba(0, 0, 0, .18); cursor: grabbing; }
   ul.rows > li.shifting { transition: transform .12s; }
   .movemenu { margin: 6px 0 0 54px; }
+  /* A kid's picture and colour, from the phone's own set (state.kidLook). */
+  .looks { margin-top: 8px; }
+  button.chip.avatar { font-size: 20px; line-height: 1.2; padding: 4px 9px; }
+  button.swatch { width: 32px; height: 32px; border-radius: 50%; padding: 0; cursor: pointer;
+    border: 2px solid var(--line); }
+  button.swatch[aria-pressed="true"] { outline: 3px solid var(--brand); outline-offset: 2px; }
   .grow { flex: 1; min-width: 0; }
   .name { font-weight: 540; overflow-wrap: anywhere; }
   /* A claim code a parent reads off this screen and types on a tablet across
@@ -845,19 +851,6 @@
     return l;
   }
 
-  function numberField(label, value, onCommit, min, max) {
-    var f = el("label", "field");
-    f.appendChild(el("span", null, label));
-    var i = el("input");
-    i.type = "number";
-    i.value = value;
-    if (min != null) i.min = min;
-    if (max != null) i.max = max;
-    i.onchange = function () { onCommit(parseInt(i.value, 10)); };
-    f.appendChild(i);
-    return f;
-  }
-
   function textField(label, value, onCommit, placeholder) {
     var f = el("label", "field");
     f.appendChild(el("span", null, label));
@@ -1253,21 +1246,28 @@
     return d.getTime();
   }
 
-  /** A limits object's pause as an instant; the open-ended one arrives by name (HubWeb.pauseByName). */
-  function pauseOf(lim) {
-    lim = lim || {};
-    return lim.pausedOpen ? Infinity : lim.pausedUntil;
-  }
+  /**
+   * The parent's sentences about the settings, built on the hub by
+   * SettingsLines as the phone builds them (state.lines). This page draws
+   * them and spells none of its own (guard 99): it once said "Paused until
+   * midnight" for a pause with no end, on every page.
+   */
+  function lines() { return state.lines || {}; }
 
-  function pauseRow(sub, until, commit) {
-    var c = controlById("rules-pause");
-    var active = until != null && until > Date.now();
+  /** SettingsLines.words(): the constant words both parent faces use, keyed. */
+  function words() { return state.words || {}; }
+
+  /**
+   * A pause's row: its [heading] and its [stateText] as the hub words them
+   * (state.lines.pause), or what an idle switch will do.
+   */
+  function pauseRow(heading, stateText, commit) {
     var row = el("div", "ctl");
     row.dataset.control = "rules-pause";
     row.appendChild(toggleRow(
-      c.label,
-      active ? "Paused until midnight" : (sub || c.sub),
-      active,
+      heading,
+      stateText || words().pauseIdle,
+      !!stateText,
       function (on) { return commit(on ? endOfTodayLocal() : null); }
     ));
     return row;
@@ -1496,9 +1496,7 @@
     if (already > 0) {
       box.appendChild(el("p", "sub", already + " bonus minutes today already, from every parent and every phone."));
     }
-    box.appendChild(el("p", "sub",
-      "Reaches every device at its next sync — right away if it is awake and " +
-      "the app is open, when it next opens otherwise."));
+    box.appendChild(el("p", "sub", words().grantReach || ""));
     box.appendChild(err);
     return box;
   }
@@ -1702,15 +1700,11 @@
 
     // The family pause. It outranks nothing and undoes nothing — a kid's own
     // pause and this one can both be on, and the later of the two wins.
-    var everyone = card(
-      "Everyone at once",
-      (kids().length
-        ? "Bonus minutes and a single kid's pause are on that kid's page. "
-        : "") + "This one stops every kid at once, until midnight."
-    );
+    var fam = (lines().pause || {}).family || {};
+    var everyone = card("Everyone at once", words().familyPauseHelp);
     everyone.appendChild(pauseRow(
-      "Every kid, every device.",
-      pauseOf(cfg().limits),
+      fam.heading,
+      fam.state,
       function (until) {
         var lim = Object.assign({}, cfg().limits || {});
         delete lim.pausedOpen;
@@ -1751,9 +1745,11 @@
       enrolled === 0 || quiet > 0 ? "amber" : "good",
       "#/devices"
     ));
-    var ai = cfg().ai || {};
+    // The switch's state and nothing else, as the phone's tile says it; the
+    // row under it says what is held and what was blocked.
+    var ai = lines().screeningTile || {};
     wrap.appendChild(tile(
-      "AI screening", ai.enabled ? "On" : "Off", ai.enabled ? "good" : "", "#/screening"
+      "AI screening", ai.text || "", ai.on ? "good" : "", "#/screening"
     ));
     return wrap;
   }
@@ -1764,7 +1760,9 @@
     // First, because until it is set this kid cannot watch in a browser at
     // all, whatever the rest of the line says.
     var zone = (todayFor(k.id) || {}).needsHomeZone ? "Needs your home time zone" : null;
-    if (lim.pausedOpen || (lim.pausedUntil || 0) > Date.now()) return zone ? zone + " · Paused until midnight" : "Paused until midnight";
+    // The phone card's sentence: the later of the kid's pause and the family's.
+    var paused = (((lines().pause || {}).kids || {})[k.id] || {}).state;
+    if (paused) return zone ? zone + " · " + paused : paused;
     var parts = zone ? [zone] : [];
     if (lim.session) parts.push(lim.session + " min a sitting");
     if (lim.weekdaySessions || lim.weekendSessions) {
@@ -1786,70 +1784,28 @@
     return kids().map(function (k) { return k.name; }).join(", ");
   }
 
-  function channelsLine() {
-    var n = (cfg().entries || []).length;
-    var blocked = (cfg().blocked || []).length;
-    return n + (n === 1 ? " source" : " sources") +
-      (blocked ? " · " + blocked + " blocked" : "");
-  }
-
-  function screeningLine() {
-    var ai = cfg().ai || {};
-    if (!ai.enabled) return "Off";
-    var r = review();
-    // What a parent actually wants off this row: whether anything is waiting
-    // on them. The model is what it says when nothing is.
-    if (r && r.queueTotal) {
-      return r.queueTotal + (r.queueTotal === 1 ? " video waiting" : " videos waiting") +
-        " for your OK";
-    }
-    // Next, what the browser cannot show yet. The hub words it (the card
-    // below says the rest), so this page builds no sentence about it.
-    var c = catalogue();
-    if (c && c.line) return c.line;
-    return "On" + (ai.model ? " · " + ai.model : " · no model set");
-  }
-
-  function playbackLine() {
-    var q = optionLabel("quality-tv", cfg().qualityTv);
-    return [
-      cfg().autoplay === false ? "Autoplay off" : "Autoplay on",
-      q ? "TVs " + q.toLowerCase() : null
-    ].filter(Boolean).join(" · ");
-  }
-
-  function listingLine() {
-    var pinned = pinsAll().length;
-    return [
-      // The hero leads when there is one: the only thing on that page a
-      // parent set deliberately rather than left at a default.
-      pinned ? pinned + " pinned" : null,
-      cfg().showVideoAge ? "Dates on" : "Dates off",
-      optionLabel("listing-channel-layout", cfg().channelLayout),
-      optionLabel("listing-channel-order", cfg().channelOrder)
-    ].filter(Boolean).join(" · ");
-  }
+  // The root rows' second lines, as the phone's rows say them: each was built
+  // here once and drifted (Playback named only the TVs' ceiling, and the
+  // screening row said "Off" under a tile that said it too).
+  function channelsLine() { return lines().channels || ""; }
+  function screeningLine() { return lines().screening || ""; }
+  function playbackLine() { return lines().playback || ""; }
+  function listingLine() { return lines().listing || ""; }
 
   function devicesLine() {
     var enrolled = state.devices.length;
     var waiting = state.pending.length;
-    if (!enrolled && !waiting) return "Nothing enrolled yet";
+    if (!enrolled && !waiting) return "Add this hub on a phone";
     return enrolled + " enrolled" +
       (waiting ? " · " + waiting + " asked to join" : "");
   }
 
+  // The version a parent checks first when a setting will not stick, and when
+  // the settings last moved. The fingerprint lives on the page, beside what
+  // it is for: on the root row it was a number that explained nothing.
   function hubLine() {
     var age = changeAge(state.hub.updatedAt);
-    return "#" + state.hub.hash + (age ? " · changed " + age : "");
-  }
-
-  /** The manifest's own word for a value, so both faces say the same one. */
-  function optionLabel(id, value) {
-    var options = controlById(id).options || [];
-    for (var i = 0; i < options.length; i++) {
-      if (sameValue(options[i].value, value)) return options[i].label;
-    }
-    return null;
+    return "Version " + (state.hub.version || "unknown") + (age ? " · changed " + age : "");
   }
 
   // --- the change feed --------------------------------------------------
@@ -1963,7 +1919,15 @@
       // numbers, one of which - breakMinutes: 5 - was below the floor of 15
       // the same repo declares in SettingsSurface and the hub now enforces, so
       // every kid added here was created with a rule nobody chose.
-      var next = kids().concat([{ name: n, color: 4293467747, avatar: "🙂", age: 6 }]);
+      // The next picture and colour of the phone's set (kidLook), so two kids
+      // added here do not share a face, and no age until a parent picks one.
+      var look = state.kidLook || { avatars: ["🙂"], colors: [4293467747] };
+      var nth = kids().length;
+      var next = kids().concat([{
+        name: n,
+        color: look.colors[nth % look.colors.length],
+        avatar: look.avatars[nth % look.avatars.length]
+      }]);
       return patch({ profiles: next });
     }));
     c.appendChild(add);
@@ -2010,20 +1974,61 @@
     var k = kids()[idx];
 
     var who = card(null, null);
+    function editKid(change) {
+      var next = kids().slice(); next[idx] = Object.assign({}, k, change);
+      return patch({ profiles: next });
+    }
     var grid = el("div", "grid");
-    grid.appendChild(textField("Name", k.name, function (v) {
-      var next = kids().slice(); next[idx] = Object.assign({}, k, { name: v });
-      patch({ profiles: next });
-    }));
-    grid.appendChild(numberField("Age", k.age == null ? "" : k.age, function (v) {
-      var next = kids().slice(); next[idx] = Object.assign({}, k, { age: v });
-      patch({ profiles: next });
-    }, 1, 18));
-    grid.appendChild(textField("Avatar", k.avatar, function (v) {
-      var next = kids().slice(); next[idx] = Object.assign({}, k, { avatar: v });
-      patch({ profiles: next });
-    }, "🦄"));
+    grid.appendChild(textField("Name", k.name, function (v) { editKid({ name: v }); }));
+    // The phone's ages and no others (kidLook.ages, SettingsLines.KID_AGES):
+    // a free number field took a 40, and the hub now keeps a stored age over
+    // any other. "Not set" sends no age at all.
+    var look = state.kidLook || { avatars: [], colors: [], ages: { min: 2, max: 16 } };
+    var ageBox = el("label", "field");
+    ageBox.appendChild(el("span", null, "Age"));
+    var ageSel = el("select");
+    var unset = el("option", null, "Not set");
+    unset.value = "";
+    ageSel.appendChild(unset);
+    for (var a = look.ages.min; a <= look.ages.max; a++) {
+      var ao = el("option", null, String(a));
+      ao.value = String(a);
+      ageSel.appendChild(ao);
+    }
+    ageSel.value = k.age == null ? "" : String(k.age);
+    ageSel.onchange = function () {
+      editKid({ age: ageSel.value === "" ? undefined : parseInt(ageSel.value, 10) });
+    };
+    ageBox.appendChild(ageSel);
+    ageBox.appendChild(el("span", null, words().ageHint || ""));
+    grid.appendChild(ageBox);
     who.appendChild(grid);
+
+    // The picture and the colour from the phone's own set, as buttons: a
+    // text field for an emoji was a keyboard hunt on a laptop. A picture an
+    // older build gave this kid stays first and pressed.
+    who.appendChild(el("div", "name looks", words().lookLabel || ""));
+    var faces = el("div", "line looks");
+    var avatars = look.avatars.slice();
+    if (k.avatar && avatars.indexOf(k.avatar) < 0) avatars.unshift(k.avatar);
+    avatars.forEach(function (glyph) {
+      var b = el("button", "chip avatar", glyph);
+      b.setAttribute("aria-pressed", String(glyph === k.avatar));
+      b.onclick = function () { b.disabled = true; saving(editKid({ avatar: glyph })); };
+      faces.appendChild(b);
+    });
+    who.appendChild(faces);
+    var swatches = el("div", "line looks");
+    look.colors.forEach(function (c, i) {
+      var b = el("button", "swatch");
+      // ARGB as the phone stores it; the low three bytes are the colour.
+      b.style.background = "#" + ("00000" + (c % 16777216).toString(16)).slice(-6);
+      b.setAttribute("aria-pressed", String(c === k.color));
+      b.setAttribute("aria-label", "Color " + (i + 1) + " of " + look.colors.length);
+      b.onclick = function () { b.disabled = true; saving(editKid({ color: c })); };
+      swatches.appendChild(b);
+    });
+    who.appendChild(swatches);
     out.appendChild(who);
 
     // The kid's own password for the kid app, from the manifest like every
@@ -2065,9 +2070,10 @@
     // Tonight before the rules: a parent on this page at teatime is deciding
     // about this evening, not rewriting the schedule.
     var tonight = card("Tonight", null);
+    var mine = ((lines().pause || {}).kids || {})[k.id] || {};
     tonight.appendChild(pauseRow(
-      "Stops " + (k.name || "this kid") + " on every device.",
-      pauseOf(k.limits),
+      mine.heading,
+      mine.own,
       function (until) {
         return patch({ profiles: withLimits(idx, function (lim) {
           delete lim.pausedOpen;
@@ -2243,15 +2249,31 @@
       if (tl) li.appendChild(el("div", "sub", tl));
       if (gone) li.appendChild(el("div", "error", "YouTube says \u201c" + gone.reason + "\u201d. Remove it, or leave it and the videos already listed stay."));
 
-      var mult = el("div", "line");
-      mult.style.marginTop = "8px";
-      mult.appendChild(el("span", "sub", "Counts as"));
-      mult.appendChild(chips([50, 100, 200], ["0.5x", "1x", "2x"], e.time == null ? 100 : e.time, function (v) {
-        api("/api/channels", { edit: { id: e.id, multiplier: v } }).then(function () {
-          flashSaved(); return refresh();
-        });
-      }));
+      // Core's rates (state.rates), plus this channel's own when it is off
+      // the list: a 2x an older console stored is in force, and chips with
+      // none pressed would draw a state they cannot show.
+      var rate = e.time == null ? 100 : e.time;
+      var rates = (state.rates || []).slice();
+      if (!rates.filter(function (r) { return r.value === rate; }).length) {
+        rates.push({ value: rate, label: (rate / 100) + "x" });
+        rates.sort(function (x, y) { return x.value - y.value; });
+      }
+      var rateHead = el("div", "sub", words().rateLabel || "");
+      rateHead.style.marginTop = "8px";
+      li.appendChild(rateHead);
+      var mult = chips(
+        rates.map(function (r) { return r.value; }),
+        rates.map(function (r) { return r.label; }),
+        rate,
+        function (v) {
+          saving(api("/api/channels", { edit: { id: e.id, multiplier: v } }).then(function () {
+            flashSaved(); return refresh();
+          }));
+        }
+      );
+      mult.style.marginTop = "6px";
       li.appendChild(mult);
+      li.appendChild(el("div", "sub", words().rateHint || ""));
 
       var note = el("label", "field");
       note.style.marginTop = "8px";
@@ -3050,8 +3072,7 @@
     var used = t.spentMinutes + " of " + t.budgetMinutes + " min used";
     if (t.bonusMinutes > 0) used += " (" + t.bonusMinutes + " of them given)";
     legend.appendChild(el("div", "sub", used));
-    legend.appendChild(el("div", "sub",
-      t.shared ? "Across every screen, shared" : "Across every screen"));
+    legend.appendChild(el("div", "sub", t.scope || ""));
     box.appendChild(legend);
     return box;
   }
@@ -3870,7 +3891,7 @@
       ["Version", (state.hub.version || "unknown") + (state.hub.behind
         ? " · older than " + state.hub.behind.peer + " (" + state.hub.behind.peerVersion + ")"
         : "")],
-      ["Settings", "#" + state.hub.hash],
+      ["Settings", "#" + state.hub.hash + " — " + (words().fingerprintHint || "")],
       ["Last changed", state.hub.updatedAt
         ? new Date(state.hub.updatedAt).toLocaleString() + " · " + changeAge(state.hub.updatedAt)
         : "never"],

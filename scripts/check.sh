@@ -3830,6 +3830,38 @@ done
 n98=$(printf '%s\n' "$pg98_code" | grep -cF "dragHandle(" || true)
 [ "${n98:-0}" -ge 3 ] || guard_fail "cardPins and cardRows no longer both build their handles with dragHandle(, so one editor has lost its keyboard and menu moves."
 
+# 99. A sentence two parent faces draw is built in one place.
+#     The walk found one state worded per face, three times over. A kid
+#     paused until a grown-up turns it back on read "Paused until midnight"
+#     on the phone's own card and on every console page; Playback said
+#     "quality auto" on one face and "TVs auto" on the other; the screening
+#     tile and the row under it said "Off" twice. Each sentence was built
+#     where it was drawn. SettingsLines in :core builds them now, HubWeb
+#     ships them in /api/state's lines and words, and both faces draw. Code
+#     lines only: a comment that names a call is not the call.
+#     (a) SettingsLines declares the five. (b) HubWeb calls each. (c) The
+#     phone's ui/*.kt calls each. (d) No ui/*.kt or index.html code line
+#     spells a pause state of its own. (e) The console reads state.lines
+#     and state.words.
+sl99=core/src/main/kotlin/io/yosemitekids/app/data/SettingsLines.kt
+[ -f "$sl99" ] || guard_fail "guard 99: $sl99 is gone, so nothing builds the sentences the phone and the console share. Tell the guard where they went before trusting it."
+sl99_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$sl99" 2>/dev/null || true)
+hw99_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$hubweb" || true)
+ui99_code=$(cat app/src/main/java/io/yosemitekids/app/ui/*.kt | grep -vE '^[[:space:]]*(//|\*|/\*)' || true)
+for fn99 in pauseState playback listing screening screeningTile; do
+  case "$sl99_code" in *"fun $fn99("*) ;; *) guard_fail "SettingsLines no longer declares $fn99(. Both parent faces draw that sentence; if it moved, move guard 99 with it." ;; esac
+  case "$hw99_code" in *"SettingsLines.$fn99("*) ;; *) guard_fail "HubWeb no longer ships SettingsLines.$fn99( in /api/state, so the console builds that sentence for itself again and the faces drift." ;; esac
+  case "$ui99_code" in *"SettingsLines.$fn99("*) ;; *) guard_fail "the phone no longer draws SettingsLines.$fn99(, so it builds that sentence for itself again and the faces drift." ;; esac
+done
+own99=$(grep -nF "${q}Paused until" app/src/main/java/io/yosemitekids/app/ui/*.kt "$hubhtml" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+[ -z "$own99" ] || guard_fail "a parent face spells a pause state of its own:
+$own99
+Ask SettingsLines.pauseState; the console reads it from state.lines.pause. The phone's card once said midnight for a pause with no end, because it spelled its own."
+pg99_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$hubhtml" || true)
+for read99 in state.lines state.words; do
+  case "$pg99_code" in *"$read99"*) ;; *) guard_fail "the console no longer reads $read99, so it words the settings for itself again instead of drawing what the hub built from SettingsLines." ;; esac
+done
+
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     LanServer.handle answered twenty-nine routes from one long `when`, and
 #     three of them were open to every device on the LAN only because they sat

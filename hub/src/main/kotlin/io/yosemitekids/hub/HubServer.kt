@@ -959,7 +959,10 @@ class HubServer(
                         .put("unblocked", HubWeb.unblock(store, WHO, now(), body.getString("unblock")))
                     body.has("edit") -> {
                         val e = body.getJSONObject("edit")
-                        JSONObject().put(
+                        // A rate off core's list is not saved (the rest of the
+                        // edit is), and the reply names it as /api/grant would.
+                        val badRate = e.has("multiplier") && HubWeb.rateRefused(e.getInt("multiplier"))
+                        JSONObject().apply { if (badRate) put("why", "BAD_RATE") }.put(
                             "edited",
                             HubWeb.editChannel(
                                 store, WHO, now(), e.getString("id"),

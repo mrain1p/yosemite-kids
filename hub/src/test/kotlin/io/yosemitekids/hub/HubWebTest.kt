@@ -13,6 +13,7 @@ import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.PAUSE_UNTIL_RESUMED
 import io.yosemitekids.app.data.KidRefs
 import io.yosemitekids.app.data.Page
+import io.yosemitekids.app.data.SettingsLines
 import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.Where
 import org.json.JSONObject
@@ -553,6 +554,64 @@ class HubWebTest {
         }
         post("/api/config", named(), session)
         assertEquals(PAUSE_UNTIL_RESUMED, store.load().profiles.single().limits.pausedUntilMillis)
+    }
+
+    // --- the parent's sentences, from :core --------------------------------
+
+    @Test
+    fun stateShipsTheRootLinesFromCore() {
+        seedOpenPause()
+        store.edit("test", clock) {
+            it.copy(
+                limits = it.limits.copy(pausedUntilMillis = null),
+                autoplayNext = false, qualityTv = 1080, blockedVideoIds = setOf("v1", "v2")
+            )
+        }
+        val s = JSONObject(HubWeb.state(store, tokens, "/data", clock))
+        val lines = s.getJSONObject("lines")
+        val config = store.load()
+        assertEquals(SettingsLines.playback(false, 1080, null), lines.getString("playback"))
+        assertEquals(SettingsLines.screening(config.ai.enabled, 0, 2), lines.getString("screening"))
+        assertEquals(SettingsLines.screeningTile(config.ai.enabled), lines.getJSONObject("screeningTile").getString("text"))
+        assertEquals(
+            SettingsLines.listing(0, config.showVideoAge, config.channelLayout, config.channelOrder),
+            lines.getString("listing")
+        )
+        val ada = lines.getJSONObject("pause").getJSONObject("kids").getJSONObject("11111111")
+        assertEquals(SettingsLines.pauseState(PAUSE_UNTIL_RESUMED, clock), ada.getString("state"))
+        assertEquals("Turn off Ada's watching", ada.getString("heading"))
+        assertFalse("no family pause, no state to draw", lines.getJSONObject("pause").getJSONObject("family").has("state"))
+        assertEquals(SettingsLines.words(), s.getJSONObject("words").toMap())
+        assertEquals(SettingsLines.rates, (0 until s.getJSONArray("rates").length()).map { s.getJSONArray("rates").getJSONObject(it).getInt("value") })
+    }
+
+    @Test
+    fun aRateOffCoresListIsRefusedByName() {
+        seedFamily()
+        val session = signIn()!!
+        val edit = JSONObject().put("id", "UCaaa").put("multiplier", 200)
+        val (code, body) = post("/api/channels", JSONObject().put("edit", edit).toString(), session)
+        assertEquals(200, code)
+        assertEquals("BAD_RATE", JSONObject(body).optString("why"))
+        assertEquals("the stored rate stays", 100, store.load().sources.single { it.id == "UCaaa" }.timeMultiplierPercent)
+    }
+
+    @Test
+    fun anAgeOffTheRangeKeepsTheStoredOne() {
+        seedFamily()
+        store.edit("test", clock) { it.copy(profiles = it.profiles.map { p -> p.copy(age = 6) }) }
+        val session = signIn()!!
+        fun withAge(age: Any?): String {
+            val kids = JSONObject(ConfigJson.toJson(store.load())).getJSONArray("profiles")
+            kids.getJSONObject(0).put("age", age ?: JSONObject.NULL)
+            return JSONObject().put("profiles", kids).toString()
+        }
+        post("/api/config", withAge(40), session)
+        assertEquals(6, store.load().profiles.first().age)
+        post("/api/config", withAge(9), session)
+        assertEquals(9, store.load().profiles.first().age)
+        post("/api/config", withAge(null), session)
+        assertEquals("null is not set, and never fails the document", null, store.load().profiles.first().age)
     }
 
     // --- editing plain config ---------------------------------------------
