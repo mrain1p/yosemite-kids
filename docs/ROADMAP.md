@@ -1703,7 +1703,7 @@ d-pad key, and offers "Forgot the PIN?" through the phone's own screen lock;
 the add sheet's rows have icon tiles, and the rate chips come from core's
 list with what they do said over them. The channel list also reads the tile
 cache once on its own, so a labelled channel shows its art. Then (8c973c7,
-fdf7d6a, fc96611 and the console's pause commit): pins and home rows move
+fdf7d6a, fc96611, cb4fc5b): pins and home rows move
 by a drag handle on both faces, and a tap or long press on it opens Move to
 top / up / down, so a parent who cannot drag still reorders (guard 98); the
 Hide links are switches; the console draws the phone's sentences from
