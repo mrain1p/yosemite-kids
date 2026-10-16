@@ -1665,58 +1665,38 @@ picker's rule too); guard 94 matches HubWeb's quoted wire keys. Left: the
 hub's patch check and the console's zone list still take any zone the box
 can read, because a parent picks those; only the unasked fill is ruled.
 
-### 10.10 The parent's faces
+### 10.10 The parent's faces — done
 
-From the walk: "Pause today" promises less than the control does — "Turn
-off watching"; "AI screening · Off" tile and "Content screening · Off" row
-are one fact twice; the sync fingerprint is shown as a bare hash — say
-"same on every device" when it is and name the odd one out when it is not;
-"changed app settings" in Recent changes names nothing — one line per
-scalar; rows reorder by chevron pairs — drag handles; "Hide" text links where
-a switch would show state; the page titled "How videos are listed" opens on
-pins and rows. Console: a desktop layout (list and detail) instead of a
-790 px column on a 1280 px canvas; a hub name and mark on the sign-in and
-first-run pages; copy and download for the recovery token; the Devices
-page's "point it at the QR below" after the control that creates it; two
-"Ada's browser" rows named by first seen; "Counts as 1x" says what it counts;
-the console can set an open-ended pause for a kid and for everyone as the
-phone can. The parent keypad shows "▲▼ choose a row · ◀ / OK / ▶ pick the
-number" and a teal row cursor on a phone, which has no d-pad and is the only
-face the pad is drawn on (moved here from 10.6).
+**Done** (f1ec833, 1832c22, 3073aad, a9c425f, 8c973c7, fdf7d6a, fc96611,
+cb4fc5b, 926be75, 443b558). The parent's sentences are built once, in
+`SettingsLines` in `:core`: the pause states and dialog, the root rows'
+lines, the sync verdict, the rate, age and grant words. The phone draws them
+and the console draws them from `/api/state`'s `lines` and `words` (guard 99).
+Each loose settings scalar has its own change-log line and code
+(`SettingsScalars`), so one switch cannot swallow another. On the phone:
+"Turn off watching" asks how long; the kid card opens the kid's page; the
+screening tile says On or Off; the Devices footer says "Same on every device"
+or names who differs; the PIN pad has a delete key, a d-pad cursor only after a
+d-pad key, and "Forgot the PIN?"; the page is "Home screen & lists". Rows
+move by a drag handle on both faces, with Move to top / up / down behind a
+tap on it (guard 98), and Hide is a switch. On the console: kid pickers
+from the phone's sets, core's rates only, browsers named by their screen,
+an open-ended pause sent by name through `/api/pause` (guard 100), and the
+fix for a console edit lifting a phone's open-ended pause. From 1000 px the
+console is two panes, the list beside the page and the root an Overview; the
+signed-out cards show the mark and the address; the recovery token has Copy,
+with a select-and-say fallback on plain HTTP, and Download.
+`scripts/smoke/console.mjs` walks this in CI.
 
-**Landed so far** (f1ec833, 1832c22, 3073aad, a9c425f). The words:
-`SettingsLines` in `:core` builds the parent's sentences from state (the
-pause states and dialog, the root rows' lines, the sync verdict, the rate,
-age and grant words), and `SettingsScalars` gives each loose settings scalar
-its own change-log line and code ("turned autoplay off"), so the stamper's
-five-minute fold cannot swallow a second switch; a save moving more than
-three is one line naming the count, a pause says itself, and a settings
-collision names what it replaced. The phone: every pause asks how long in
-one dialog (`PauseChoiceDialog`), so the kid card's "Turn off watching" no
-longer pauses straight to midnight and then says midnight for a pause with
-no end; the whole kid card opens the kid's page; the screening tile says On
-or Off and its row says what is held and what was blocked; the Devices
-footer leads with "Same on every device" or names who differs, over the
-keyless fingerprint every face now displays; the PIN pad says what it
-protects, has a delete key, shows its d-pad cursor and hint only after a
-d-pad key, and offers "Forgot the PIN?" through the phone's own screen lock;
-the add sheet's rows have icon tiles, and the rate chips come from core's
-list with what they do said over them. The channel list also reads the tile
-cache once on its own, so a labelled channel shows its art. Then (8c973c7,
-fdf7d6a, fc96611, cb4fc5b): pins and home rows move
-by a drag handle on both faces, and a tap or long press on it opens Move to
-top / up / down, so a parent who cannot drag still reorders (guard 98); the
-Hide links are switches; the console draws the phone's sentences from
-`SettingsLines` as `/api/state`'s `lines` and `words` (guard 99), picks a
-kid's picture, colour and age from the phone's sets, offers only core's
-rates (the hub refuses others with BAD_RATE and keeps an age outside the
-range); a console edit no longer lifts an open-ended pause, the console
-sets one itself through `/api/pause` (guard 100), and claimed browsers are
-named by the screen they came from. Still to come: the two-pane layout on
-a wide screen, the mark on the sign-in pages, token copy and download.
-Deliberately left: no PIN reset, since
-wiping the PIN would mean wiping what it guards; "Forgot" offers the screen
-lock, or on a phone with none says to set one.
+Decided along the way: the displayed fingerprint is the keyless one every
+face can show; the address is the hub's name, because the hub has no name
+of its own and the address is what a parent can check; Blocked videos lives
+on Content screening, as on the phone; there is one rate list. Deliberately
+left: no PIN reset, since wiping the PIN would mean wiping what it guards
+("Forgot" offers the screen lock). The phone card's per-device minutes
+against the console's all-screens figure belongs to 10.6. A "name this phone"
+prompt, and the empty Add-from-YouTube page, are follow-ups no walk has
+asked for yet.
 
 ### 10.11 The browser face, brought level
 
