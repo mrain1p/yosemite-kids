@@ -142,6 +142,23 @@ then asks for the video this child may not see: it must be refused `403` with a
 policy reason, because a `502` would mean the gate let it through and the hub went
 looking for a stream. CI runs the same three commands on every push.
 
+The parents' console has a walk of its own against the same hub:
+
+```bash
+node console.mjs http://127.0.0.1:18765 smoke-admin-token
+```
+
+It signs in at phone width (the hub's mark and address on the card, no list
+beside the page), widens to 1280px (the list on the left, the page to its
+right, the root an overview), sets Ada's pause until a grown-up turns it back
+on, renames her and reloads — the line must survive, which is the 10.10 bug
+of a whole-profiles patch lifting an open-ended pause, seen from outside —
+drags the first home row's handle below the second, and draws the first-run
+recovery token from canned replies to check Copy (on a secure origin, and
+with the clipboard API taken away) and Download. It puts back everything it
+changes, and leaves a shot of every page in `build/shots/d2-web-*.png`. CI
+runs it after `smoke.mjs`.
+
 ## Icons, banner, store assets
 
 The launcher icon is adaptive (`drawable/ic_launcher_foreground.xml` on

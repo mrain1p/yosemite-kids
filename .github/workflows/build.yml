@@ -107,7 +107,8 @@ jobs:
       # The two page-level defects that shipped in a fortnight - a strip that
       # never drew, a player that sat at 144p - were both invisible to every
       # guard and every route test, because only a browser runs the page.
-      # This signs in as a child does and walks the four screens they use.
+      # This signs in as a child does and walks the four screens they use,
+      # then signs in as a parent and walks the console (console.mjs).
       # The hub it drives is SmokeHub: the same HubServer with the election
       # and the crawl left null, so nothing here reaches YouTube.
       - name: Install the browser for the page smoke test
@@ -116,7 +117,7 @@ jobs:
           npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
 
-      - name: Kid page smoke test
+      - name: Page smoke tests (the kid page, then the console)
         run: |
           ./gradlew :hub:smokeHub -PsmokePort=18765 > "$RUNNER_TEMP/smoke-hub.log" 2>&1 &
           for i in $(seq 1 60); do
@@ -127,6 +128,10 @@ jobs:
             echo "the smoke hub never answered"; cat "$RUNNER_TEMP/smoke-hub.log"; exit 1;
           }
           node scripts/smoke/smoke.mjs http://127.0.0.1:18765 ada00001 otter sam0000000a
+          # The parents' console on the same hub (SmokeHub's own admin token):
+          # its two widths, an open-ended pause surviving a rename, a handle
+          # drag, and the recovery token's Copy and Download.
+          node scripts/smoke/console.mjs http://127.0.0.1:18765 smoke-admin-token
 
       - name: The smoke hub's log, when the walk failed
         if: failure()

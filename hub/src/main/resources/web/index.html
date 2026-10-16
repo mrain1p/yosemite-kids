@@ -266,7 +266,9 @@
     border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
   .switch:checked { background: var(--brand); border-color: var(--brand); }
   .switch:checked::after { transform: translateX(18px); background: var(--brand-ink); }
-  #login, #claim, #reveal { max-width: 420px; margin: 12vh auto; }
+  /* The width less a 16px gutter each side, or on a phone the card's edges
+     sat on the screen's. */
+  #login, #claim, #reveal { max-width: 420px; width: calc(100% - 32px); margin: 12vh auto; }
   /* A secret shown once has to survive being copied by hand off a phone
      screen, so it wraps at a character rather than at a word and is spaced. */
   code.secret { display: block; background: var(--sunk); border: 1px solid var(--line);
@@ -276,13 +278,61 @@
     border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
     border-radius: 8px; padding: 10px 12px; font-size: 13px; margin: 0 0 16px; }
   .warn .line { margin-top: 8px; }
+  /* The hub's mark and its address, on the three cards a parent meets before
+     the console: the address is this hub's name, the one thing that tells a
+     parent with two boxes (or an old bookmark) which one they are signing in
+     to. */
+  .brandmark { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .brandmark img { width: 44px; height: 44px; flex: none; border-radius: 10px; }
+  .brandmark .name { font-size: 16px; font-weight: 620; }
+  /* The recovery token's acknowledgement: a plain box with its words beside
+     it, not a switch, because it is a statement a parent makes, not a
+     setting. Sized here, or the field rule above stretches it full width. */
+  input.tick { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0;
+    accent-color: var(--brand); }
+  /* Wide screens only: on a phone the brand is the title. A button, because
+     on a wide screen it is the way back to the overview (the list on the
+     left has no row for it, and Back hides). */
+  header button.brand { display: none; align-items: center; gap: 10px; background: transparent;
+    border: 0; padding: 0 16px 0 0; margin-right: 4px; border-right: 1px solid var(--line);
+    font: inherit; font-weight: 620; color: var(--text); cursor: pointer; }
+  header button.brand img { width: 28px; height: 28px; border-radius: 7px; }
+  /* The list beside the page, from 1000px: drawn on every render, shown only
+     here. Its rows are the root's own (rowLi), with the open one marked. */
+  #nav { display: none; }
+  #nav h3:first-child { margin-top: 0; }
+  #nav li.current { background: var(--sunk); border-radius: 8px; border-top-color: transparent; }
+  #nav li.current + li { border-top-color: transparent; }
+  #nav li.current button.row { padding-left: 10px; padding-right: 8px; }
+  #nav li.current .name { color: var(--brand); }
+  /* A list and its page side by side on anything 1000px and wider, which is a
+     laptop and also a 1024px tablet held sideways: one 820px column on a
+     1280px canvas was the walk's complaint. Below it nothing changes, so a
+     phone reads the cards in the order it always has. Pages pair their cards
+     (.grid2, .full across both); a kid's page builds two columns of its own
+     (kidPage says why). */
+  @media (min-width: 1000px) {
+    main { max-width: 1240px; display: grid; grid-template-columns: 300px minmax(0, 1fr);
+      column-gap: 28px; align-items: start; }
+    main > .warn { grid-column: 1 / -1; }
+    #nav { display: block; grid-column: 1; position: sticky; top: 76px;
+      max-height: calc(100vh - 92px); overflow-y: auto; }
+    #page { grid-column: 2; min-width: 0; }
+    header button.brand { display: inline-flex; }
+    .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 16px; align-items: start; }
+    .grid2 > .full { grid-column: 1 / -1; }
+    .changrid { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+      grid-template-areas: "add list"; }
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 
 <section id="login" class="card" hidden>
-  <h2>Yosemite Kids hub</h2>
+  <div class="brandmark"><img src="/icon-192.png" alt="" width="44" height="44">
+    <div><div class="name">Yosemite Kids hub</div><div class="sub where"></div></div></div>
   <p class="hint" id="loginHint"></p>
   <input id="token" type="password" autocomplete="current-password" placeholder="Admin token">
   <p></p>
@@ -297,6 +347,8 @@
   is unclaimed, which they cannot act on without the container log.
 -->
 <section id="claim" class="card" hidden>
+  <div class="brandmark"><img src="/icon-192.png" alt="" width="44" height="44">
+    <div><div class="name">Yosemite Kids hub</div><div class="sub where"></div></div></div>
   <h2>Set a password</h2>
   <p class="hint">
     Nobody has claimed this hub yet. To claim it, enter the admin token from the
@@ -326,13 +378,30 @@
   mint another.
 -->
 <section id="reveal" class="card" hidden>
+  <div class="brandmark"><img src="/icon-192.png" alt="" width="44" height="44">
+    <div><div class="name">Yosemite Kids hub</div><div class="sub where"></div></div></div>
   <h2 id="revealTitle">Save your recovery token</h2>
   <p class="hint" id="revealHint"></p>
   <code class="secret" id="revealValue"></code>
+  <!--
+    Copy and Download, because a token copied by hand off a screen is a token
+    with a typo in it. Copy says which thing happened every time: this page
+    is plain HTTP on a LAN, where navigator.clipboard does not exist, so the
+    fallback selects the code and says to press the keys rather than offering
+    a button that silently does nothing (the reason .claimcode has none).
+  -->
+  <div id="revealTools">
+    <div class="line">
+      <button class="quiet" id="revealCopy" type="button">Copy</button>
+      <button class="quiet" id="revealDownload" type="button">Download a copy</button>
+    </div>
+    <p class="hint" id="revealSaid" aria-live="polite"></p>
+    <p class="hint">A downloaded copy is a file on this computer: move it to where you keep passwords.</p>
+  </div>
   <label class="row" id="revealSavedRow">
-    <div class="grow"><div class="name">I have saved this</div>
+    <input type="checkbox" class="tick" id="revealSaved">
+    <div class="grow"><div class="name">I have saved it somewhere safe</div>
       <div class="sub">It is not shown again.</div></div>
-    <input type="checkbox" class="switch" id="revealSaved">
   </label>
   <p></p>
   <button class="primary" id="revealGo" disabled>Continue</button>
@@ -341,6 +410,7 @@
 <div id="app" hidden>
   <header>
     <button class="back" id="back" hidden aria-label="Back">&#8249;</button>
+    <button class="brand" id="brand" type="button"><img src="/icon-192.png" alt="" width="28" height="28"><span>Yosemite Kids hub</span></button>
     <h1 id="title">Yosemite Kids hub</h1>
     <span class="saved" id="saved">Saved</span>
     <span class="spacer"></span>
@@ -424,6 +494,8 @@
       <span id="troubleWhat"></span>
       <div class="line"><button id="troubleGo">Reload</button></div>
     </div>
+    <!-- The root's rows beside the page on a wide screen (renderNav). -->
+    <nav id="nav" aria-label="Settings"></nav>
     <div id="page"></div>
   </main>
 </div>
@@ -501,6 +573,13 @@
   // one tab, not a field on /api/state that every signed-in browser in the
   // house would keep re-reading.
   var mintedClaim = null;
+
+  /**
+   * A screen wide enough for the list beside the page: the stylesheet's own
+   * breakpoint, asked of the same media query so the script and the CSS
+   * cannot disagree about which layout is showing.
+   */
+  var WIDE = window.matchMedia("(min-width: 1000px)");
 
   function $(id) { return document.getElementById(id); }
 
@@ -743,6 +822,10 @@
     $("revealHint").textContent = hint;
     $("revealValue").textContent = value || "";
     $("revealValue").hidden = !value;
+    // Nothing to copy or keep in the pinned case: the token is the compose
+    // file's, and a parent already has it there.
+    $("revealTools").hidden = !value;
+    $("revealSaid").textContent = "";
     $("revealSavedRow").hidden = !value;
     $("revealSaved").checked = false;
     $("revealGo").disabled = !!value;
@@ -757,6 +840,76 @@
    */
   var PINNED_RECOVERY = "This hub's recovery token is the one set in YOSEMITE_KIDS_ADMIN_TOKEN. " +
     "It keeps working; change it in the compose file.";
+
+  /**
+   * Copy the revealed token, and say which way it went.
+   *
+   * navigator.clipboard exists only in a secure context, and this console is
+   * usually plain http://<nas>:8765, where it is undefined. So it is tried
+   * only where it can work, and everywhere else (or when it refuses) the code
+   * is selected and execCommand("copy") is asked. That call is deprecated and
+   * may decline, which is why the line under the buttons always names what
+   * happened: "Copied." only when something said it copied, otherwise the
+   * selection and the keys to press. A Copy that did nothing and said
+   * nothing would leave a parent pasting an empty clipboard into their
+   * password manager.
+   */
+  function copySecret() {
+    var code = $("revealValue");
+    var text = code.textContent;
+    var said = $("revealSaid");
+    function selectAndAsk() {
+      var range = document.createRange();
+      range.selectNodeContents(code);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      said.textContent = ok ? "Copied." : "Selected — press Ctrl+C (Cmd+C on a Mac) to copy it.";
+    }
+    if (!text) return;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { said.textContent = "Copied."; }, selectAndAsk);
+    } else {
+      selectAndAsk();
+    }
+  }
+
+  /**
+   * The revealed token as a small text file, made here and never fetched:
+   * the hub does not keep the token in a form it could serve, which is the
+   * whole point of showing it once. The file says which hub it opens and
+   * when it was saved, because a file named only "token" found in a
+   * Downloads folder a year on unlocks nobody knows what. The object URL is
+   * revoked shortly after the click, once the browser has taken the bytes.
+   */
+  function downloadSecret() {
+    var text = $("revealValue").textContent;
+    if (!text) return;
+    var where = location.hostname.replace(/[^A-Za-z0-9.-]+/g, "-");
+    var name = "yosemite-kids-hub-recovery-" + where + "-" + todayLocal() + ".txt";
+    var body = [
+      "Yosemite Kids hub recovery token",
+      "Hub: " + location.protocol + "//" + location.host + "/",
+      "Saved: " + todayLocal(),
+      "",
+      text,
+      "",
+      "This signs in to the hub and changes its password, even when the password is forgotten. " +
+        "Keep it where you keep passwords, then delete this file.",
+      ""
+    ].join("\n");
+    var url = URL.createObjectURL(new Blob([body], { type: "text/plain" }));
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    $("revealSaid").textContent = "Downloading " + name + ".";
+  }
 
   function signIn() {
     var btn = $("signin");
@@ -933,10 +1086,38 @@
 
   function add(host, node) { if (node) host.appendChild(node); return host; }
 
-  /** A row that goes somewhere, with its live state on the second line. */
-  function rowLi(name, sub, hash) {
+  /**
+   * A page's cards, two to a row on a wide screen; a card marked [full]
+   * spans both. Below 1000px .grid2 is an ordinary block, so a phone reads
+   * the cards in exactly the order the page built them.
+   */
+  function grid2(frag) {
+    var g = el("div", "grid2");
+    g.appendChild(frag);
+    var out = document.createDocumentFragment();
+    out.appendChild(g);
+    return out;
+  }
+
+  /** [node] across both columns of a .grid2; a fragment or null passes through. */
+  function full(node) {
+    if (node && node.classList) node.classList.add("full");
+    return node;
+  }
+
+  /**
+   * A row that goes somewhere, with its live state on the second line.
+   * [current] marks the row whose page is open, in the list beside a wide
+   * page: the browser's own aria-current, so a screen reader says it too.
+   */
+  function rowLi(name, sub, hash, current) {
     var li = el("li", "tap");
     var b = el("button", "row");
+    b.dataset.go = hash;
+    if (current) {
+      li.classList.add("current");
+      b.setAttribute("aria-current", "page");
+    }
     var box = el("div", "grow");
     box.appendChild(el("div", "name", name));
     if (sub) box.appendChild(el("div", "sub", sub));
@@ -994,7 +1175,9 @@
   }
 
   function titleFor(route) {
-    if (!route.page) return "Yosemite Kids hub";
+    // On a wide screen the brand beside it already names the hub, and the
+    // root is the overview the list's rows are not.
+    if (!route.page) return WIDE.matches ? "Overview" : "Yosemite Kids hub";
     if (route.page === "changes") return "Recent changes";
     if (route.arg && route.page === "kids") {
       var k = kidById(route.arg);
@@ -1691,53 +1874,106 @@
   // question a parent opened this to answer; "Autoplay, quality, listening"
   // only promises to.
 
+  //
+  // On a wide screen the kids and the two groups are the list beside every
+  // page (renderNav), so the root keeps what is left: the tiles, the family
+  // pause and a longer feed, under "Overview". One set of builders serves
+  // both, so the list and the root cannot word a row two ways. [here] says
+  // whether a row's page is the one open; the root passes nothing.
+
   function pageRoot() {
     var out = document.createDocumentFragment();
-
+    if (WIDE.matches) {
+      out.appendChild(statusTiles());
+      out.appendChild(everyoneCard());
+      out.appendChild(feedCard(10));
+      return out;
+    }
     // The kids first. A parent opening this at teatime came to act on one of
     // them, not to read the settings.
-    if (kids().length) {
-      var kc = card(null, null);
-      var kul = el("ul", "rows");
-      kids().forEach(function (k) {
-        kul.appendChild(rowLi(
-          (k.avatar ? k.avatar + "  " : "") + k.name, kidLine(k), "#/kids/" + k.id
-        ));
-      });
-      kc.appendChild(kul);
-      out.appendChild(kc);
-    }
-
+    add(out, kidsCard(null));
     out.appendChild(statusTiles());
+    groupsInto(out, null);
+    out.appendChild(everyoneCard());
+    out.appendChild(feedCard(4));
+    return out;
+  }
 
+  /** Each kid with the rule in force right now, or nothing with no kids. */
+  function kidsCard(here) {
+    if (!kids().length) return null;
+    var kc = card(null, null);
+    var kul = el("ul", "rows");
+    kids().forEach(function (k) {
+      var hash = "#/kids/" + k.id;
+      kul.appendChild(rowLi(
+        (k.avatar ? k.avatar + "  " : "") + k.name, kidLine(k), hash, here && here(hash)
+      ));
+    });
+    kc.appendChild(kul);
+    return kc;
+  }
+
+  /** The phone's two groups of settings rows, headed, into [out]. */
+  function groupsInto(out, here) {
+    var row = function (name, sub, hash) { return rowLi(name, sub, hash, here && here(hash)); };
     out.appendChild(el("h3", null, "Kids & content"));
     var content = card(null, null);
     var cul = el("ul", "rows");
-    cul.appendChild(rowLi("Kids", kidsLine(), "#/kids"));
-    cul.appendChild(rowLi(pageTitle("channels"), channelsLine(), "#/channels"));
-    cul.appendChild(rowLi(pageTitle("screening"), screeningLine(), "#/screening"));
+    cul.appendChild(row("Kids", kidsLine(), "#/kids"));
+    cul.appendChild(row(pageTitle("channels"), channelsLine(), "#/channels"));
+    cul.appendChild(row(pageTitle("screening"), screeningLine(), "#/screening"));
     content.appendChild(cul);
     out.appendChild(content);
 
     out.appendChild(el("h3", null, "App & devices"));
     var app = card(null, null);
     var aul = el("ul", "rows");
-    aul.appendChild(rowLi(pageTitle("playback"), playbackLine(), "#/playback"));
-    aul.appendChild(rowLi(pageTitle("listing"), listingLine(), "#/listing"));
-    aul.appendChild(rowLi(pageTitle("devices"), devicesLine(), "#/devices"));
-    aul.appendChild(rowLi(pageTitle("backup"), hubLine(), "#/backup"));
+    aul.appendChild(row(pageTitle("playback"), playbackLine(), "#/playback"));
+    aul.appendChild(row(pageTitle("listing"), listingLine(), "#/listing"));
+    aul.appendChild(row(pageTitle("devices"), devicesLine(), "#/devices"));
+    aul.appendChild(row(pageTitle("backup"), hubLine(), "#/backup"));
     app.appendChild(aul);
     out.appendChild(app);
+  }
 
-    // The family pause. It outranks nothing and undoes nothing — a kid's own
-    // pause and this one can both be on, and the later of the two wins.
+  /**
+   * The family pause. It outranks nothing and undoes nothing — a kid's own
+   * pause and this one can both be on, and the later of the two wins.
+   */
+  function everyoneCard() {
     var fam = (lines().pause || {}).family || {};
     var everyone = card("Everyone at once", words().familyPauseHelp);
     everyone.appendChild(pauseRow(fam.heading, fam.state, null, null));
-    out.appendChild(everyone);
+    return everyone;
+  }
 
-    out.appendChild(feedCard(4));
-    return out;
+  /**
+   * The list beside a wide page, rebuilt on every render so its second lines
+   * keep up with the poll like the page's do. It is built at any width and
+   * shown only from 1000px (the stylesheet), which is what lets a window
+   * dragged across the line flip without a fetch. Its scroll and a focused
+   * row survive the rebuild: a keyboard parent tabbing down the list must
+   * not be thrown back to the top by a twenty-second poll.
+   */
+  function renderNav(route) {
+    var nav = $("nav");
+    var top = nav.scrollTop;
+    var focused = document.activeElement && nav.contains(document.activeElement)
+      ? document.activeElement.dataset.go : null;
+    var open = "#/" + route.page + (route.arg ? "/" + route.arg : "");
+    // A device has no row of its own, so its page marks Devices.
+    var here = function (hash) {
+      return hash === open || (route.page === "devices" && hash === "#/devices");
+    };
+    nav.innerHTML = "";
+    add(nav, kidsCard(here));
+    groupsInto(nav, here);
+    nav.scrollTop = top;
+    if (focused) {
+      var again = nav.querySelector('button[data-go="' + focused + '"]');
+      if (again) again.focus();
+    }
   }
 
   /**
@@ -2141,6 +2377,23 @@
     }));
     danger.appendChild(line);
     out.appendChild(danger);
+
+    // Wide, two columns that stack on their own: who, their password and the
+    // blocked times on the left, tonight and the rules on the right, removal
+    // across the foot. Columns rather than named grid areas, because areas
+    // share rows, and the tall rules card then opened a hole under the
+    // password card. Narrow keeps the order above (tonight before the rules),
+    // which is the one a phone reads; crossing the line redraws (onWide).
+    if (WIDE.matches) {
+      var cols = el("div", "grid2");
+      var left = el("div"), right = el("div");
+      [who, web, blocked].forEach(function (c) { left.appendChild(c); });
+      [tonight, rules].forEach(function (c) { right.appendChild(c); });
+      cols.appendChild(left);
+      cols.appendChild(right);
+      cols.appendChild(full(danger));
+      out.appendChild(cols);
+    }
     return out;
   }
 
@@ -2356,6 +2609,14 @@
     c.appendChild(ul);
     out.appendChild(c);
 
+    // Wide, the paste box sits beside the list it adds to, so a parent
+    // watching a channel land does not scroll away from where they typed.
+    var g = el("div", "grid2 changrid");
+    addCard.style.gridArea = "add";
+    c.style.gridArea = "list";
+    g.appendChild(addCard);
+    g.appendChild(c);
+    out.appendChild(g);
     return out;
   }
 
@@ -2880,7 +3141,7 @@
     // The page's two groups under their manifest titles, as the phone draws
     // them: what a kid's home leads with, set per kid, then how every list
     // looks, for the family.
-    out.appendChild(el("h3", null, groupTitle("home-screen")));
+    out.appendChild(full(el("h3", null, groupTitle("home-screen"))));
     // The hero first: the biggest thing on the kid's home, and the only
     // control on this page that is set per kid rather than for the family.
     add(out, cardPins());
@@ -2891,13 +3152,13 @@
     // sizes of 12/24/48 against the app's 10/20/30 and All, layouts of
     // GRID/PLAYLIST against newest/popular, and an order of ADDED/AZ against
     // four the app actually has. A parent set them and nothing happened.
-    out.appendChild(el("h3", null, groupTitle("kid-shelves")));
+    out.appendChild(full(el("h3", null, groupTitle("kid-shelves"))));
     add(out, groupCard(
       "kid-shelves", rootScope(),
       null,
       "The kids' defaults. They can re-sort a channel with its chips, and that choice sticks for them only."
     ));
-    return out;
+    return grid2(out);
   }
 
   /**
@@ -3275,18 +3536,19 @@
         "channel discovery each switch on separately."
     ));
     out.appendChild(cardApiKey());
-    add(out, groupCard(
+    add(out, full(groupCard(
       "ai-screening", s, "AI screening",
       "New videos on allowed channels are checked against your rules before a " +
         "kid can see them."
-    ));
-    out.appendChild(cardReview());
+    )));
+    // The queue is a list of pictures with buttons; it wants the width.
+    out.appendChild(full(cardReview()));
     out.appendChild(cardBlocked());
     out.appendChild(cardCatalogue());
     out.appendChild(cardAiBlocked());
 
-    out.appendChild(phoneOnlyNote("Content screening"));
-    return out;
+    out.appendChild(full(phoneOnlyNote("Content screening")));
+    return grid2(out);
   }
 
   function pageDevices(ref) { return ref ? devicePage(ref) : devicesList(); }
@@ -3316,7 +3578,7 @@
         pul.appendChild(li);
       });
       p.appendChild(pul);
-      out.appendChild(p);
+      out.appendChild(full(p));
     }
 
     var d = card("Enrolled devices", "Everything that syncs with this hub. Open one to give it to a kid, or to remove it.");
@@ -3333,9 +3595,9 @@
     out.appendChild(d);
 
     out.appendChild(browsersCard());
-    out.appendChild(reportsCard());
-    out.appendChild(phoneOnlyNote("Devices"));
-    return out;
+    out.appendChild(full(reportsCard()));
+    out.appendChild(full(phoneOnlyNote("Devices")));
+    return grid2(out);
   }
 
   /**
@@ -3761,7 +4023,7 @@
       "Whether playback continues with the screen off. Affects phones only — a " +
         "TV cannot play with its panel off."
     ));
-    return out;
+    return grid2(out);
   }
 
   /**
@@ -4134,10 +4396,10 @@
       ul.appendChild(li);
     });
     v.appendChild(ul);
-    out.appendChild(v);
+    out.appendChild(full(v));
 
-    out.appendChild(phoneOnlyNote("Backup & app"));
-    return out;
+    out.appendChild(full(phoneOnlyNote("Backup & app")));
+    return grid2(out);
   }
 
   /** What this page still sends a parent to their phone for, and why. */
@@ -4193,9 +4455,13 @@
       el.dataset.rendered = fieldValue(el);
     });
 
+    renderNav(route);
     $("title").textContent = titleFor(route);
     var back = $("back");
-    back.hidden = !route.page;
+    // On a wide screen the list beside the page is the way up, and the brand
+    // the way home; Back stays only where the list has no row for the page
+    // open, which is a device under Devices.
+    back.hidden = !route.page || (WIDE.matches && !(route.page === "devices" && route.arg));
     back.onclick = function () { go(upFrom(route)); };
 
     // Only when the page actually changed. render() also runs after every
@@ -4327,8 +4593,12 @@
   // that protects nothing. The banner inside says what is still open.
   $("claimSkip").onclick = showLogin;
   $("revealSaved").onchange = function () { $("revealGo").disabled = !$("revealSaved").checked; };
+  $("revealCopy").onclick = copySecret;
+  $("revealDownload").onclick = downloadSecret;
   $("revealGo").onclick = function () {
     $("revealValue").textContent = "";
+    $("revealSaid").textContent = "";
+    try { window.getSelection().removeAllRanges(); } catch (e) { /* nothing was selected */ }
     var then = revealThen;
     revealThen = null;
     if (then) then();
@@ -4344,6 +4614,25 @@
     saving(setZone(z)).then(function () { b.disabled = false; });
   };
   $("needzoneGo").onclick = function () { go("#/kids"); };
+  $("brand").onclick = function () { go("#/"); };
+
+  // The hub's name on the signed-out cards is its address, as the browser
+  // reached it: the one name a parent with two hubs, or a bookmark from
+  // before a move, can check against. Read from location, so it is right
+  // behind a proxy too, and never asked of the hub before sign-in.
+  Array.prototype.forEach.call(document.querySelectorAll(".brandmark .where"), function (n) {
+    n.textContent = "at " + location.host;
+  });
+
+  // Crossing 1000px changes what the root holds (the kids and the groups move
+  // to the list beside it), so the page is drawn again, unless that would
+  // throw away something a parent is typing or a row they are holding: the
+  // poller's own rules. The next render after that catches up.
+  var onWide = function () {
+    if (state && !$("app").hidden && !dragging && writesOut === 0 && !typedInto()) render();
+  };
+  if (WIDE.addEventListener) WIDE.addEventListener("change", onWide);
+  else if (WIDE.addListener) WIDE.addListener(onWide);
 
   // The system Back button, which on an installed page is the only navigation
   // there is. Guarded on the signed-out cards: a parent pressing Back on the

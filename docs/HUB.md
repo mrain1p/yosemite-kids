@@ -271,8 +271,18 @@ read a family's configuration without a token.
 **First run.** Open `http://<host>:8765/` in a browser on the same network. The
 page offers to claim the hub: paste the admin token from the container log
 (`docker logs yosemite-kids-hub`), choose a password, and it signs you in. It
-then shows a **recovery token, once**, behind an "I have saved this" step —
-save it where you keep passwords, not on the hub. Nothing can show it again.
+then shows a **recovery token, once**, behind an "I have saved it somewhere
+safe" box — save it where you keep passwords, not on the hub. Nothing can show
+it again. **Copy** puts it on the clipboard where the browser allows that,
+which is only on a secure origin (`https://`, or `localhost`); over plain
+`http://<host>:8765` it selects the token and says to press Ctrl+C (Cmd+C on a
+Mac), and either way it says which happened. **Download a copy** saves
+`yosemite-kids-hub-recovery-<host>-<date>.txt`, made by the page itself, with
+the hub's address and the date in it: it is a file on that computer, so move
+it to where you keep passwords and delete the download. The sign-in card, this
+one and the claim card all show the hub's mark and the address you reached it
+at, which is the hub's name: with two hubs, or an old bookmark, check it before
+typing a password.
 
 You can also sign in with the token and set the password later, from **App, hub
 & backup**. Until one is set the page carries a banner saying so, because the
@@ -354,6 +364,16 @@ grouped, each row's second line stating what that page says right now. A kid
 and a device are each a page of their own — `#/kids/<id>`, `#/devices/<ref>` —
 and the browser's Back button is what comes out of them, because when this is
 installed on a phone Back is the only navigation there is.
+
+On a screen 1000 px wide or more (a laptop, or a tablet held sideways) it is
+two panes instead: the kids and the two groups of settings rows stay on the
+left, with the open page's row marked, and the page sits to their right,
+pairing its cards. The home becomes an **Overview** (the two tiles, Everyone at
+once and the last ten changes), and the hub's mark in the header goes back to
+it. A kid's page puts who they are, their password and their blocked times in
+one column and tonight and the rules in the other; Channels puts the paste box
+beside the list it adds to. Narrower than that nothing moves: it is the
+phone's single column, in the phone's order.
 
 The sentences on those rows, the pause lines and the hints are the phone's
 own: the hub builds them from `SettingsLines` in :core and the page only
