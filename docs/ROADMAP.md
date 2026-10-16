@@ -1711,41 +1711,38 @@ lock, or on a phone with none says to set one.
 
 ### 10.11 The browser face, brought level
 
-The one face Apple devices get, and the weakest in the walk: emoji tab
-glyphs where phone and TV use the icon set (ship the same icon names as SVG
-sprites from `KidSurface.icon`); a saturated full-strength colour band where
-the TV tints gently (use `kidTinted`'s blend); a 96 px picker tile; a tablet
-grid that leaves two thirds of the width empty; the You-tab chip strip the
-phone removed as noise; search as a full-width field on the home where the
-phone has a page; a channel tile with no art drawn as an empty rectangle; a
-radial gradient that renders as a dark blob at 1024 px. Plus the favourites
-that never travel (move `/watchstate` off `DEVICE_ONLY`, as `KidSurface`
-already prescribes). The set to ship exists since 10.6's resting page:
-`IconSet` in `:core`, emitted as `--yk-icon-*` masks and drawn by kid.html's
-`icon(name)`; the tab glyphs join it rather than a sprite of their own. The
-kid page's header pill also sits beside the name rather than at the right
-edge: the claim screen's `.who` rule overrides the header's `margin-right:
-auto`.
+**Done** (7c661a8, bd3a4aa, 5109cda, 3dbf9bd). The browser draws what the
+phone and the television draw, from the same manifests. One `IconSet` in
+`:core` serves every face, the browser's as `--yk-icon-*` masks, and no emoji
+is chrome (guard 101). `KidWash` gives the page the phone's light at the
+phone's strength, which was both the band and the 1024 px blob; `KidGeometry`
+holds the picker, header, pill, channel art and the feed's breakpoint, which
+the generator writes (guard 63(d)), so a phone gets one card a row and a
+tablet columns. The picker draws 108 px faces under `KidWords`' title. Search
+is a header button that opens its page, the You chip strip is gone, a channel
+is square art wearing `channelInitial` when the crawl has none, the Channels
+tab leads with Surprise, and the theme sits behind the kid's face. A child's
+Favorites, Watch later and hearted channels travel: `/watchstate` left
+`DEVICE_ONLY`, the hub answers it through `HubWatchState` on the devices' one
+wire (`WatchStateWire`, guard 102), and a television trades with its hub on
+its own sweep, standing aside while the open phone trades and quiet against a
+hub too old to answer. `smoke.mjs` walks both widths and plays a television's
+heart into the browser and back.
 
-**Landed so far** (7c661a8, bd3a4aa): one icon set and one set of numbers.
-`IconSet` holds every icon the app draws, `YosemiteIcons` binds it by name,
-and kid.html draws no emoji as chrome (guard 101). `KidWash` is the phone's
-light at the phone's strength on both faces, which was the band and the
-blob; `KidGeometry` holds the header, the picker, the channel art and the
-feed's breakpoint, which the generator writes because a media query cannot
-read a property (guard 63(d)). The picker is the phone's row, its words
-from `KidWords` through `/kid/kids`, and the `.who` collision is gone.
+Four premises were wrong. The icon set was not in `KidSurface`, whose icons
+were emoji; the phone's were `YosemiteIcons` plus borrowed Material glyphs,
+now one table. `KidSurface` did not record the phone dropping the You chips (a
+`YouScreen` comment did; "you" says why now). The phone drew no initial on an
+artless channel, only a grey block, so both faces gained one from one
+function. And the half-empty tablet was partly the seed's single channel; the
+real defects were a 700 px literal block and a two-up phone feed.
 
-**Then** (5109cda): the same information architecture. Search is a header
-button that opens the search page; the You chip strip is gone on every face;
-a channel is square art everywhere, wearing `channelInitial` from `:core`
-when the crawl has no picture, and a failed poster removes itself; the
-Channels tab leads with the Surprise card in the browser too
-(`KidGeometry.SURPRISE_*`, `KidWords.SURPRISE_LINE`); and the theme sits
-behind the kid's face in a kid-corner sheet. That sheet carries the theme
-alone, deliberately: a browser is let in for one child, and parent settings
-are the console (`KidSurface` "kid-corner"). Still to come: the favourites
-that travel.
+Decided and left: recent searches and Up next stay with the face that made
+them (eight unstamped strings have no merge that keeps a child's x real; Up
+next is "tonight, on this screen"), recorded in `KidSurface`. A kid with no
+web password stays off `/kid/kids`, the LAN privacy rule, and the page says
+"Not here? Ask a grown-up to let you in." rather than nothing. A browser
+heart nudges no device; a television picks it up on its next sweep.
 
 ### 10.12 The television
 

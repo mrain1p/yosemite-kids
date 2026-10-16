@@ -129,18 +129,33 @@ player that sat at 144p with a full buffer. Guard 61 lints that page and
 ```bash
 ./gradlew :hub:smokeHub -PsmokePort=18765 &     # a seeded hub, no network
 cd scripts/smoke && npm install && npx playwright install chromium
-node smoke.mjs http://127.0.0.1:18765 ada00001 otter sam0000000a
+node smoke.mjs http://127.0.0.1:18765 ada00001 otter sam0000000a [--shots ../../build/shots]
 ```
 
 `SmokeHub` (in `hub/src/test`) builds the same `HubServer` the image runs with
 the election and the crawl left null - the two things `Main` wires that reach
-YouTube - and seeds two children, one channel only the older may see, and a
-handful of videos, with one channel pinned on the younger's home. The walk signs
-in with a kid's password, checks that the home, channels, a channel page, You
-and search all draw cards and that the pinned card carries its play disc, and
-then asks for the video this child may not see: it must be refused `403` with a
-policy reason, because a `502` would mean the gate let it through and the hub went
-looking for a stream. CI runs the same three commands on every push.
+YouTube - and seeds three children (two with a web password, so the picker has
+two faces and the hint for whoever is not listed shows), one channel only Sam
+may see, one channel pinned on Ada's home, and six more shared channels with
+no art and no posters, so a tablet's feed has columns to fill and the Channels
+tab shows its initials without a single extra image fetch. It also mints one
+DEVICE enrolment the way `/enrol` does and writes its token to `device.token`
+beside the data.
+
+The walk runs at 390 x 844 and again at 1024 x 768. Each signs in with a
+kid's password; checks that the home, channels, Surprise, a channel page, You
+and search all draw, that the pinned card carries its play disc, and that the
+page has the phone's shape (108 px faces, icons not emoji in the tabs, search
+behind a header button, one feed card a row on a phone and three or more
+columns on a tablet, an initial on a channel with no art, no broken poster, no
+chip strip on You, the theme chips behind the kid's face); and then asks for
+the video this child may not see: it must be refused `403` with a policy
+reason, because a `502` would mean the gate let it through and the hub went
+looking for a stream. Once, with the device token, it plays a television on
+`/watchstate`: a posted heart must reach the You tab, a Watch later added in
+the browser must be in what a device pulls, and a newer un-heart must win.
+`--shots <dir>` writes each screen at each width. CI runs the same three
+commands on every push.
 
 ## Icons, banner, store assets
 

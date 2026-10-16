@@ -954,7 +954,7 @@ this is the table nobody had.
 | Phone(s) + TVs, no hub | push and pull, grants, the ledger relayed by the phone, co-parents meeting on a TV | convergence while nobody is home; the browser face; the five-slot rollback ring; the diagnostics drain; playlists in any browser |
 | Phone(s) + TVs + hub, Android parents | everything | — (the browser's few deliberate rule differences, §7: no device pause, no sound-only window, a stricter minimum length; the catalogue is screened at 30 a quarter hour by a phone that opted in) |
 | Hub + an iPhone parent (console is the only admin surface) | the console and the browser face; names the home zone (the console's banner and Kids page) | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser; the console says how many videos wait for a phone, and each channel how many of its own are waiting for a verdict, and the hub's own screener is designed, not built); a household with no Android device at all never arms the hub, so it has no index either |
-| Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock | per-device pause, favourites that travel to the TV. AirPlay covers the television |
+| Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock; Favorites, Watch later and hearted channels that reach the TV through the hub (`/watchstate`) | per-device pause; Up next and recent searches stay on the iPad. AirPlay covers the television |
 
 ---
 
