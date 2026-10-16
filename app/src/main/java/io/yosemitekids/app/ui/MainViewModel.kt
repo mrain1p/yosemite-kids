@@ -303,6 +303,9 @@ class MainViewModel(
         val devices = pairingStore?.paired().orEmpty()
         if (devices.isEmpty() || watchSyncInFlight) return
         watchSyncInFlight = true
+        // Process-wide, so the background sweep's trade with a hub
+        // (WatchSync.exchange, from ConfigSync) stands aside meanwhile.
+        WatchSync.phoneSweep.set(true)
         viewModelScope.launch {
             try {
                 var changed = false
@@ -335,6 +338,7 @@ class MainViewModel(
                 if (newVerdicts) reapplyScreening()
             } finally {
                 watchSyncInFlight = false
+                WatchSync.phoneSweep.set(false)
             }
         }
     }

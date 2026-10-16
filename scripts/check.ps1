@@ -4322,6 +4322,46 @@ foreach ($n in $names101) {
     }
 }
 
+# 102. A kid's lists travel on one wire, and the hub is a peer on it.
+#     A browser's favourites were hub-local: /watchstate was on the hub's
+#     DEVICE_ONLY list, so a heart on a tablet never reached the television
+#     and a television's never reached the tablet. The hub now answers the
+#     route through the wire the devices already speak, and the danger is a
+#     second spelling of it - a renamed key on one side is a heart that stops
+#     travelling with no error anywhere - or a second merge.
+#     (a) WatchStateWire in :crawl encodes and decodes; (b) the payload's own
+#     keys are spelled nowhere in app or hub code; (c) WatchSync and
+#     HubWatchState both go through it; (d) the hub's lists merge through
+#     SavedListStore.merge, and Up next is never on the wire; (e) a
+#     television trades with its hub on its own sweep, with no phone in the
+#     room.
+$wire102 = "crawl/src/main/kotlin/io/yosemitekids/app/data/WatchStateWire.kt"
+if (-not ((Test-Path $wire102) -and (Select-String -Path $wire102 -SimpleMatch 'fun encode(' -CaseSensitive -Quiet) -and (Select-String -Path $wire102 -SimpleMatch 'fun decode(' -CaseSensitive -Quiet))) {
+    Fail-Guard "WatchStateWire.kt no longer declares encode and decode; guard 102 is blind and each face is free to spell the watch-state payload its own way."
+}
+$keys102 = @(Get-ChildItem app/src/main, hub/src/main -Recurse -Filter *.kt |
+    Select-String -Encoding UTF8 -CaseSensitive -Pattern '"(profilesState|watchLaterRemoved|channelsRemoved)"' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" })
+if ($keys102.Count -gt 0) {
+    Fail-Guard "the watch-state payload is spelled outside WatchStateWire:`n$($keys102 -join "`n")`nEncode and decode through WatchStateWire in :crawl, the one spelling a phone, a television and the hub share."
+}
+foreach ($f102 in @("app/src/main/java/io/yosemitekids/app/data/WatchSync.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubWatchState.kt")) {
+    if (-not ((Test-Path $f102) -and (Select-String -Path $f102 -SimpleMatch 'WatchStateWire.encode(' -CaseSensitive -Quiet) -and (Select-String -Path $f102 -SimpleMatch 'WatchStateWire.decode(' -CaseSensitive -Quiet))) {
+        Fail-Guard "$f102 does not encode and decode through WatchStateWire; a hand-written parser of the payload is how a heart silently stops travelling."
+    }
+}
+if (-not (Select-String -Path hub/src/main/kotlin/io/yosemitekids/hub/HubSavedLists.kt -SimpleMatch '.merge(' -CaseSensitive -Quiet)) {
+    Fail-Guard "HubSavedLists no longer merges a peer's list through SavedListStore.merge; a second merge is a removal that resurrects on a schedule nobody can reproduce."
+}
+$queue102 = @(Select-String -Path hub/src/main/kotlin/io/yosemitekids/hub/HubWatchState.kt, $wire102 -Encoding UTF8 -CaseSensitive -Pattern 'QUEUE|QueueStore' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" })
+if ($queue102.Count -gt 0) {
+    Fail-Guard "Up next is on the watch-state wire:`n$($queue102 -join "`n")`nThe queue is tonight, on this screen; it stays with the face that made it."
+}
+if (-not (Select-String -Path app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt -SimpleMatch 'WatchSync.exchange(' -CaseSensitive -Quiet)) {
+    Fail-Guard "ConfigSync no longer calls WatchSync.exchange: a television no longer trades watch state with its hub, so a browser's hearts reach it only when a phone is open in the room."
+}
+
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     (Same paragraph as check.sh: every route is a LanServer.Route that says
 #     whether it is open; handle() frames and bounds a request and applies the

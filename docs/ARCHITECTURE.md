@@ -101,7 +101,9 @@ app/src/main/java/io/yosemitekids/app/
 │   ├── UsageSync.kt          The half of a shared budget that moves — minutes out
 │   │                         to peers, minutes in, folded into what the player
 │   │                         enforces. Empty for a family on the default scope
-│   ├── WatchSync.kt          Cross-device merge of history + saved lists (LWW)
+│   ├── WatchSync.kt          Cross-device merge of history + saved lists (LWW),
+│   │                         on WatchStateWire; exchange() is a television's own
+│   │                         trade with its hub, from ConfigSync's sweep
 │   ├── WatchHistory.kt       Resume points per video, per kid
 │   ├── SavedListStore.kt     Favorites + Watch later (TSV, tombstones)
 │   ├── QueueStore.kt         "Up next" lineup (device-local)
@@ -330,6 +332,9 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                                       than in :app since R3 so the hub shares
 │                                       the merge (AndroidStores.kt is the
 │                                       phone's factory)
+├── WatchStateWire.kt   the /watchstate payload a phone, a television and the hub
+│                       all speak: one spelling of its keys, each kid's newest 300
+│                       history rows, and no queue (guard 102)
 ├── PlaylistCrawlRun.kt   a channel's playlists, indexed after the index pass; a
 │                         listing re-taken on a page-1 move or weekly, a playlist
 │                         re-read when its count moves or monthly
@@ -413,7 +418,11 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       count of what is still hidden (guard 91), and each
 │                       channel's tally (bySource)
 ├── HubQr.kt            The claim QR the console draws
-├── HubSavedLists.kt    The kid's four lists, over :crawl's store
+├── HubSavedLists.kt    The kid's four lists, over :crawl's store; three of them
+│                       travel, through HubWatchState
+├── HubWatchState.kt    The hub's half of /watchstate: a browser's lists and
+│                       history traded with devices like any peer, through
+│                       WatchStateWire and SavedListStore.merge (guard 102)
 ├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump;
 │                       held as long as PlaybackCache holds them (guard 106)
 ├── HubWatchMeter.kt    Minutes for a browser, the kid's sitting (one per kid
@@ -737,6 +746,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change how a day is decided anywhere a counter buckets by one | `FamilyDay` in `:core` (guard 43 makes it the only such place); the hub gets its zone from `Whitelist.homeZone` through `FamilyDay.zoneOrNull` and reads no calendar of its own (guard 27) |
 | Carry watch minutes between devices | `UsageLedger` in `:core` (the join: grow-only cells, per-cell `max`, no clock), `WatchLedgerStore` on a device, `HubUsage` on the hub, `GET\|POST /usage` on both faces |
 | Add a LAN route | a `LanServer.Route` entry and its arm in `LanServer.serve` (bound every read!) + `LanClient` + `docs/LAN-API.md` (guard 14 checks the row is there; guard 105 that nothing is answered outside the table, and LanRouteTest which routes are open) |
+| Make a kid's saved list or watch history cross faces | `WatchStateWire` in `:crawl` (the payload's one spelling) -> `WatchSync` on a device and `HubWatchState` on the hub, both merging through `SavedListStore.merge` and `WatchStateWire.newer`. A television reaches its hub from `ConfigSync`'s sweep (`WatchSync.exchange`); a phone from `MainViewModel.syncWatchState`. Up next and recent searches stay with the face that made them (guard 102) |
 | Add a route to the **hub** | `HubServer.start` + a `private fun <name>(ex)` beside the others + `docs/LAN-API.md`'s hub table (guard 30). If it is a route a device also answers, `authorised(ex)` first (guard 29) and take it off `DEVICE_ONLY` (guard 22). Answer through `respond()`; a route that writes its own headers must call `securityHeaders(ex)` itself, and guard 41 counts |
 | Key something by a device, or read who a caller is | `PairingToken` names a screen (`PairingStore.deviceToken()`, `X-Device-Id`, `deviceProfiles`/`devicePaused`, `limitsFor`); `EnrolmentToken` is a hub credential (`X-Token` at the hub, `HubTokens.Device.token`); `HubSelfToken` names the hub in `masterDeviceToken` — all in `:core` `Identities.kt`. The hub reads each header once (`HubServer.enrolmentOf` / `announcedId`); `MasterElection.decide` and `MasterToken.heldBy` are the typed ways into the master slot (guard 88). On the wire, on disk and in `config.json` they are the plain strings they always were (`IdentityWireTest`) |
 | Unmake a credential (unpair, disconnect, a device leaving a hub), or change what a refusal reads as | `LanClient.leave` (one word per kind of peer, dispatched on `isHub`; `LeaveAnswer` through `leaveAnswer`), `HubEnrolment.leave` (devices first, then this phone; `hub_leave_owed` in `PairingStore`, settled in `ConfigSync.sweep`, or by "Connect my TVs" through `hubAfterDebt` before it hands the device a hub), the hub's `unenrol` and `HubTokens.revokeSelf` (guard 90). A refusal is `LanClient.StatusAnswer.Refused` → `DeviceSync.Revoked` (`syncStateOf`, `revokedLine`); one sweep and one Diag line per episode is `LanClient.RefusalEpisodes`. The phone's words: `DisconnectHubDialog` and `hubLeaveText` ("everywhere" or "just this phone", "told 2 of 3"), `rejoinPrompt` and `HubEnrolment.rejoin` in `SettingsHub.kt`; `UnpairDialog` and `unpairStep` (a 409 keeps the device), `holdings`/`HoldingsCard` ("What this phone holds") and `askingCount` in `SettingsDevices.kt` (`DeviceFleetTest`, `HubLeaveTextTest`). The first-admin bootstrap is `LanServer.pairVerdict` (guard 89, `PairBootstrapTest`) |

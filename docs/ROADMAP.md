@@ -1784,6 +1784,8 @@ PairingStore KDoc and HOW-IT-WORKS §2.3, and **the owner decides** whether to
 keep it. On the hub, `GET /api/backup` still carries the config only;
 `HUB.md` now says plainly that a browser's lists, history and searches have
 no second copy, and whether the file should carry them is the open half.
+Since 10.11 the lists and history travel to every paired device over
+`/watchstate`, so only the searches and Up next are left without one.
 
 ### 10.14 Small, sharp, profile and hub
 

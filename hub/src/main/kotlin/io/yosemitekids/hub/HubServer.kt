@@ -13,6 +13,7 @@ import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SyncMeta
+import io.yosemitekids.app.data.WatchStateWire
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
@@ -163,7 +164,10 @@ class HubServer(
     private val kidHistory = HubKidHistory(store.dataDir, now)
 
     /** A browser's Favorites, Watch later and Up next. See [HubSavedLists]. */
-    private val kidLists = HubSavedLists(store.dataDir)
+    private val kidLists = HubSavedLists(store.dataDir, now)
+
+    /** The browser's lists and history, traded with devices at `/watchstate`. See [HubWatchState]. */
+    private val watchStates = HubWatchState(store, kidLists, kidHistory)
     private val kidSearches = HubKidSearches(store.dataDir)
 
     /**
@@ -293,6 +297,11 @@ class HubServer(
         // a review queue on the admin page: the entry carries its own title,
         // channel, thumbnail and reason, so nothing else has to be held here.
         s.createContext("/verdicts") { ex -> guarded(ex) { verdicts(ex) } }
+        // A kid's hearts and history, both ways, exactly as a device speaks
+        // it: the hub is a peer on WatchSync's wire, so a browser's favourites
+        // reach a television on the television's own sweep and come back the
+        // same way. Device-initiated in both directions (guard 7).
+        s.createContext("/watchstate") { ex -> guarded(ex) { watchState(ex) } }
         // Watch minutes, both ways, and device-initiated in both directions:
         // a device pushes what only it knows and pulls what it needs, so this
         // box never holds a credential on anything and guard 7 is untouched.
@@ -557,6 +566,29 @@ class HubServer(
                 if (fresh > 0) catalogue.invalidate()
                 if (fresh < 0) respond(ex, 400, JSONObject().put("error", "bad verdicts").toString())
                 else respond(ex, 200, JSONObject().put("merged", fresh).toString())
+            }
+            else -> respond(ex, 405, "no")
+        }
+    }
+
+    /**
+     * `GET` hands a device every kid's lists and history; `POST` merges a
+     * device's into the browser's copies. See [HubWatchState].
+     *
+     * PARENT and DEVICE enrolments both trade, because a kid's television is
+     * the point: it is the device a browser's hearts most need to reach. The
+     * body cap is the wire's own ([WatchStateWire.MAX_BODY_BYTES]), larger
+     * than [maxBody], because a family's whole watch state is the one body a
+     * device sends that can honestly pass a megabyte.
+     */
+    private fun watchState(ex: HttpExchange) {
+        if (!authorised(ex)) return
+        when (ex.requestMethod) {
+            "GET" -> respond(ex, 200, watchStates.exportJson())
+            "POST" -> {
+                val body = readBody(ex, WatchStateWire.MAX_BODY_BYTES) ?: return respond(ex, 413, "too large")
+                if (watchStates.mergeJson(body)) respond(ex, 200, JSONObject().put("merged", true).toString())
+                else respond(ex, 400, JSONObject().put("error", "bad watch state").toString())
             }
             else -> respond(ex, 405, "no")
         }
@@ -1525,8 +1557,10 @@ class HubServer(
          *
          * `/verdicts` has since left this list, which is the shape the list is
          * meant to have: a route belongs here until the hub actually answers
-         * it, and then it belongs above. The other two are still refusals —
-         * `/watchstate` and `/stats` are device state, not family policy.
+         * it, and then it belongs above. `/watchstate` left it in 10.11 and is
+         * answered above, by [HubWatchState], because a kid's hearts were meant
+         * to follow the kid. `/stats` is still a refusal: it is device state,
+         * not family policy.
          *
          * This is `LanServer.Route`'s paths minus the ones this file
          * registers, and a guard in `scripts/check.*` holds it there: a route
@@ -1538,7 +1572,7 @@ class HubServer(
             "/grant", "/join-hub", "/leave-hub", "/looks",
             "/pair-approve", "/pair-deny", "/pair-pending", "/pair-request",
             "/pair-status", "/play", "/player", "/stats",
-            "/sync-now", "/watchstate"
+            "/sync-now"
         )
 
         /**
@@ -1657,12 +1691,15 @@ class HubServer(
     private fun announcedId(ex: HttpExchange): PairingToken? =
         PairingToken.parse(ex.requestHeaders.getFirst("X-Device-Id"))
 
-    /** Null when the body is over the cap — refused rather than read. */
-    private fun readBody(ex: HttpExchange): String? {
+    /**
+     * Null when the body is over [cap] — refused rather than read. [maxBody]
+     * for every route but `/watchstate`, which names its own.
+     */
+    private fun readBody(ex: HttpExchange, cap: Int = maxBody): String? {
         val declared = ex.requestHeaders.getFirst("Content-Length")?.toIntOrNull()
-        if (declared != null && declared > maxBody) return null
-        val bytes = ex.requestBody.readNBytes(maxBody + 1)
-        if (bytes.size > maxBody) return null
+        if (declared != null && declared > cap) return null
+        val bytes = ex.requestBody.readNBytes(cap + 1)
+        if (bytes.size > cap) return null
         return String(bytes, Charsets.UTF_8)
     }
 

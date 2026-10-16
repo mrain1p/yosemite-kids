@@ -1,123 +1,99 @@
 package io.yosemitekids.app.data
 
 import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Cross-device sync of watch progress and the kid's saved lists (Favorites
- * and Watch later). Merge is symmetric last-write-wins, so any exchange order
- * converges.
+ * Cross-device sync of watch progress and the kid's saved lists (Favorites,
+ * Watch later and favourite channels). Merge is symmetric last-write-wins,
+ * so any exchange order converges.
  *
- * With kid profiles, each kid's state travels keyed by profile id under
- * "profilesState" — device-local store suffixes differ per device (the first
- * kid owns the legacy stores), so the id is the only portable key. The legacy
- * top-level keys still carry the first kid's state, which keeps a mid-update
- * fleet (old TV, new phone) syncing that kid instead of nothing.
+ * The payload is [WatchStateWire]'s, and this file only maps it onto this
+ * device's stores: the hub answers the same route through the same wire
+ * (`HubWatchState`), so a browser's hearts and this device's meet in
+ * `SavedListStore.merge` and nowhere else. With kid profiles each kid travels
+ * keyed by profile id, because device-local store suffixes differ per device
+ * (the first kid owns the legacy stores); the first kid's state also rides at
+ * the top level, which keeps a mid-update fleet syncing that kid.
  */
 object WatchSync {
+
+    /**
+     * Set while this device's open-app sweep (`MainViewModel.syncWatchState`)
+     * is trading with every peer, the hub included. [exchange] stands aside
+     * while it is: the same bytes to the same hub twice in one moment buys
+     * nothing, and the open app's sweep is the one a child is waiting on.
+     */
+    internal val phoneSweep = AtomicBoolean(false)
 
     fun exportJson(context: Context): String {
         val app = context.applicationContext
         val profiles = ConfigStore(app).load().profiles
         val ns = ProfileNamespace(app)
-
-        val root = exportOne(app, if (profiles.isEmpty()) "" else ns.suffixFor(profiles.first().id))
-        if (profiles.isNotEmpty()) {
-            root.put("profilesState", JSONObject().apply {
-                profiles.forEach { p ->
-                    put(p.id, exportOne(app, ns.suffixFor(p.id)))
-                }
-            })
-        }
-        return root.toString()
+        val legacy = exportOne(app, if (profiles.isEmpty()) "" else ns.suffixFor(profiles.first().id))
+        val byKid = profiles.associate { p -> p.id to exportOne(app, ns.suffixFor(p.id)) }
+        return WatchStateWire.encode(byKid, legacy)
     }
 
-    private fun exportOne(app: Context, suffix: String): JSONObject {
-        val root = JSONObject()
-        root.put("history", JSONObject().apply {
-            WatchHistoryStore(app, suffix).all().forEach { (url, p) ->
-                put(url, JSONArray().put(p.positionMs).put(p.durationMs).put(p.lastWatchedAt))
+    private fun exportOne(app: Context, suffix: String): WatchStateWire.KidState =
+        WatchStateWire.KidState(
+            history = WatchStateWire.newest(
+                WatchHistoryStore(app, suffix).all().mapValues { (_, p) ->
+                    WatchStateWire.Progress(p.positionMs, p.durationMs, p.lastWatchedAt)
+                }
+            ),
+            lists = WatchStateWire.LISTS.associate { (listName, _) ->
+                val store = SavedListStore(app, suffix, listName)
+                listName to WatchStateWire.SavedList(store.loadEntries(), store.removedMap())
             }
-        })
-        // Favorites keeps the original key names so a device on an older
-        // build still exchanges hearts with a device on this one; Watch later
-        // simply goes missing there, which merges as "nothing to add".
-        SAVED_LISTS.forEach { (listName, keys) ->
-            val store = SavedListStore(app, suffix, listName)
-            root.put(keys.first, JSONArray().apply {
-                store.loadEntries().forEach { e ->
-                    put(JSONObject()
-                        .put("u", e.video.url)
-                        .put("t", e.video.title)
-                        .put("c", e.video.channelName)
-                        .put("th", e.video.thumbnailUrl.orEmpty())
-                        .put("d", e.video.durationSeconds)
-                        .put("a", e.addedAt))
-                }
-            })
-            root.put(keys.second, JSONObject().apply {
-                store.removedMap().forEach { (url, ts) -> put(url, ts) }
-            })
-        }
-        return root
-    }
+        )
 
     /** Merge a peer's payload into this device's stores. */
     fun mergeJson(context: Context, json: String): Boolean = runCatching {
         val app = context.applicationContext
-        val root = JSONObject(json)
-
-        val perProfile = root.optJSONObject("profilesState")
-        if (perProfile != null) {
-            val ns = ProfileNamespace(app)
-            perProfile.keys().forEach { pid ->
-                mergeOne(app, ns.suffixFor(pid), perProfile.getJSONObject(pid))
-            }
-        } else {
-            // Pre-profile peer: its whole state belongs to the legacy stores.
-            mergeOne(app, "", root)
+        val byKid = WatchStateWire.decode(json) ?: return false
+        val ns = ProfileNamespace(app)
+        byKid.forEach { (pid, state) ->
+            // A pre-profile peer (the null kid): its whole state belongs to
+            // the legacy stores, which the first kid owns on this device.
+            mergeOne(app, if (pid == null) "" else ns.suffixFor(pid), state)
         }
         true
     }.getOrDefault(false)
 
-    private fun mergeOne(app: Context, suffix: String, root: JSONObject) {
-        val historyObj = root.optJSONObject("history") ?: JSONObject()
-        val history = historyObj.keys().asSequence().mapNotNull { url ->
-            val arr = historyObj.optJSONArray(url) ?: return@mapNotNull null
-            if (arr.length() < 3) return@mapNotNull null
-            url to WatchProgress(arr.getLong(0), arr.getLong(1), arr.getLong(2))
-        }.toMap()
-        WatchHistoryStore(app, suffix).mergeAll(history)
-
-        SAVED_LISTS.forEach { (listName, keys) ->
-            val listArr = root.optJSONArray(keys.first) ?: JSONArray()
-            val entries = (0 until listArr.length()).map { i ->
-                val o = listArr.getJSONObject(i)
-                SavedListStore.Entry(
-                    Video(
-                        url = o.getString("u"),
-                        title = o.getString("t"),
-                        channelName = o.optString("c"),
-                        thumbnailUrl = o.optString("th").ifEmpty { null },
-                        durationSeconds = o.optLong("d")
-                    ),
-                    addedAt = o.optLong("a", 1L)
-                )
-            }
-            val removedObj = root.optJSONObject(keys.second) ?: JSONObject()
-            val removed = removedObj.keys().asSequence()
-                .associateWith { removedObj.optLong(it) }
-            SavedListStore(app, suffix, listName).merge(entries, removed)
+    private fun mergeOne(app: Context, suffix: String, state: WatchStateWire.KidState) {
+        WatchHistoryStore(app, suffix).mergeAll(
+            state.history.mapValues { (_, p) -> WatchProgress(p.positionMs, p.durationMs, p.at) }
+        )
+        state.lists.forEach { (listName, list) ->
+            SavedListStore(app, suffix, listName).merge(list.entries, list.removed)
         }
     }
 
-    /** list name → (entries key, tombstones key) in the payload. */
-    private val SAVED_LISTS = listOf(
-        SavedListStore.FAVORITES to ("watchlist" to "removed"),
-        SavedListStore.WATCH_LATER to ("watchLater" to "watchLaterRemoved"),
-        // Favourite channels ride the same payload as the hearts on videos; a
-        // device from before 1.11.0 finds a key it does not know and merges nothing.
-        SavedListStore.CHANNELS to ("channels" to "channelsRemoved")
-    )
+    /**
+     * Trade watch state with [hub]: pull and merge theirs, push ours back.
+     *
+     * The television's own path to the hub (ConfigSync's sweep calls it). A
+     * phone trades with every peer from `MainViewModel.syncWatchState` while
+     * it is open; a television has no such sweep, so without this a browser's
+     * hearts reached it only when a phone happened to be open in the room.
+     *
+     * Quiet on purpose. A hub from before it answered `/watchstate` replies
+     * 404 on every sweep, and that is an older hub, not a fault: no Diag line
+     * (these calls do not go through LanClient's refusal log), and nothing is
+     * pushed to a hub that did not answer the pull. Returns whether it did.
+     */
+    suspend fun exchange(context: Context, hub: PairedDevice): Boolean {
+        if (phoneSweep.get()) return false
+        val app = context.applicationContext
+        val theirs = LanClient.fetchWatchState(hub) ?: return false
+        val before = exportJson(app)
+        mergeJson(app, theirs)
+        val after = exportJson(app)
+        LanClient.pushWatchState(hub, after)
+        // Keep watching and the hearts redraw now, not at the next config
+        // change: what arrived is what a child is looking for.
+        if (after != before) ConfigEvents.onConfigChanged?.invoke()
+        return true
+    }
 }

@@ -652,4 +652,27 @@ class HubKidHomeTest {
         assertEquals(listOf("dark" to "Dark", "light" to "Light", "color" to "My color"), got)
         assertEquals(KidWords.THEMES, got)
     }
+
+    @Test
+    fun `a saved row is drawn from the index, not from the device that saved it`() {
+        // Devices write these lists now (/watchstate), so the title stored is a
+        // device's text. The shelf a child reads must still be the family's own.
+        val home = setUp()
+        lists.merge(
+            leo, HubSavedLists.Which.FAVORITES,
+            io.yosemitekids.app.data.WatchStateWire.SavedList(
+                listOf(
+                    io.yosemitekids.app.data.SavedListStore.Entry(
+                        Video(Video.watchUrl("mariokart01"), "X", "Somebody", null, 600), at
+                    )
+                ),
+                emptyMap()
+            )
+        )
+        val shelves = home.you(leo, null).getJSONArray("shelves")
+        val favorites = (0 until shelves.length()).map { shelves.getJSONObject(it) }.first { it.getString("id") == "favorites" }
+        val row = favorites.getJSONArray("videos").getJSONObject(0)
+        assertEquals("mariokart01", row.getString("id"))
+        assertEquals("Mario Kart with dinosaurs", row.getString("title"))
+    }
 }

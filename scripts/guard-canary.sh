@@ -312,6 +312,7 @@ HUBSTREAM=hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt
 HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
 RAIL=app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt
+WATCHSYNC=app/src/main/java/io/yosemitekids/app/data/WatchSync.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -1050,6 +1051,19 @@ canary 101 "$RAIL" \
   "the television borrowing a Material glyph the browser cannot draw" \
   "a Material icon on a kid-facing screen" \
   'sed -i "s/Home(\"Home\", YosemiteIcons.Home),/Home(\"Home\", Icons.Filled.Home),/" "$RAIL"'
+
+# 102: a device parsing the watch-state payload by hand again, which is how a
+# renamed key stops a heart travelling with no error anywhere; and a
+# television that no longer reaches the hub's lists on its own sweep.
+canary 102 "$WATCHSYNC" \
+  "a device parsing the watch-state payload by hand again" \
+  "does not encode and decode through WatchStateWire" \
+  'sed -i "s/WatchStateWire[.]decode(/org.json.JSONObject(/" "$WATCHSYNC"'
+
+canary 102 "$CONFIGSYNC" \
+  "a television that never reaches the hub's lists" \
+  "no longer trades watch state with its hub" \
+  'sed -i "s/WatchSync[.]exchange(/WatchSync.skip(/" "$CONFIGSYNC"'
 
 # A route answered outside the table: a path test in handle() is a route
 # nobody declared, open or not. /status has a LAN-API row and an

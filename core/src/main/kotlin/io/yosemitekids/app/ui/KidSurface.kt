@@ -379,7 +379,10 @@ object KidSurface {
                 "(60) and its History screen HISTORY_MAX (120); the browser unfolds the tab's 60 " +
                 "in place. In place because a second page for a row a child " +
                 "reached in one tap is a back button a five-year-old has to find, and a browser " +
-                "back button already means something else to them (it leaves the app)."
+                "back button already means something else to them (it leaves the app). The " +
+                "rows converge too: devices and the hub trade them on /watchstate, the newer " +
+                "stamp winning per video, and the hub keeps its newest 300 " +
+                "(WatchStateWire.HISTORY_PER_KID)."
         ),
         KidSurfaceDef(
             id = "you",
@@ -408,13 +411,13 @@ object KidSurface {
             route = "/list",
             caps = listOf(SAVED_MAX),
             webReady = true,
-            why = "A DIVERGENCE, recorded rather than hidden. A phone's favourites reach the " +
-                "television because both run WatchSync; a browser's are hub-local, like its " +
-                "history, because the browser has no such worker and the hub will not pretend " +
-                "it does. Families expect favourites to follow the child, so this is a real gap " +
-                "and not a design. Closing it means moving /watchstate off HubServer.DEVICE_ONLY " +
-                "so the hub implements it with guard 22 watching - NOT a bespoke kid-origin " +
-                "write, which would satisfy every existing guard while quietly creating the split."
+            why = "Travels on every face. A phone and a television trade it through WatchSync; " +
+                "the hub is a peer on the same wire (/watchstate, HubWatchState, WatchStateWire), " +
+                "so a browser's hearts and a television's meet in SavedListStore.merge, the one " +
+                "merge: the latest event per video wins, and tombstones and the floor travel. A " +
+                "television reaches the hub on its own sweep (ConfigSync); a phone reaches every " +
+                "peer while it is open. NOT a bespoke kid-origin write, which would have " +
+                "satisfied every existing guard while quietly creating a second merge (guard 102)."
         ),
         KidSurfaceDef(
             id = "watch-later",
@@ -427,7 +430,7 @@ object KidSurface {
             route = "/list",
             caps = listOf(SAVED_MAX),
             webReady = true,
-            why = "Hub-local like favorites, and for the same reason — see that entry."
+            why = "Travels like favorites, on the same wire and through the same merge - see that entry."
         ),
         KidSurfaceDef(
             id = "up-next",
@@ -466,7 +469,8 @@ object KidSurface {
             webReady = true,
             why = "One row, the heart: a favourite channel floats to the front of every channel " +
                 "order through orderChannels in :crawl, and that is all it does. The list is the " +
-                "phone's SavedListStore.CHANNELS and the hub's per-kid copy of the same store.",
+                "phone's SavedListStore.CHANNELS and the hub's per-kid copy of the same store, and it " +
+                "travels with the other hearts.",
             tvWhy = "Opened by holding OK on a channel tile (dpadLongPress) where a finger long-presses."
         ),
         KidSurfaceDef(
@@ -507,7 +511,10 @@ object KidSurface {
                 "SearchOrder.label on every face. The browser searches as you type, so a search " +
                 "joins the recents only when Enter or a chip says the child meant it. Reached from a " +
                 "header button on the phone and in the browser, because search is a task, not a " +
-                "place; the box shows only on the search page and its results.",
+                "place; the box shows only on the search page and its results. Recents stay with " +
+                "the face that made them and never ride /watchstate: eight strings with no stamps " +
+                "have no merge that keeps a child's x real, and the x is the one thing a child may " +
+                "delete.",
             tvWhy = "A rail stop with the system's on-screen keyboard; the phone has the mic. Same " +
                 "recents, same SearchOrder."
         ),

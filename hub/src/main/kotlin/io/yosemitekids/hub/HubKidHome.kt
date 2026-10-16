@@ -478,7 +478,7 @@ class HubKidHome(
             // Favorites shelf: the catalogue is re-consulted on every read, so
             // a block takes a shelf away the moment it is set rather than the
             // next time something is written.
-            val maySee = videos.mapTo(HashSet()) { it.url }
+            val maySee = videos.associateBy { it.url }
             val rows = when (id) {
                 "history" -> KidHome.history(
                     watched, videos, KidSurface.YOU_PAGE_MAX.value
@@ -521,15 +521,20 @@ class HubKidHome(
      * since taken off her list, or a row screening has since pulled. Filtering
      * on read rather than on write means a parent's block empties the shelf
      * immediately, instead of the next time she happens to heart something.
+     *
+     * And the row drawn is the catalogue's, not the one stored. Devices write
+     * these lists now (`/watchstate`), so a stored title is a device's text;
+     * the row a child reads comes from the family's own index, as `/kid/list`
+     * already insists for a browser's own writes.
      */
     private fun savedRows(
         kidId: String,
         which: HubSavedLists.Which,
-        maySee: Set<String>,
+        maySee: Map<String, Video>,
         watched: Map<String, KidHome.WatchPoint>
     ): List<Pair<Video, Float>> =
         lists.videos(kidId, which)
-            .filter { it.url in maySee }
+            .mapNotNull { maySee[it.url] }
             .take(KidSurface.YOU_PAGE_MAX.value)
             .map { it to (watched[it.url]?.fraction ?: 0f) }
 

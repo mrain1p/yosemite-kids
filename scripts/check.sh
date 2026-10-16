@@ -3851,6 +3851,39 @@ for n in $names101; do
     guard_fail "the kid page draws the icon \"$n\", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the page would draw an empty square."
 done
 
+# 102. A kid's lists travel on one wire, and the hub is a peer on it.
+#     A browser's favourites were hub-local: /watchstate was on the hub's
+#     DEVICE_ONLY list, so a heart on a tablet never reached the television
+#     and a television's never reached the tablet. The hub now answers the
+#     route through the wire the devices already speak, and the danger is a
+#     second spelling of it - a renamed key on one side is a heart that stops
+#     travelling with no error anywhere - or a second merge.
+#     (a) WatchStateWire in :crawl encodes and decodes; (b) the payload's own
+#     keys are spelled nowhere in app or hub code; (c) WatchSync and
+#     HubWatchState both go through it; (d) the hub's lists merge through
+#     SavedListStore.merge, and Up next is never on the wire; (e) a
+#     television trades with its hub on its own sweep, with no phone in the
+#     room.
+wire102=crawl/src/main/kotlin/io/yosemitekids/app/data/WatchStateWire.kt
+{ [ -f "$wire102" ] && grep -qF 'fun encode(' "$wire102" && grep -qF 'fun decode(' "$wire102"; } ||
+  guard_fail "WatchStateWire.kt no longer declares encode and decode; guard 102 is blind and each face is free to spell the watch-state payload its own way."
+keys102=$(grep -rnE '"(profilesState|watchLaterRemoved|channelsRemoved)"' app/src/main hub/src/main --include=*.kt | grep -vE ':[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$keys102" ] || guard_fail "the watch-state payload is spelled outside WatchStateWire:
+$keys102
+Encode and decode through WatchStateWire in :crawl, the one spelling a phone, a television and the hub share."
+for f102 in app/src/main/java/io/yosemitekids/app/data/WatchSync.kt hub/src/main/kotlin/io/yosemitekids/hub/HubWatchState.kt; do
+  { [ -f "$f102" ] && grep -qF 'WatchStateWire.encode(' "$f102" && grep -qF 'WatchStateWire.decode(' "$f102"; } ||
+    guard_fail "$f102 does not encode and decode through WatchStateWire; a hand-written parser of the payload is how a heart silently stops travelling."
+done
+grep -qF '.merge(' hub/src/main/kotlin/io/yosemitekids/hub/HubSavedLists.kt ||
+  guard_fail "HubSavedLists no longer merges a peer's list through SavedListStore.merge; a second merge is a removal that resurrects on a schedule nobody can reproduce."
+queue102=$(grep -nE 'QUEUE|QueueStore' hub/src/main/kotlin/io/yosemitekids/hub/HubWatchState.kt "$wire102" | grep -vE ':[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$queue102" ] || guard_fail "Up next is on the watch-state wire:
+$queue102
+The queue is tonight, on this screen; it stays with the face that made it."
+grep -qF 'WatchSync.exchange(' app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt ||
+  guard_fail "ConfigSync no longer calls WatchSync.exchange: a television no longer trades watch state with its hub, so a browser's hearts reach it only when a phone is open in the room."
+
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     LanServer.handle answered twenty-nine routes from one long `when`, and
 #     three of them were open to every device on the LAN only because they sat

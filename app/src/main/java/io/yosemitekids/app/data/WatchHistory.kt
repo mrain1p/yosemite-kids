@@ -53,12 +53,14 @@ class WatchHistoryStore(context: Context, profileSuffix: String = "") {
             progress(url)?.let { url to it }
         }.toMap()
 
-    /** Merge another device's history: per video, the newer timestamp wins. */
+    /**
+     * Merge another device's history: per video, the newer timestamp wins —
+     * [WatchStateWire.newer], the rule the hub's copy for a browser keeps too.
+     */
     fun mergeAll(incoming: Map<String, WatchProgress>) {
         val editor = prefs.edit()
         incoming.forEach { (url, p) ->
-            val local = progress(url)
-            if (local == null || p.lastWatchedAt > local.lastWatchedAt) {
+            if (WatchStateWire.newer(progress(url)?.lastWatchedAt, p.lastWatchedAt)) {
                 editor.putString(url, "${p.positionMs}|${p.durationMs}|${p.lastWatchedAt}")
             }
         }
