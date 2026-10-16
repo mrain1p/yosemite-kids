@@ -1734,10 +1734,18 @@ light at the phone's strength on both faces, which was the band and the
 blob; `KidGeometry` holds the header, the picker, the channel art and the
 feed's breakpoint, which the generator writes because a media query cannot
 read a property (guard 63(d)). The picker is the phone's row, its words
-from `KidWords` through `/kid/kids`, and the `.who` collision is gone. Still
-to come: search as a header button, the You chips, square channel art and
-Surprise on the Channels tab, the theme behind the kid's face, and the
-favourites that travel.
+from `KidWords` through `/kid/kids`, and the `.who` collision is gone.
+
+**Then** (5109cda): the same information architecture. Search is a header
+button that opens the search page; the You chip strip is gone on every face;
+a channel is square art everywhere, wearing `channelInitial` from `:core`
+when the crawl has no picture, and a failed poster removes itself; the
+Channels tab leads with the Surprise card in the browser too
+(`KidGeometry.SURPRISE_*`, `KidWords.SURPRISE_LINE`); and the theme sits
+behind the kid's face in a kid-corner sheet. That sheet carries the theme
+alone, deliberately: a browser is let in for one child, and parent settings
+are the console (`KidSurface` "kid-corner"). Still to come: the favourites
+that travel.
 
 ### 10.12 The television
 
