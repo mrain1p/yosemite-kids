@@ -131,7 +131,10 @@ keeps:
   parent's phone screened for the browser, up to 24,000;
 - `browsers.json` — every browser claimed for the kid app;
 - `kid-history.json`, `kid-searches.json` and `kid-lists/` — a browser
-  child's progress, recent searches and saved lists;
+  child's progress, recent searches and saved lists. The lists (bar Up next)
+  and the progress travel to every device paired with this hub over
+  `/watchstate`, so a phone's own backup carries a browser's hearts; the
+  searches and Up next stay here (ROADMAP 10.13);
 - `versions/` — the five-slot rollback ring;
 - `search-index/` — the search index, with `playlists/` inside it, and
   `refresh.json`, when the crawl next asks for each finished channel's newest
@@ -553,7 +556,10 @@ with. It carries no API key: the hub strips secrets on every write, so what is
 served is what is on disk, and a test asserts that at every depth of the file.
 It carries the settings and nothing else: what a kid's browser holds
 (favorites, watch later, hearted channels, history and searches) is not in
-it, and has no copy anywhere off this box, so losing the volume loses it.
+it. The lists and the history now travel to every device paired with this
+hub (`/watchstate`), so a phone or a television holds a copy and a phone's
+own backup carries it; the recent searches and Up next have no copy anywhere
+off this box, so losing the volume loses those.
 
 Restoring either one is a **deliberate edit, never a file copy**, and the
 distinction is not cosmetic. A restored document carries the stamps it had when

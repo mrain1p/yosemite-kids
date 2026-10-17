@@ -13,14 +13,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -73,11 +66,11 @@ internal fun KeepWatchingRow(
         ) {
             KidMenuRow(
                 "Yes, take it off Keep watching",
-                Icons.Filled.Check,
+                YosemiteIcons.Check,
                 primary = true,
                 modifier = Modifier.focusRequester(firstAction)
             ) { onDismiss?.invoke(item); confirm = null }
-            KidMenuRow("No, keep it", Icons.Filled.Close) { confirm = null }
+            KidMenuRow("No, keep it", YosemiteIcons.Close) { confirm = null }
         }
     }
     androidx.compose.foundation.lazy.LazyRow(
@@ -176,7 +169,7 @@ internal fun channelSortLabel(sort: String): Pair<String, androidx.compose.ui.gr
         CHANNEL_ORDER_RANDOM -> "Random" to YosemiteIcons.Shuffle
         CHANNEL_ORDER_LATEST -> "Latest video" to YosemiteIcons.NewRelease
         CHANNEL_ORDER_ADDED -> "Just added" to YosemiteIcons.Sparkle
-        else -> "Most watched" to Icons.Filled.Star
+        else -> "Most watched" to YosemiteIcons.Star
     }
 
 /**
@@ -210,7 +203,7 @@ internal fun searchOrderLabel(order: String): Pair<String, androidx.compose.ui.g
         SearchOrder.RECENT -> YosemiteIcons.NewRelease
         SearchOrder.SHORT -> YosemiteIcons.Timer
         SearchOrder.MIX -> YosemiteIcons.Shuffle
-        else -> Icons.Filled.Star
+        else -> YosemiteIcons.Star
     }
 
 /**
@@ -279,7 +272,7 @@ private fun ChannelTile(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     Card(
-        shape = if (rounded) androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+        shape = if (rounded) androidx.compose.foundation.shape.RoundedCornerShape(KidGeometry.CHANNEL_TILE_RADIUS.dp)
         else androidx.compose.ui.graphics.RectangleShape,
         modifier = modifier
             .pressScale(interaction)
@@ -291,7 +284,25 @@ private fun ChannelTile(
         Column {
             // Full-bleed cover, video-tile style (1:1 — avatars are square).
             Box {
-                PosterImage(
+                if (channel.avatarUrl.isNullOrBlank()) {
+                    // No picture yet: the channel's letter on the square
+                    // (channelInitial in :core), as the phone's chip and the
+                    // browser's tile draw it, rather than a blank block.
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Text(
+                            channelInitial(channel.name),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else PosterImage(
                     url = channel.avatarUrl,
                     contentDescription = channel.name,
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f)
@@ -489,7 +500,7 @@ internal fun HomeHeader(
         // open the search page; the TV (no tabs, no page) unfolds the field.
         // The rail has its own Search stop, so the icon goes with it.
         if (!railChrome && (showSearch || onOpenSearch != null)) {
-            HeaderIconButton(Icons.Filled.Search, "Search", onClick = {
+            HeaderIconButton(YosemiteIcons.Search, "Search", onClick = {
                 if (onOpenSearch != null) onOpenSearch() else searchOpen = !searchOpen
             })
         }
@@ -525,7 +536,7 @@ internal fun HomeHeader(
                     }
                 } else {
                     // No kid named yet: the hub still opens (it holds settings).
-                    Icon(Icons.Filled.Person, contentDescription = "Profile", modifier = Modifier.size(28.dp))
+                    Icon(YosemiteIcons.Person, contentDescription = "Profile", modifier = Modifier.size(28.dp))
                 }
             }
             Spacer(Modifier.width(6.dp))
@@ -537,7 +548,7 @@ internal fun HomeHeader(
             val updatePending by UpdateEvents.pending.collectAsState()
             Box {
                 Icon(
-                    Icons.Filled.Settings,
+                    YosemiteIcons.Settings,
                     contentDescription = "Settings",
                     modifier = Modifier.size(32.dp)
                 )
@@ -569,7 +580,7 @@ private fun QueueTile(modifier: Modifier = Modifier, onClick: () -> Unit) =
 
 @Composable
 private fun WatchlistTile(modifier: Modifier = Modifier, onClick: () -> Unit) =
-    SpecialTile("", "Favorites", WatchlistTileTeal, modifier = modifier, icon = Icons.Filled.Favorite, onClick = onClick)
+    SpecialTile("", "Favorites", WatchlistTileTeal, modifier = modifier, icon = YosemiteIcons.Favorite, onClick = onClick)
 
 @Composable
 private fun WatchLaterTile(modifier: Modifier = Modifier, onClick: () -> Unit) =

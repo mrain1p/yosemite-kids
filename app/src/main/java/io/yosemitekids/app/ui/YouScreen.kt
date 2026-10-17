@@ -25,8 +25,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +52,7 @@ import kotlinx.coroutines.launch
 
 /** The icon each of the kid's shelves wears, everywhere it is named. */
 internal fun shelfIcon(screen: Screen): ImageVector = when (screen) {
-    Screen.Watchlist -> Icons.Filled.Favorite
+    Screen.Watchlist -> YosemiteIcons.Favorite
     Screen.WatchLater -> YosemiteIcons.WatchLater
     Screen.Queue -> YosemiteIcons.UpNext
     Screen.Downloads -> YosemiteIcons.Download

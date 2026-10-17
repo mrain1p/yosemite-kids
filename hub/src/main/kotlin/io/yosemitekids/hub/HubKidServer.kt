@@ -396,7 +396,13 @@ class HubKidServer(
                 // watching on twenty screens" send a parent to different
                 // places. Nothing echoes back what was typed.
                 val reason = (it as? ClaimRefused)?.reason ?: HubBrowsers.Refusal.UNKNOWN_CODE
-                respond(ex, 409, JSONObject().put("refused", reason.name).toString())
+                // `say` for the child, in the words the picker uses (KidWords),
+                // so the page writes no sentence of its own about a refusal.
+                respond(
+                    ex, 409,
+                    JSONObject().put("refused", reason.name)
+                        .put("say", io.yosemitekids.app.ui.KidWords.claimRefused(reason.name)).toString()
+                )
             }
         )
     }
@@ -455,6 +461,12 @@ class HubKidServer(
      * password; a family that wants the LAN to see no names sets no
      * passwords and signs in by QR alone, and this answers with an empty
      * list.
+     *
+     * Each face carries its kid's colour (`tint`), as the phone's picker
+     * draws it. The reply's `title` and `hint` are KidWords' picker words,
+     * and they say nothing about any child: the hint is one fixed sentence
+     * whether or not some child is missing from the list, so it leaks no
+     * count of the kids without a password.
      */
     private fun kids(ex: HttpExchange) {
         if (ex.requestMethod != "GET") return respond(ex, 405, "no")
@@ -465,9 +477,15 @@ class HubKidServer(
                 arr.put(
                     JSONObject().put("id", p.id).put("name", p.name)
                         .put("avatar", p.avatar).put("color", p.colorArgb)
+                        .put("tint", io.yosemitekids.app.ui.Argb.css(p.colorArgb.toInt()))
                 )
             }
-        respond(ex, 200, JSONObject().put("kids", arr).toString())
+        respond(
+            ex, 200,
+            JSONObject().put("kids", arr)
+                .put("title", io.yosemitekids.app.ui.KidWords.WHO_IS_WATCHING)
+                .put("hint", io.yosemitekids.app.ui.KidWords.letMeIn(arr.length() > 0)).toString()
+        )
     }
 
     /**

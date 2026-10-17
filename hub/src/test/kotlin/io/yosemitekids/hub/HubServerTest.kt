@@ -9,6 +9,7 @@ import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStamp
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.SyncMeta
+import io.yosemitekids.app.data.WatchStateWire
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import org.json.JSONObject
@@ -469,9 +470,9 @@ class HubServerTest {
         // /stats across every peer got 200 and a page of HTML from the hub:
         // the mergers parsed it to nothing and StatsCache wrote index.html
         // into files/stats_cache/ on every sweep, for ever. Nothing failed,
-        // because a 200 is a success.
+        // because a 200 is a success. (/watchstate has since been answered.)
         val token = enrolled()
-        val (code, body) = call("/watchstate", token = token)
+        val (code, body) = call("/stats", token = token)
         assertEquals(404, code)
         assertFalse("a 404 that carries the page is the bug, not the fix", body.contains("<html"))
         assertTrue("and it is JSON, like every other refusal here", body.trimStart().startsWith("{"))
@@ -487,6 +488,34 @@ class HubServerTest {
             assertEquals("$path must not be answered with the page", 404, code)
             assertFalse(path, body.contains("<html"))
         }
+    }
+
+    @Test
+    fun watchstateIsAnsweredOnlyToAnEnrolledToken() {
+        assertEquals(401, call("/watchstate").first)
+        val (code, body) = call("/watchstate", token = enrolled())
+        assertEquals(200, code)
+        assertTrue("the hub speaks the devices' wire", WatchStateWire.decode(body) != null)
+    }
+
+    @Test
+    fun watchstateLeftDeviceOnly() {
+        assertFalse("/watchstate" in HubServer.DEVICE_ONLY)
+    }
+
+    @Test
+    fun watchstateTakesItsOwnCap() {
+        // A family's whole watch state is the one device body that can honestly
+        // pass the megabyte every other route stops at.
+        val token = enrolled()
+        val pad = { n: Int -> JSONObject().put("pad", "x".repeat(n)).toString() }
+        assertEquals(200, call("/watchstate", "POST", token, pad(2 * 1024 * 1024)).first)
+        val refused = runCatching { call("/watchstate", "POST", token, pad(WatchStateWire.MAX_BODY_BYTES + 1)) }
+            .fold({ it.first == 413 }, { true })
+        assertTrue("past the wire's own cap is still refused", refused)
+        val configRefused = runCatching { call("/config", "POST", token, "x".repeat(1024 * 1024 + 1)) }
+            .fold({ it.first == 413 }, { true })
+        assertTrue("and every other route keeps its megabyte", configRefused)
     }
 
     @Test

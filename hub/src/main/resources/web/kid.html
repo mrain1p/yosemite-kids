@@ -69,15 +69,27 @@
     font-size: var(--yk-font-body-large-size);
     line-height: var(--yk-font-body-large-line);
     -webkit-text-size-adjust: 100%;
-    /* The wash: the kid's colour poured in from the top and gone by halfway,
-       exactly as Modifier.kidBackdrop draws it on Android. Inert until the
-       theme sets --yk-surface-tint, which only "My colour" does. */
+    /* The wash: the light in the room, two soft corners and a floor, at the
+       strength and reach Modifier.kidBackdrop draws on Android - KidWash's
+       numbers, the colours from the kid's theme and the reach from
+       kid-tokens.css. Inert until the theme sends --yk-wash-*, which only
+       "My colour" does. It used to pour the raw colour in at full strength,
+       which was a band across a phone and a dark arch at 1024px.
+       iOS ignores background-attachment: fixed, harmlessly: the wash then
+       scrolls with the page instead of staying put. */
     background-image:
-      radial-gradient(120% 60% at 0% 0%, var(--yk-surface-tint, transparent), transparent 60%),
-      radial-gradient(120% 60% at 100% 0%, var(--yk-surface-tint, transparent), transparent 60%);
+      radial-gradient(circle var(--yk-wash-left-reach) at 0 0, var(--yk-wash-left, transparent), transparent),
+      radial-gradient(circle var(--yk-wash-right-reach) at 100% var(--yk-wash-right-drop), var(--yk-wash-right, transparent), transparent),
+      linear-gradient(to bottom, transparent var(--yk-wash-floor-from), var(--yk-wash-floor, transparent));
     background-attachment: fixed;
     min-height: 100vh;
   }
+
+  /* The page is at least the screen tall and the shelves take what is left,
+     so the tabs sit at the bottom of a short page instead of floating in the
+     middle of it (sticky inside a box that ended halfway down). */
+  #app { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  #app > main { flex: 1; }
 
   /* Today's screen time. Every length is a KidGeometry token (guard 63), and
      no signal colour: a day that is fully spent is a fact, not a failure, and
@@ -121,37 +133,58 @@
 
   /* --- chrome ------------------------------------------------------- */
 
-  header.bar {
+  /* The phone's top bar, in its order and from its numbers (KidGeometry's
+     HEADER_* and MARK_*): the mark, the name, the time pill, the buttons and
+     the kid's face. */
+  .bar {
     position: sticky;
     top: 0;
     z-index: 5;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
-    padding-top: max(10px, env(safe-area-inset-top));
+    gap: var(--yk-header-gap);
+    padding: var(--yk-header-gap) var(--yk-page-gutter);
+    padding-top: max(var(--yk-header-gap), env(safe-area-inset-top));
     border-bottom: 1px solid var(--yk-outline-variant);
     /* Transparent over the wash, blurred so a card scrolling under it stays
        out of the way of the child's name. A solid bar here cut the kid's
        colour off in a hard line an inch down the page, which the app does not
-       do: its top bar sits over the same backdrop. */
+       do: its top bar sits over the same backdrop. Blur only: a saturate()
+       on top amplified the wash into the band it was. The radius is in em
+       because it is this page's own effect, not a shape the phone draws. */
     background: transparent;
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
-    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(1em);
+    backdrop-filter: blur(1em);
   }
   /* Where the browser cannot blur, the bar goes back to being a bar. The hard
      edge is the lesser failure: unreadable is not a trade. */
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    header.bar { background: var(--yk-surface-container); }
+    .bar { background: var(--yk-surface-container); }
   }
-  .avatar {
-    width: 40px; height: 40px;
-    border-radius: 50%;
+  /* The launcher tile at header scale, the app's AppMarkTile: the action
+     colour and IconSet's "mark", the one piece of branding a child sees. */
+  .mark {
     display: grid; place-items: center;
-    font-size: 22px; line-height: 1;
-    background: var(--yk-secondary-container);
-    color: var(--yk-on-secondary-container);
     flex: 0 0 auto;
+    width: var(--yk-mark-size); height: var(--yk-mark-size);
+    border-radius: var(--yk-mark-radius);
+    background: var(--yk-action);
+    color: var(--yk-on-action);
+  }
+  .mark .icon { width: 100%; height: 100%; }
+  /* The kid's face, on their own colour in every look, as the phone's
+     ProfileAvatar draws it. A button since 10.11: it opens the kid's corner,
+     at the phone's HEADER_FACE and not the tap floor below, because the
+     phone's face is that size and a stretched circle is an egg. */
+  .face {
+    display: grid; place-items: center;
+    flex: 0 0 auto;
+    min-height: 0; padding: 0;
+    width: var(--yk-header-face); height: var(--yk-header-face);
+    border-radius: 50%;
+    background: var(--kid, var(--yk-secondary-container));
+    color: var(--yk-on-secondary-container);
+    font-size: calc(var(--yk-header-face) * 0.5); line-height: 1;
   }
   .who {
     font-size: var(--yk-font-title-medium-size);
@@ -200,24 +233,35 @@
   .pill.low { background: var(--yk-background); border-color: var(--yk-time-warning); }
   .pill.low .amt { color: var(--yk-time-warning); }
 
+  /* A circle in the header, the phone's search circle: drawn at
+     HEADER_BUTTON, the icon in it at HEADER_ICON. */
   .icon-btn {
-    width: 44px; height: 44px;
+    width: var(--yk-header-button); height: var(--yk-header-button);
+    padding: 0;
     border-radius: 50%;
     display: grid; place-items: center;
-    font-size: 20px;
-    background: var(--yk-surface-container-highest);
+    background: var(--yk-surface-container-high);
     color: var(--yk-on-surface);
     flex: 0 0 auto;
   }
+  .icon-btn .icon { width: var(--yk-header-icon); height: var(--yk-header-icon); }
 
   main { padding: 0 0 40px; }
 
   /* --- search ------------------------------------------------------- */
 
-  .searchrow { display: flex; gap: 8px; padding: 12px 16px 4px; }
+  /* Shown on the search page and its results only, the phone's field with
+     the search icon leading it. The icon sits over the box's left end, so
+     the box keeps the whole row to be tapped. */
+  .searchrow { position: relative; display: flex; align-items: center; gap: 8px; padding: 12px 16px 4px; }
+  .searchrow .icon {
+    position: absolute; left: calc(16px + 0.9em);
+    color: var(--yk-on-surface-variant);
+    pointer-events: none;
+  }
   .searchrow input {
     flex: 1; min-width: 0;
-    padding: 12px 16px;
+    padding: 12px 16px 12px 2.6em;
     border-radius: 999px;
     border: 1px solid var(--yk-outline);
     background: var(--yk-surface-container-high);
@@ -261,6 +305,11 @@
     row-gap: var(--yk-grid-gap-y);
     padding: 0 var(--yk-page-gutter);
   }
+  /* The home feed: one card a row on a phone, tiles above, as PhoneHomeGrid
+     lays it. The breakpoint is KidGeometry's, written into kid-tokens.css by
+     the generator, because a media query cannot read a custom property and a
+     number stated here would be the second copy (guard 63(d)). */
+  .grid.feed { grid-template-columns: var(--yk-feed-columns); }
 
   /* --- cards --------------------------------------------------------- */
 
@@ -322,6 +371,9 @@
   /* The WATCHED tag takes the badge's place on a finished card, as it does on
      the app's tile - the bar has nothing left to report. */
   .badge.watched-tag { letter-spacing: .14em; }
+  /* A favourite channel's heart, in the action colour on the scrim, as the
+     phone's channel tile tints it. */
+  .badge.fav { display: flex; color: var(--yk-action); }
   /* Watched progress is the borrowed YouTube red, deliberately not the brand
      teal and deliberately not the kid's colour. The TRACK behind it is 40%
      white and is now a role of its own: this page used to reach for
@@ -355,16 +407,65 @@
   }
   .hero .playdisc .icon { width: 55%; height: 55%; }
 
-  /* Channel tiles, name under.
-     Sixteen by nine and not a square: the hub indexes videos, not channel
-     avatars, so a channel wears its newest video — and a square crop of a
-     16:9 frame cuts the middle out of every one of them. */
+  /* Channel tiles, name under: square art, as every face draws a channel
+     (KidSurface "channels"). It used to be sixteen by nine, because a channel
+     wore its newest video; the crawl keeps each channel's own picture since
+     1.11.0, and that picture is a square. The channel's initial sits under
+     the picture, so a channel with no picture yet, or one whose picture
+     fails, still says which channel it is. In the Channels grid a tile is
+     full-bleed at CHANNEL_TILE_RADIUS; in the home rail it is the phone's
+     ChannelChip, CHANNEL_ART of art in a CHANNEL_COLUMN column. */
   .chan .label { text-align: center; }
+  .chan .art {
+    position: relative;
+    display: grid; place-items: center;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--yk-channel-tile-radius);
+    background: var(--yk-surface-variant);
+  }
+  .chan .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .chan .initial {
+    font-size: var(--yk-font-headline-small-size);
+    line-height: var(--yk-font-headline-small-line);
+    font-weight: 700;
+    color: var(--yk-on-surface-variant);
+  }
+  .rail .chan { width: var(--yk-channel-column); }
+  .rail .chan .art { width: var(--yk-channel-art); margin: 0 auto; border-radius: var(--yk-channel-art-radius); }
   /* The end of a channel list still settling: a tile's shape, breathing, and
      how many more are coming. Not a button - nothing is behind it yet. The
      app's MoreLoadingChip. */
   .card.more { cursor: default; }
-  .card.more .poster { background: var(--yk-surface-variant); animation: yk-breathe 1.8s ease-in-out infinite; }
+  .card.more .art { animation: yk-breathe 1.8s ease-in-out infinite; }
+
+  /* The card that leads the Channels tab: the phone's SurpriseCard, a raised
+     row with the action tile and the surface's title and line beside it,
+     from KidGeometry's SURPRISE_* numbers. A door, like a channel tile, so a
+     resting page leaves it lit. */
+  .card.special {
+    display: flex; align-items: center; gap: var(--yk-surprise-pad);
+    width: calc(100% - 2 * var(--yk-page-gutter));
+    margin: var(--yk-header-gap) var(--yk-page-gutter);
+    padding: var(--yk-surprise-pad);
+    border-radius: var(--yk-surprise-radius);
+    background: var(--yk-surface-container-high);
+  }
+  .card.special .special-art {
+    display: grid; place-items: center;
+    flex: 0 0 auto;
+    width: var(--yk-surprise-art); height: var(--yk-surprise-art);
+    border-radius: var(--yk-surprise-art-radius);
+    background: var(--yk-action);
+    color: var(--yk-on-action);
+  }
+  .card.special .special-art .icon { width: 50%; height: 50%; }
+  .card.special .label { padding: 0; }
+  .card.special .title {
+    font-size: var(--yk-font-title-medium-size);
+    line-height: var(--yk-font-title-medium-line);
+    font-weight: 700;
+  }
   @keyframes yk-breathe { 50% { opacity: 0.5; } }
 
   /* --- the player ---------------------------------------------------- */
@@ -530,8 +631,23 @@
     font-size: var(--yk-font-body-large-size);
     color: var(--yk-on-surface);
   }
-  .sheet button .glyph { font-size: 22px; line-height: 1; width: 26px; text-align: center; }
+  .sheet button .icon { width: 1.5em; height: 1.5em; }
   .sheet .close { color: var(--yk-on-surface-variant); }
+  /* The kid's corner: their face and name over the theme chips, as the
+     phone's ProfileHub heads its sheet, and the heading over the chips in
+     the label style the phone's "Theme" is set in. */
+  .sheet h3 .face { display: inline-grid; vertical-align: middle; margin-right: 12px; }
+  .sheet .sheet-label {
+    padding: 4px var(--yk-page-gutter) 0;
+    color: var(--yk-on-surface-variant);
+    font-size: var(--yk-font-label-large-size);
+  }
+  .sheet .chips { padding-bottom: 8px; }
+  /* The phone's sheet is a ModalBottomSheet on its low container, which is
+     what lets the chips' raised step read as chips; on the hold menu's
+     raised ground they were words in a row. */
+  #kid-corner { background: var(--yk-surface-container-low); }
+  .sheet .chips .chip { width: auto; padding: 8px 14px; font-size: var(--yk-font-label-large-size); }
   /* The poster above the title, as the app's KidDialog draws it: which video
      the menu is about, before a word is read. Capped at two rail cards wide
      so a desktop's full-width sheet does not become a billboard. */
@@ -576,7 +692,7 @@
     background: var(--yk-surface-container-high);
     color: var(--yk-action);
   }
-  nav.tabs .glyph { font-size: 20px; line-height: 1; }
+  nav.tabs .icon { width: var(--yk-tab-icon); height: var(--yk-tab-icon); }
 
   /* --- states -------------------------------------------------------- */
 
@@ -602,7 +718,7 @@
   /* While a rule refuses, the page rests: every video sits back as a finished
      one does (cardDim on the app). Channel tiles and the pinned card stay lit,
      because browsing still works - the doors stay open. */
-  main.rest .card:not(.chan):not(.pin) { opacity: var(--yk-watched-dim); }
+  main.rest .card:not(.chan):not(.pin):not(.special) { opacity: var(--yk-watched-dim); }
   /* ...and the pinned card's play disc goes, as the phone's circle does: on
      a break there is nothing to play, and the card is still a door. */
   main.rest .playdisc { display: none; }
@@ -621,7 +737,7 @@
 
   /* --- the claim screen ---------------------------------------------- */
 
-  #claim { max-width: 26rem; margin: 12vh auto 0; padding: 0 24px; text-align: center; }
+  #claim { max-width: 40rem; margin: 12vh auto 0; padding: 0 24px; text-align: center; }
   #claim h1 {
     font-size: var(--yk-font-headline-small-size);
     line-height: var(--yk-font-headline-small-line);
@@ -629,21 +745,32 @@
   }
   #claim p { color: var(--yk-on-surface-variant); }
   #claim .row { display: flex; gap: 10px; justify-content: center; margin: 20px 0 12px; }
-  /* The avatars a child may sign in as: big enough for a small finger, and
-     the picked one lifts on the action colour so "which one am I" is never
-     a question. */
-  .who { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin: 18px 0 6px; }
-  .whoTile {
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-    width: 96px; padding: 12px 6px;
-    border-radius: 18px;
-    border: 2px solid transparent;
-    background: var(--yk-surface-container-high);
+  /* The faces a child may sign in as: the phone's picker row, from the same
+     KidGeometry numbers (PICKER_*), each face on the kid's own colour. The
+     picked one is ringed in the action colour, the width of the television's
+     focus ring, so "which one am I" is never a question. */
+  .who-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--yk-picker-gap); margin-top: var(--yk-picker-gap); }
+  .who-tile {
+    display: flex; flex-direction: column; align-items: center;
+    padding: var(--yk-picker-pad);
+    border-radius: var(--yk-card-radius);
+    outline: var(--yk-picker-ring) solid transparent;
     color: var(--yk-on-surface);
   }
-  .whoTile.picked { border-color: var(--yk-action); background: var(--yk-surface-container-highest); }
-  .whoFace { font-size: 40px; line-height: 1; }
-  .whoName { font-weight: 600; font-size: var(--yk-font-label-large-size); }
+  .who-tile.picked { outline-color: var(--yk-action); }
+  .who-face {
+    display: grid; place-items: center;
+    width: var(--yk-picker-face); height: var(--yk-picker-face);
+    border-radius: 50%;
+    background: var(--kid, var(--yk-secondary-container));
+    font-size: calc(var(--yk-picker-face) * 0.5); line-height: 1;
+  }
+  .who-name {
+    margin-top: 10px;
+    font-size: var(--yk-font-title-medium-size);
+    line-height: var(--yk-font-title-medium-line);
+    font-weight: var(--yk-font-title-medium-weight, 500);
+  }
   #password {
     width: 11em;
     padding: 12px 14px;
@@ -660,13 +787,6 @@
     color: var(--yk-on-action);
     font-weight: 600;
   }
-
-  /* A tablet held sideways is the common case; keep the rails from becoming
-     one enormous card each. */
-  @media (min-width: 700px) {
-    .rail .card { width: 240px; }
-    .grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-  }
 </style>
 </head>
 <body>
@@ -674,28 +794,32 @@
 <!--
   The sign-in screen. Two ways in and no code box: a grown-up's QR (the
   console's URL lands here with ?c= and is redeemed before this is even
-  shown), or the child's own avatar and password. The avatars come from
+  shown), or the child's own face and password. The faces come from
   /kid/kids - only children with a password set - so a family that signs in
   by QR alone sees the one sentence and nothing to tap.
 -->
-<section id="claim" hidden>
-  <h1>Who's watching?</h1>
-  <div id="whoGrid" class="who"></div>
+<section id="claim" data-surface="picker" hidden>
+  <h1 id="claimTitle">Who's watching?</h1>
+  <div id="whoGrid" class="who-grid"></div>
   <form id="whoForm" class="row" hidden autocomplete="off">
     <input id="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="Your password">
     <button class="go" id="go" type="submit">Watch</button>
   </form>
   <p id="claimWhy"></p>
-  <p id="claimHint">Or ask a grown-up to show you the code on the hub.</p>
+  <p id="claimHint"></p>
 </section>
 
 <div id="app" hidden>
   <header class="bar">
-    <button class="icon-btn" id="back" hidden aria-label="Back">←</button>
-    <div class="avatar" id="avatar"></div>
+    <button class="icon-btn" id="back" hidden aria-label="Back"><span class="icon" style="--i: var(--yk-icon-back)"></span></button>
+    <span class="mark" aria-hidden="true"><span class="icon" style="--i: var(--yk-icon-mark)"></span></span>
     <div class="who" id="who"></div>
     <span class="pill" id="time" role="timer" hidden><span class="amt" aria-hidden="true"><span class="dot"></span><span id="timeAmount"></span></span><span class="clk" id="timeClock" aria-hidden="true"></span></span>
-    <button class="icon-btn" id="look" aria-label="Change the colors"></button>
+    <!-- Search is a header button, as on the phone: a task, not a place, so
+         the box shows only on the search page and its results. The kid's face
+         opens their corner (the "kid-corner" sheet below). -->
+    <button class="icon-btn" id="search" type="button" aria-label="Search"><span class="icon" style="--i: var(--yk-icon-search)"></span></button>
+    <button class="face" id="kidFace" type="button" aria-label="Theme"></button>
   </header>
 
   <!--
@@ -713,7 +837,8 @@
     </div>
   </div>
 
-  <div class="searchrow" id="searchrow">
+  <div class="searchrow" id="searchrow" hidden>
+    <span class="icon" style="--i: var(--yk-icon-search)"></span>
     <input id="q" type="search" placeholder="Search" enterkeyhint="search">
   </div>
 
@@ -726,13 +851,23 @@
     <div id="holdPoster"></div>
     <h3 id="holdTitle"></h3>
     <div id="holdRows"></div>
-    <button class="close" id="holdClose"><span class="glyph">✕</span>Close</button>
+    <button class="close" id="holdClose"><span class="icon" style="--i: var(--yk-icon-close)"></span>Close</button>
+  </dialog>
+
+  <!-- The kid's corner, behind their face: the phone's ProfileHub with the
+       theme alone (KidSurface "kid-corner" says why). The heading and the
+       three looks are the hub's, KidWords.THEMES. -->
+  <dialog class="sheet" id="kid-corner" data-surface="kid-corner">
+    <h3 id="cornerTitle"></h3>
+    <div class="sheet-label" id="cornerHeading"></div>
+    <div class="chips" id="cornerLooks"></div>
+    <button class="close" id="cornerClose" type="button"><span class="icon" style="--i: var(--yk-icon-close)"></span>Close</button>
   </dialog>
 
   <nav class="tabs" id="tabs" hidden>
-    <button id="tab-home" aria-selected="true"><span class="glyph">🏠</span>Home</button>
-    <button id="tab-channels" aria-selected="false"><span class="glyph">📺</span>Channels</button>
-    <button id="tab-you" aria-selected="false"><span class="glyph">🙂</span>You</button>
+    <button id="tab-home" aria-selected="true"><span class="icon" style="--i: var(--yk-icon-home)"></span>Home</button>
+    <button id="tab-channels" aria-selected="false"><span class="icon" style="--i: var(--yk-icon-channels)"></span>Channels</button>
+    <button id="tab-you" aria-selected="false"><span class="icon" style="--i: var(--yk-icon-person)"></span>You</button>
   </nav>
 </div>
 
@@ -760,8 +895,12 @@
     // The dash.js player behind the <video> while HD plays; null on the
     // muxed stream. Released on every way out of the player (releaseStream).
     dash: null,
-    // Which You-tab shelf is unfolded, by KidSurface id. Null is all folded.
+    // Which You-tab shelf is unfolded, by KidSurface id, by its own See all.
+    // Null is all folded.
     openShelf: null,
+    // The search page's recents as the hub last said them, so the page the
+    // search button opens is drawn at once and corrected when the hub answers.
+    recent: null,
     tab: "home"
   };
 
@@ -800,6 +939,23 @@
     if (!url) return "";
     askedPosters[url] = true;
     return "/kid/thumb?u=" + encodeURIComponent(url);
+  }
+
+  /**
+   * A poster for a card: no alt, because the title under it says the same;
+   * lazy, because a rail is mostly off the screen. A failed poster removes
+   * itself, uncovering the ground or the channel's initial behind it, never
+   * the browser's broken-image box: a hub whose crawl has not reached a
+   * channel yet, or one with no network, fails a picture as a matter of
+   * course. The handler is set before the source, so a fast failure is caught.
+   */
+  function posterImg(url) {
+    var img = el("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.onerror = function () { img.remove(); };
+    img.src = thumbSrc(url);
+    return img;
   }
 
   function duration(seconds) {
@@ -897,15 +1053,15 @@
     clear(rows);
 
     [
-      { list: "favorites", on: video.fav, glyph: "❤️", add: "Add to Favorites", off: "Remove from Favorites" },
-      { list: "watch-later", on: video.later, glyph: "🕒", add: "Add to Watch later", off: "Remove from Watch later" },
-      { list: "up-next", on: video.queued, glyph: "📚", add: "Add to Up next", off: "Remove from Up next" }
+      { list: "favorites", on: video.fav, icon: "favorite", add: "Add to Favorites", off: "Remove from Favorites" },
+      { list: "watch-later", on: video.later, icon: "watch-later", add: "Add to Watch later", off: "Remove from Watch later" },
+      { list: "up-next", on: video.queued, icon: "up-next", add: "Add to Up next", off: "Remove from Up next" }
     ].forEach(function (row) {
       var b = el("button");
       b.type = "button";
       // Favorites is the row the menu is for, as on the phone.
       if (row.list === "favorites") b.classList.add("primary");
-      b.appendChild(el("span", "glyph", row.glyph));
+      b.appendChild(icon(row.icon));
       b.appendChild(el("span", null, row.on ? row.off : row.add));
       b.onclick = function () {
         post("/kid/list", { list: row.list, v: video.id, on: !row.on }).then(function (r) {
@@ -941,7 +1097,7 @@
     clear(rows);
     var b = el("button");
     b.type = "button";
-    b.appendChild(el("span", "glyph", "❤️"));
+    b.appendChild(icon("favorite"));
     b.appendChild(el("span", null, channel.fav ? "Remove from favourite channels" : "Add to favourite channels"));
     b.onclick = function () {
       post("/kid/list", { list: "channels", c: channel.id, on: !channel.fav }).then(function (r) {
@@ -963,13 +1119,7 @@
     card.type = "button";
     holdable(card, video);
     var poster = el("div", "poster");
-    if (video.thumb) {
-      var img = el("img");
-      img.src = thumbSrc(video.thumb);
-      img.alt = "";
-      img.loading = "lazy";
-      poster.appendChild(img);
-    }
+    if (video.thumb) poster.appendChild(posterImg(video.thumb));
     // A finished card wears the WATCHED tag where an unfinished one wears its
     // length, and carries no bar: there is nothing left for it to report. Which
     // is which comes from `finished` in the payload, never from a number
@@ -1007,16 +1157,15 @@
     // A held channel opens its own one-row menu (the "channel-hold-menu"
     // surface): the heart. The hub says whether it is on (`fav`).
     holdable(card, channel, openChannelHold);
-    var poster = el("div", "poster");
-    if (channel.thumb) {
-      var img = el("img");
-      img.src = thumbSrc(channel.thumb);
-      img.alt = "";
-      img.loading = "lazy";
-      poster.appendChild(img);
-    }
-    if (channel.fav) poster.appendChild(el("span", "badge", "❤️"));
-    card.appendChild(poster);
+    // Square art (the CSS says why), the initial under the picture: the
+    // letter is the hub's, channelInitial in :core, so a channel the crawl has
+    // not reached wears the letter the phone and the television draw for it.
+    var art = el("div", "art");
+    art.appendChild(el("span", "initial", channel.initial || ""));
+    if (channel.thumb) art.appendChild(posterImg(channel.thumb));
+    // The heart in the action colour, as the phone's channel tile draws it.
+    if (channel.fav) { var fav = el("span", "badge fav"); fav.appendChild(icon("favorite")); art.appendChild(fav); }
+    card.appendChild(art);
     var label = el("div", "label");
     label.appendChild(el("span", "title", channel.name));
     card.appendChild(label);
@@ -1030,12 +1179,7 @@
     card.type = "button";
     var poster = el("div", "poster");
     // The channel's banner when the crawl has one - a hero is wide - else its picture.
-    if (pin.banner || pin.thumb) {
-      var img = el("img");
-      img.src = thumbSrc(pin.banner || pin.thumb);
-      img.alt = "";
-      poster.appendChild(img);
-    }
+    if (pin.banner || pin.thumb) poster.appendChild(posterImg(pin.banner || pin.thumb));
     // The disc plays the video the hub chose for it (pin.play); the card
     // around it opens the channel. No hold here: a pin's heart lives on its
     // channel tile (KidSurface "home").
@@ -1071,7 +1215,7 @@
   /** The end of a channel list still settling: "N more loading…", in the hub's words. */
   function moreTile(text) {
     var c = el("div", "card chan more");
-    c.appendChild(el("div", "poster"));
+    c.appendChild(el("div", "art"));
     var l = el("div", "label");
     l.appendChild(el("span", "sub", text));
     c.appendChild(l);
@@ -1107,8 +1251,8 @@
     return r;
   }
 
-  function grid(videos) {
-    var g = el("div", "grid");
+  function grid(videos, extraClass) {
+    var g = el("div", extraClass ? "grid " + extraClass : "grid");
     for (var i = 0; i < videos.length; i++) g.appendChild(videoCard(videos[i]));
     return g;
   }
@@ -1124,7 +1268,8 @@
     var main = document.getElementById("main");
     clear(main);
     document.getElementById("back").hidden = true;
-    document.getElementById("searchrow").hidden = false;
+    // Search is the header's button now (openSearch), as on the phone.
+    document.getElementById("searchrow").hidden = true;
 
     // What a play press would meet right now - a pause, a bedtime, this
     // browser's break, the day's end - said before the tap, in the hub's
@@ -1164,7 +1309,7 @@
       } else if (section.id === "suggested" && home.suggested.length) {
         node = rail(home.suggested, videoCard);
       } else if (section.id === "videos" && home.videos.length) {
-        node = grid(home.videos);
+        node = grid(home.videos, "feed");
       } else if (section.id === "history" && home.history.length) {
         node = rail(home.history, videoCard);
       } else if (home.custom && home.custom[section.id] && home.custom[section.id].videos.length) {
@@ -1209,27 +1354,12 @@
 
     var shelves = you.shelves || [];
 
-    // The chip strip: one per shelf, jumping to it. Wraps, never scrolls.
-    var chips = el("div", "chips");
-    for (var c = 0; c < shelves.length; c++) {
-      (function (s) {
-        var chip = el("button", "chip");
-        chip.type = "button";
-        chip.setAttribute("aria-pressed", state.openShelf === s.id ? "true" : "false");
-        if (s.icon) chip.appendChild(el("span", null, s.icon));
-        chip.appendChild(el("span", null, s.title));
-        chip.onclick = function () {
-          state.openShelf = state.openShelf === s.id ? null : s.id;
-          renderYou(you);
-          var head = document.getElementById("shelf-" + s.id);
-          if (head) head.scrollIntoView({ block: "start", behavior: "smooth" });
-        };
-        chips.appendChild(chip);
-      })(shelves[c]);
-    }
-    main.appendChild(chips);
+    // No chip strip above the shelves: the phone took its four out as noise
+    // and this page followed (KidSurface "you"). Each shelf's See all is the
+    // control, in the place it acts on.
 
-    // The kid's blocked times, as the phone's You card lists them. Every
+    // The kid's blocked times, first, where the phone's BlockedWindowsCard
+    // sits, and as that card lists them. Every
     // window the rules hold, skipped tonight or not: this is the ordinary
     // day, and the home's banner is what is true now.
     // Headed by the card's name, KidSurface's (the phone's "Videos off").
@@ -1348,6 +1478,10 @@
       if (payload.channelCount) head.appendChild(el("span", "count", payload.channelCount.line));
       main.insertBefore(head, chips);
     }
+    // The Surprise card leads the tab, as on the phone, above the sorts. Its
+    // title, line and icon are the hub's (KidSurface "surprise"). Before it
+    // a browser had no way to reach Surprise at all.
+    if (payload.surprise) main.insertBefore(surpriseCard(payload.surprise), chips);
 
     var g = el("div", "grid");
     (payload.channels || []).forEach(function (c) { g.appendChild(channelCard(c)); });
@@ -1379,6 +1513,23 @@
     }));
     main.appendChild(grid(payload.videos || []));
     state.view = "surprise";
+  }
+
+  /** The Channels tab's first card: the action tile, the title, and what it does. */
+  function surpriseCard(s) {
+    var card = el("button", "card special");
+    card.type = "button";
+    card.setAttribute("data-surface", "surprise");
+    var tile = el("div", "special-art");
+    if (s.icon) tile.appendChild(icon(s.icon));
+    card.appendChild(tile);
+    var label = el("div", "label");
+    label.appendChild(el("span", "title", s.title));
+    if (s.line) label.appendChild(el("span", "sub", s.line));
+    card.appendChild(label);
+    // No seed: the hub mints one, so each press is a fresh mix.
+    card.onclick = function () { loadSurprise(null); };
+    return card;
   }
 
   function loadSurprise(seed) {
@@ -1445,13 +1596,7 @@
     var card = el("button", "card chan");
     card.type = "button";
     var poster = el("div", "poster");
-    if (p.thumb) {
-      var img = el("img");
-      img.src = thumbSrc(p.thumb);
-      img.alt = "";
-      img.loading = "lazy";
-      poster.appendChild(img);
-    }
+    if (p.thumb) poster.appendChild(posterImg(p.thumb));
     poster.appendChild(el("span", "badge", p.count + (p.count === 1 ? " video" : " videos")));
     card.appendChild(poster);
     var label = el("div", "label");
@@ -1575,6 +1720,7 @@
     document.getElementById("back").hidden = false;
     document.getElementById("searchrow").hidden = false;
     var recent = payload.recent || [];
+    state.recent = recent;
     if (recent.length) {
       main.appendChild(shelfHead("You looked for", 0, "Clear all", function () {
         post("/kid/search", { clear: true }).then(function (r) { renderSearchPage(r || { recent: [] }); });
@@ -2063,7 +2209,11 @@
       if (!home) return;
       state.home = home;
       applyLook(state.look || savedLook());
-      document.getElementById("avatar").textContent = (home.kid && home.kid.avatar) || "";
+      var face = document.getElementById("kidFace");
+      face.textContent = (home.kid && home.kid.avatar) || "";
+      if (home.kid && home.kid.tint) face.style.setProperty("--kid", home.kid.tint);
+      // The face opens the corner, and says so in the hub's word for it.
+      if (home.looks && home.looks.heading) face.setAttribute("aria-label", home.looks.heading);
       document.getElementById("who").textContent = (home.kid && home.kid.name) || "";
       showTime(home.time, home.pill);
       document.getElementById("claim").hidden = true;
@@ -2076,22 +2226,21 @@
   /**
    * The three looks, and they are the app's three.
    *
-   * "My colour" is the properties the hub sent, each computed by kidTinted()
+   * "My color" is the properties the hub sent, each computed by kidTinted()
    * in :core -- the same function Theme.kt themes the Android app with. Dark
    * and Light are the brand's own, already in the generated stylesheet, so
    * choosing them is a matter of taking the kid's properties back off: Dark is
    * what :root says, Light is what [data-yk-theme="light"] says. There is no
    * fourth combination, because the app has none -- My colour tints the dark
-   * ground and only the dark ground.
+   * ground and only the dark ground. The ids are KidWords.THEMES', the
+   * phone's KidPrefs values, and the kid's corner offers them by the hub's
+   * labels; nothing here names a look a child reads.
    *
    * The choice lives in this browser and nowhere else. It is a per-viewer
    * preference on a shared tablet, not a fact about the family, and the hub
    * cannot know it anyway: on Android the same switch is KidPrefs, which is
    * per-device and has never synced.
    */
-  var LOOKS = ["colour", "dark", "light"];
-  var LOOK_GLYPH = { colour: "🎨", dark: "🌙", light: "☀️" };
-
   function applyLook(look) {
     var root = document.documentElement;
     var theme = (state.home && state.home.theme) || {};
@@ -2100,13 +2249,12 @@
     root.removeAttribute("data-yk-theme");
     if (look === "light") {
       root.setAttribute("data-yk-theme", "light");
-    } else if (look === "colour") {
+    } else if (look === "color") {
       for (var j = 0; j < names.length; j++) {
         root.style.setProperty(names[j], theme[names[j]]);
       }
     }
     state.look = look;
-    document.getElementById("look").textContent = LOOK_GLYPH[look] || LOOK_GLYPH.colour;
     try { localStorage.setItem("yk-look", look); } catch (e) { /* private window */ }
     paintStatusBar();
   }
@@ -2119,7 +2267,7 @@
    * rather than written anywhere: that is the only way it can follow a kid's
    * own ground, and the only way this file stays free of colours (guard 61).
    *
-   * After applyLook, never before — on "My colour" the ground is a per-request
+   * After applyLook, never before — on "My color" the ground is a per-request
    * value that only exists once /home has answered.
    */
   function paintStatusBar() {
@@ -2131,10 +2279,65 @@
   }
 
   function savedLook() {
-    // "My colour" by default: the interface is meant to be the one the child
+    // "My color" by default: the interface is meant to be the one the child
     // picked for themselves, and a browser that opened grey would not be the
-    // app they already know.
-    try { return localStorage.getItem("yk-look") || "colour"; } catch (e) { return "colour"; }
+    // app they already know. Before the ids were KidWords.THEMES' this page
+    // stored "colour"; a browser that kept one opens on "color", not on grey.
+    var look = null;
+    try { look = localStorage.getItem("yk-look"); } catch (e) { look = null; }
+    if (look === "colour") look = "color";
+    return look === "dark" || look === "light" || look === "color" ? look : "color";
+  }
+
+  /**
+   * The kid's corner (KidSurface "kid-corner"): their face and name over the
+   * three looks, in the hub's heading and labels (KidWords.THEMES). A chip
+   * changes the look at once and the sheet stays open, so a child can try
+   * each one and see it; Close or Back puts the sheet away.
+   */
+  function openCorner() {
+    var home = state.home || {};
+    var kid = home.kid || {};
+    var looks = home.looks || {};
+    var title = document.getElementById("cornerTitle");
+    clear(title);
+    var face = el("span", "face", kid.avatar || "");
+    face.setAttribute("aria-hidden", "true");
+    if (kid.tint) face.style.setProperty("--kid", kid.tint);
+    title.appendChild(face);
+    title.appendChild(document.createTextNode(kid.name || ""));
+    document.getElementById("cornerHeading").textContent = looks.heading || "";
+    var row = document.getElementById("cornerLooks");
+    function chips() {
+      clear(row);
+      (looks.options || []).forEach(function (o) {
+        var chip = el("button", "chip", o.label);
+        chip.type = "button";
+        chip.setAttribute("aria-pressed", state.look === o.id ? "true" : "false");
+        chip.onclick = function () { applyLook(o.id); chips(); };
+        row.appendChild(chip);
+      });
+    }
+    chips();
+    var dlg = document.getElementById("kid-corner");
+    if (dlg.open) return;
+    if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+  }
+
+  /**
+   * The search page, from the header's button. The box is focused inside the
+   * tap itself, because iOS raises the keyboard only within the gesture that
+   * asked for it; the page draws the recents it last had at once, and the
+   * hub's answer replaces them if the child is still on it.
+   */
+  function openSearch() {
+    var q = document.getElementById("q");
+    q.value = "";
+    goInto(function () { renderSearchPage({ recent: state.recent || [] }); });
+    q.focus();
+    get("/kid/search?q=").then(function (p) {
+      if (p && state.view === "search-page") renderSearchPage(p);
+    });
   }
 
   /**
@@ -2220,10 +2423,17 @@
           why.textContent = b.say || ("Too many tries. Wait " + (b.retryAfter || 60) + " seconds.");
         });
       }
+      if (r.status === 409) {
+        // The hub's sentence for the refusal (KidWords.claimRefused), the
+        // one the picker uses; `said` only covers a hub that sent none.
+        return r.json().then(function (b) { why.textContent = (b && b.say) || said; });
+      }
       why.textContent = said;
     }).catch(function () {
       showClaim();
-      why.textContent = "The hub did not answer.";
+      // The one sentence this page writes for itself: nothing answered, so
+      // there is no hub sentence to draw. It names no machine.
+      why.textContent = "Nothing answered. Try again.";
     });
   }
 
@@ -2248,15 +2458,16 @@
         list.forEach(function (k) {
           var b = document.createElement("button");
           b.type = "button";
-          b.className = "whoTile" + (k.id === whoIs ? " picked" : "");
+          b.className = "who-tile" + (k.id === whoIs ? " picked" : "");
           // A stable handle for the browser smoke test, which signs in the way
           // a family does rather than by poking at the routes underneath.
           b.dataset.kid = k.id;
           var face = document.createElement("span");
-          face.className = "whoFace";
+          face.className = "who-face";
           face.textContent = k.avatar || "";
+          if (k.tint) face.style.setProperty("--kid", k.tint);
           var name = document.createElement("span");
-          name.className = "whoName";
+          name.className = "who-name";
           name.textContent = k.name || "";
           b.appendChild(face);
           b.appendChild(name);
@@ -2267,11 +2478,12 @@
           grid.appendChild(b);
         });
         form.hidden = !whoIs;
+        // The words are the hub's (KidWords): the title the phone's picker
+        // draws, and one fixed sentence for whoever is not listed.
+        if (j && j.title) document.getElementById("claimTitle").textContent = j.title;
         var hint = document.getElementById("claimHint");
         hint.hidden = list.length > 0 && !!whoIs;
-        hint.textContent = list.length
-          ? "Or ask a grown-up to show you the code on the hub."
-          : "Ask a grown-up to show you the code on the hub.";
+        hint.textContent = (j && j.hint) || "";
       });
   }
 
@@ -2367,6 +2579,8 @@
     var dlg = document.getElementById("hold-menu");
     // A sheet is the first thing Back should close — it is on top.
     if (dlg && dlg.open) { dlg.close(); return; }
+    var corner = document.getElementById("kid-corner");
+    if (corner && corner.open) { corner.close(); return; }
     stopBeating();
     releaseStream();
     document.getElementById("q").value = "";
@@ -2377,10 +2591,11 @@
   document.getElementById("tab-channels").onclick = function () { showTab("channels"); };
   document.getElementById("tab-you").onclick = function () { showTab("you"); };
 
-  document.getElementById("look").onclick = function () {
-    var at = LOOKS.indexOf(state.look);
-    applyLook(LOOKS[(at + 1) % LOOKS.length]);
+  document.getElementById("kidFace").onclick = openCorner;
+  document.getElementById("cornerClose").onclick = function () {
+    document.getElementById("kid-corner").close();
   };
+  document.getElementById("search").onclick = openSearch;
 
   document.getElementById("back").onclick = function () {
     stopBeating();
@@ -2428,7 +2643,7 @@
 
   var scanned = codeFromUrl();
   if (scanned) {
-    redeem({ code: scanned }, "That code did not work. Ask for a new one.");
+    redeem({ code: scanned }, "That code did not work. Ask a grown-up for a new one.");
   } else {
     loadHome().catch(function (e) { showTrouble(sayOf(e)); });
   }

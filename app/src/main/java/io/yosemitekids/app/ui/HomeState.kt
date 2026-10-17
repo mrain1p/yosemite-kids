@@ -40,7 +40,7 @@ sealed interface Screen {
 /** A video plus its local watch progress (0..1), null if never watched. */
 
 /** One row of the You tab: which shelf it previews, and its first few videos. */
-data class YouShelf(val screen: Screen, val emoji: String, val title: String, val items: List<VideoItem>)
+data class YouShelf(val screen: Screen, val icon: String, val title: String, val items: List<VideoItem>)
 
 /** One of the parent-picked playlists on a channel's page: the playlist and its first videos. */
 data class PlaylistShelf(val playlist: PlaylistRef, val items: List<VideoItem>)

@@ -131,4 +131,16 @@ class HubKidHistoryTest {
         assertTrue(store().pointsFor("leo").isEmpty())
         assertEquals(0L, store().resumeMs("leo", url("aaaaaaaaaaa")))
     }
+
+    @Test
+    fun `a row a device stamped in the future does not freeze the browser`() {
+        // A television whose clock runs ten minutes ahead hands the hub a row
+        // stamped in this box's future. "now - then < interval" is negative
+        // for ten minutes, and every browser write would have been skipped.
+        val h = store()
+        h.merge("leo", mapOf(url("aaaaaaaaaaa") to
+            io.yosemitekids.app.data.WatchStateWire.Progress(60_000, 600_000, at + 10 * 60_000)))
+        assertTrue(h.save("leo", url("aaaaaaaaaaa"), positionMs = 120_000, durationMs = 600_000))
+        assertEquals(120_000L, h.resumeMs("leo", url("aaaaaaaaaaa")))
+    }
 }

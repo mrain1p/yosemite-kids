@@ -474,6 +474,21 @@ object ConfigSync {
             }
         }
 
+        // --- a kid's hearts and history, with the hub ---------------------
+        // A phone trades watch state with every peer from
+        // MainViewModel.syncWatchState while it is open; a television has no
+        // such sweep, and the hub is the only peer it reaches on its own. So
+        // this is how a browser's hearts reach the television, and its hearts
+        // reach the browser, with no phone in the room. Device-initiated, like
+        // everything else here (guard 7), and against `answered`, so a hub
+        // that has just failed to answer costs nothing. Quiet against a hub
+        // too old to answer: see WatchSync.exchange.
+        if (context != null) {
+            answered.filterValues { it.kind == "hub" }.keys.forEach { hub ->
+                WatchSync.exchange(context, hub)
+            }
+        }
+
         // --- the watch ledger -------------------------------------------
         // Only for a family that shares a budget; UsageSync.exchange returns
         // on the first line for everybody else, so a household on the default

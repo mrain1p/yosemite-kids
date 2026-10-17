@@ -3,6 +3,7 @@ package io.yosemitekids.hub
 import io.yosemitekids.app.data.QueueStore
 import io.yosemitekids.app.data.SavedListStore
 import io.yosemitekids.app.data.Video
+import io.yosemitekids.app.data.WatchStateWire
 import java.io.File
 
 /**
@@ -18,20 +19,17 @@ import java.io.File
  * unreproducible. There is now exactly one of it, and a convergence test in
  * `:crawl` holds it.
  *
- * ### Hub-local, like the browser's history
+ * ### A peer on WatchSync's wire
  *
  * Kept under the hub's data directory and **not** pushed into the family
- * config, for the reason [HubKidHistory] gives: a browser is a device, and a
- * device's own lists are its own. A phone's favourites sync to a television
- * because both run `WatchSync`; the browser has no such worker and the hub is
- * not going to pretend it does.
- *
- * That is a real parity gap and it is written down rather than hidden —
- * families expect favourites to follow the child, and `KidSurface` records the
- * difference. Closing it means moving `/watchstate` off `HubServer.DEVICE_ONLY`
- * so the hub implements it properly, with guard 22 and the LAN-auth guard
- * watching; it does **not** mean a bespoke kid-origin write that satisfies
- * every existing guard while quietly creating the split.
+ * config: a kid's lists are device state, not family policy. But they travel.
+ * A phone's favourites reach a television because both run `WatchSync`, and
+ * the hub answers the same `/watchstate` through `HubWatchState`, which reads
+ * and merges these folders through [export] and [merge]. So a browser's heart
+ * meets a television's in `SavedListStore.merge`, the one merge (guard 102),
+ * rather than in a bespoke kid-origin write that satisfies every existing
+ * guard while quietly creating a split. Up next does not ride: it is a
+ * [QueueStore], "tonight, on this screen", and [Which.ofStore] never names it.
  *
  * ### The kid id is a directory name
  *
@@ -40,7 +38,15 @@ import java.io.File
  * derives it from the claim cookie, which is the same rule `/media` follows
  * and guard 60 enforces.
  */
-class HubSavedLists(dataDir: File) {
+class HubSavedLists(
+    dataDir: File,
+    /**
+     * The stamps a browser's add and remove carry. A parameter so a test can
+     * decide that a browser's un-heart came after a device's add, the reason
+     * [SavedListStore] takes one.
+     */
+    private val now: () -> Long = System::currentTimeMillis
+) {
 
     private val root = File(dataDir, "kid-lists").apply { mkdirs() }
 
@@ -61,6 +67,17 @@ class HubSavedLists(dataDir: File) {
 
         companion object {
             fun of(wire: String?): Which? = entries.firstOrNull { it.wire == wire }
+
+            /**
+             * The list a `SavedListStore` name on the watch-state wire lands in.
+             * Never [QUEUE]: Up next is not on the wire.
+             */
+            fun ofStore(listName: String): Which? = when (listName) {
+                SavedListStore.FAVORITES -> FAVORITES
+                SavedListStore.WATCH_LATER -> WATCH_LATER
+                SavedListStore.CHANNELS -> CHANNELS
+                else -> null
+            }
         }
     }
 
@@ -74,7 +91,7 @@ class HubSavedLists(dataDir: File) {
             Which.QUEUE -> error("the queue is a QueueStore; see queue()")
         }
         val (file, removed) = SavedListStore.filesIn(dirFor(kid), name)
-        return SavedListStore(file, removed)
+        return SavedListStore(file, removed, now)
     }
 
     private fun queue(kid: String): QueueStore =
@@ -114,6 +131,19 @@ class HubSavedLists(dataDir: File) {
         }
         return video.url in urls(kid, which)
     }
+
+    /** One list as the watch-state wire carries it: rows, tombstones and the floor. */
+    fun export(kid: String, which: Which): WatchStateWire.SavedList {
+        val s = saved(kid, which)
+        return WatchStateWire.SavedList(s.loadEntries(), s.removedMap())
+    }
+
+    /**
+     * A peer's copy of one list, through `SavedListStore.merge`: per video the
+     * latest add or remove wins, and the tombstones and the floor travel.
+     */
+    fun merge(kid: String, which: Which, list: WatchStateWire.SavedList) =
+        saved(kid, which).merge(list.entries, list.removed)
 
     /** Forget one child's lists — what the console's "clear" will call. */
     fun clear(kid: String) {

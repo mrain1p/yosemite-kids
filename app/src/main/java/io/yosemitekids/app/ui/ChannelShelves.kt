@@ -28,8 +28,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -629,7 +627,17 @@ private fun ChannelPictureTile(
                 .clip(RoundedCornerShape(18.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            PosterImage(channel.avatarUrl, channel.name, Modifier.fillMaxSize())
+            // The channel's letter in place of a picture the crawl has not
+            // fetched yet (channelInitial in :core, as every face draws it).
+            // Instead of PosterImage, not under it: its placeholder would
+            // paint over the letter.
+            if (channel.avatarUrl.isNullOrBlank()) Text(
+                channelInitial(channel.name),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Center)
+            ) else PosterImage(channel.avatarUrl, channel.name, Modifier.fillMaxSize())
             if (isFavourite) Text("❤️", Modifier.align(Alignment.TopStart).padding(10.dp))
             if (isNew) Box(
                 Modifier
@@ -667,15 +675,17 @@ private fun SurpriseCard(onSurprise: () -> Unit, formFactor: FormFactor = LocalF
             .fillMaxWidth()
             .padding(vertical = 8.dp)
             .pressScale(interaction)
-            .tvFocusHighlight(cornerRadius = 18.dp)
-            .clip(RoundedCornerShape(18.dp))
+            // KidGeometry's SURPRISE_* numbers: the browser draws this card from them too.
+            .tvFocusHighlight(cornerRadius = KidGeometry.SURPRISE_RADIUS.dp)
+            .clip(RoundedCornerShape(KidGeometry.SURPRISE_RADIUS.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(interactionSource = interaction, indication = LocalIndication.current) { onSurprise() }
-            .padding(14.dp)
+            .padding(KidGeometry.SURPRISE_PAD.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(52.dp).background(tokens.action, RoundedCornerShape(14.dp))
+            modifier = Modifier.size(KidGeometry.SURPRISE_ART.dp)
+                .background(tokens.action, RoundedCornerShape(KidGeometry.SURPRISE_ART_RADIUS.dp))
         ) {
             Icon(
                 YosemiteIcons.Dice, contentDescription = null, tint = tokens.onAction,
@@ -685,14 +695,15 @@ private fun SurpriseCard(onSurprise: () -> Unit, formFactor: FormFactor = LocalF
         Spacer(Modifier.width(14.dp))
         Column {
             Text(
-                "Surprise me",
+                KidSurface.surface("surprise").title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = if (formFactor.isTv) tvTypeUnits(22f) else 17.sp,
                     fontWeight = FontWeight.Bold
                 )
             )
+            // The browser's card says the same line under the same title.
             Text(
-                "play something from any channel",
+                KidWords.SURPRISE_LINE,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = cardMetaStyle(formFactor)
             )
@@ -1058,7 +1069,7 @@ private fun RowScope.ChannelActionCards(
     if (onFavorite != null) {
         ChannelActionCard("Favorite", metrics, Modifier.weight(1f), onFavorite) {
             Icon(
-                Icons.Filled.Favorite, contentDescription = null, tint = tokens.action,
+                YosemiteIcons.Favorite, contentDescription = null, tint = tokens.action,
                 modifier = Modifier.size(metrics.actionCard * 0.26f)
             )
         }

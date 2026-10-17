@@ -12,10 +12,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -325,12 +321,12 @@ internal fun VideoGrid(
     val more = videos.size - paged.size
     // Phone: two columns portrait, more on a tablet; the card's own padding
     // sets the gutters. TV: the 240 dp adaptive tiles as before.
-    val columns = if (cards) GridCells.Adaptive(minSize = 170.dp) else GridCells.Adaptive(minSize = 240.dp)
+    val columns = if (cards) GridCells.Adaptive(minSize = KidGeometry.GRID_MIN_WIDTH.dp) else GridCells.Adaptive(minSize = 240.dp)
     LazyVerticalGrid(
         state = gridState,
         columns = columns,
-        horizontalArrangement = Arrangement.spacedBy(if (cards) 12.dp else 20.dp),
-        verticalArrangement = Arrangement.spacedBy(if (cards) 6.dp else 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (cards) KidGeometry.GRID_GAP_X.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (cards) KidGeometry.GRID_GAP_Y.dp else 20.dp),
         // Room for the focus glow on edge tiles — more of it on a TV, where
         // the ring is thicker and the tiles sit closer to the panel edge.
         contentPadding = PaddingValues(if (cards) 8.dp else 12.dp),
@@ -659,7 +655,7 @@ internal fun VideoActionMenu(
     KidDialog(title = item.video.title, onDismiss = onDismiss, thumb = item.video.thumbnailUrl) {
         KidMenuRow(
             if (item.video.url in watchlisted) "Remove from Favorites" else "Add to Favorites",
-            if (item.video.url in watchlisted) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            if (item.video.url in watchlisted) YosemiteIcons.Favorite else YosemiteIcons.FavoriteBorder,
             on = item.video.url in watchlisted,
             primary = true,
             modifier = Modifier.focusRequester(firstAction)
@@ -681,7 +677,7 @@ internal fun VideoActionMenu(
             val seen = item.isFinished()
             KidMenuRow(
                 if (seen) "Move back to not watched" else "Mark as watched",
-                if (seen) YosemiteIcons.History else Icons.Filled.Check,
+                if (seen) YosemiteIcons.History else YosemiteIcons.Check,
                 on = seen
             ) { onToggleWatched(item); onDismiss() }
         }
@@ -744,7 +740,7 @@ internal fun ChannelActionMenu(
         }
         KidMenuRow(
             if (isFavourite) "Remove from favourite channels" else "Add to favourite channels",
-            if (isFavourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            if (isFavourite) YosemiteIcons.Favorite else YosemiteIcons.FavoriteBorder,
             on = isFavourite,
             primary = onOpen == null,
             modifier = if (onOpen == null) Modifier.focusRequester(firstAction) else Modifier

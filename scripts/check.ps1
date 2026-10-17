@@ -2530,10 +2530,17 @@ if ($genText -notmatch [regex]::Escape('KidGeometry.roles()')) {
 if ($genText -notmatch 'watched-track') {
     Fail-Guard "$genFile no longer emits the watched-track colour. Without it the page reaches for artwork-scrim, and the same progress bar is pale on a television and dark on a tablet."
 }
+if ($genText -notmatch 'FEED_ONE_UP_BELOW') {
+    Fail-Guard "$genFile no longer writes the feed's breakpoint from KidGeometry.FEED_ONE_UP_BELOW, so the browser's home feed has no rule for one card a row on a phone."
+}
 #     (b) NO BARE LENGTH in the card code on either face. The card, its poster,
 #         the badge, the rail, the grid and the progress bar are the objects
 #         both faces draw, so their numbers come from KidGeometry or they will
-#         drift again - silently, and legally.
+#         drift again - silently, and legally. The chrome around the card is
+#         held the same way since 10.11: the header bar, the mark, the time
+#         pill, the header circles, the kid's face, the channel tiles and the
+#         who's-watching row, each drawn on the phone from KidGeometry too.
+#         A one-pixel hairline (` 1px solid`) is a line, not a shape.
 $webLengths = @()
 $inCardRule = $false
 $lineNo = 0
@@ -2544,10 +2551,10 @@ foreach ($line in (Get-Content $kidPagePath)) {
     # range keyed on that alone stays open and reports the rest of the
     # stylesheet as card code.
     if (($line -match '^  [.#@a-zA-Z]') -and ($line -match '\{')) {
-        $inCardRule = ($line -match '^  \.(card|badge|rail|grid|progress|hero)[ .,:{]')
+        $inCardRule = ($line -match '^  \.(card|badge|rail|grid|progress|hero|chan|bar|mark|pill|icon-btn|face|who-grid|who-tile|who-face)[ .,:{]')
     }
     if ($line -match '^  \}') { $inCardRule = $false }
-    if ($inCardRule -and ($line -match '[0-9]+px') -and ($line -notmatch 'var\(--yk-') -and ($line -notmatch '999px')) {
+    if ($inCardRule -and ($line -match '[0-9]+px') -and ($line -notmatch 'var\(--yk-') -and ($line -notmatch '999px') -and ($line -notmatch ' 1px solid')) {
         $webLengths += "${kidPagePath}:${lineNo}: $line"
     }
 }
@@ -2555,6 +2562,17 @@ if ($webLengths.Count -gt 0) {
     Fail-Guard "the kid page writes a bare length in card geometry:
 $($webLengths -join "`n")
 Those numbers are KidGeometry in :core, emitted into kid-tokens.css. A literal here is the second copy, and the app has the first."
+}
+#     (d) NO BREAKPOINT of the page's own. Where the layout changes is a
+#         KidGeometry number too (FEED_ONE_UP_BELOW is the phone's own
+#         PhoneHomeGrid), and a media query cannot read a custom property, so
+#         the generator writes the rule into kid-tokens.css. A 700px block here
+#         had already overridden KidGeometry with literals of its own.
+$webBreaks = @(Select-String -Path $kidPagePath -Pattern '@media[^{]*[0-9]+px' | ForEach-Object { "${kidPagePath}:$($_.LineNumber): $($_.Line)" })
+if ($webBreaks.Count -gt 0) {
+    Fail-Guard "the kid page sets a breakpoint of its own:
+$($webBreaks -join "`n")
+Breakpoints are KidGeometry numbers, written into kid-tokens.css by KidTokensCss (see --yk-feed-columns)."
 }
 $videoCard = [regex]::Match((Get-Content $tilesFile -Raw), '(?ms)^internal fun VideoCard\(.*?^\}').Value
 $appLengths = @([regex]::Matches($videoCard, 'RoundedCornerShape\([0-9]'))
@@ -4351,6 +4369,97 @@ $pg100 = @(Get-Content "hub/src/main/resources/web/index.html" -Encoding UTF8 | 
 if (-not (($pg100 -join "`n").Contains('"/api/pause"'))) { Fail-Guard "the console no longer posts /api/pause, so its pause goes back through a patch of the limits and the open-ended one through a number." }
 $echo100 = @(Select-String -Path "hub/src/main/resources/web/index.html" -Pattern 'pausedUntil' -SimpleMatch -CaseSensitive -Encoding UTF8 | Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' -and -not $_.Line.Contains('dev.pausedUntil') } | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
 if ($echo100.Count -gt 0) { Fail-Guard "the console reads or writes a kid's or the family's pausedUntil again:`n$($echo100 -join "`n")`nRead state.lines.pause and post /api/pause; the number cannot survive a browser." }
+
+# 101. One icon set, and every face draws from it.
+#     The tabs were a house, a television and a smiling face from the emoji
+#     font on a tablet, and Material glyphs on the phone and the television
+#     that the browser could not draw at all, so one tab bar was two pictures.
+#     The shapes live in IconSet in :core now. YosemiteIcons builds every
+#     vector from it, and kid-tokens.css carries each one as a --yk-icon-*
+#     mask the page tints with its own text colour, as Compose's Icon tints.
+#     (a) the set exists; (b) the stylesheet writes every name in it; (c)
+#     Icons.kt states no path of its own; (d) no kid-facing screen (guard 36's
+#     set) borrows a material-icons-core glyph - the parent's screens still
+#     may, because no other face draws them; (e) the kid page draws no emoji
+#     and no arrow as text, comments included, since an emoji is a different
+#     picture in every font; (f) every icon the page names is in the set.
+$iconSet101 = "core/src/main/kotlin/io/yosemitekids/app/ui/IconSet.kt"
+if (-not ((Test-Path $iconSet101) -and (Select-String -Path $iconSet101 -Pattern '^object IconSet' -CaseSensitive -Quiet))) {
+    Fail-Guard "object IconSet is gone from $iconSet101; guard 101 is blind and each face is free to draw its own icons again."
+}
+$iconSetText101 = [IO.File]::ReadAllText((Resolve-Path $iconSet101).Path, [Text.Encoding]::UTF8)
+if (-not ((Get-Content core/src/main/kotlin/io/yosemitekids/app/ui/KidTokensCss.kt -Raw -Encoding UTF8).Contains('for (name in IconSet.names)'))) {
+    Fail-Guard "KidTokensCss no longer writes every IconSet name into kid-tokens.css; the browser would draw an empty square where the other faces draw an icon."
+}
+$own101 = @(Select-String -Path app/src/main/java/io/yosemitekids/app/ui/Icons.kt -Encoding UTF8 -Pattern '"[Mm][0-9.]' -CaseSensitive |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($own101.Count -gt 0) {
+    Fail-Guard "Icons.kt draws a shape of its own:`n$($own101 -join "`n")`nPut the path in IconSet (core) and bind it by name, or the browser cannot draw it."
+}
+$kidFiles101 = @(Get-ChildItem app/src/main/java/io/yosemitekids/app/ui/*.kt |
+    Where-Object { $_.Name -notmatch '^(Theme|KidTokens|Icons|Settings[A-Za-z]*|KidsSettings|StatsScreen|SyncActivityScreen|DigestScreen)\.kt$' })
+foreach ($f in $kidFiles101) {
+    $mat101 = @(Select-String -Path $f.FullName -Encoding UTF8 -CaseSensitive -Pattern 'Icons[.](Filled|Default|Outlined|Rounded|Sharp|TwoTone|AutoMirrored)[.]' |
+        Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+    if ($mat101.Count -gt 0) {
+        Fail-Guard "a Material icon on a kid-facing screen in app/src/main/java/io/yosemitekids/app/ui/$($f.Name):`n$($mat101 -join "`n")`nDraw it from YosemiteIcons (IconSet in :core), the set the browser draws too."
+    }
+}
+$kidText101 = [IO.File]::ReadAllText((Resolve-Path $kidPage).Path, [Text.Encoding]::UTF8)
+# The same ranges as the bash half's UTF-8 bytes: F0 9F is U+1F000-1FFFF (a
+# surrogate pair here), E2 86-87 is U+2180-21FF, E2 98-9E is U+2600-27BF.
+$pict101 = @(($kidText101 -split "`n") | Select-String -Pattern '[\uD83C-\uD83F][\uDC00-\uDFFF]|[\u2180-\u21FF\u2600-\u27BF]' |
+    ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" })
+if ($pict101.Count -gt 0) {
+    Fail-Guard "the kid page draws an emoji or an arrow as text:`n$($pict101 -join "`n")`nChrome is an icon from IconSet: icon(`"name`") in script, or a span.icon with --i: var(--yk-icon-name) in markup."
+}
+$names101 = @([regex]::Matches($kidText101, 'icon\("([a-z-]+)"\)|--yk-icon-([a-z][a-z-]*)') |
+    ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } } | Sort-Object -Unique)
+foreach ($n in $names101) {
+    if ($iconSetText101 -notmatch ('(?m)^\s*"' + [regex]::Escape($n) + '" to ')) {
+        Fail-Guard "the kid page draws the icon `"$n`", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the page would draw an empty square."
+    }
+}
+
+# 102. A kid's lists travel on one wire, and the hub is a peer on it.
+#     A browser's favourites were hub-local: /watchstate was on the hub's
+#     DEVICE_ONLY list, so a heart on a tablet never reached the television
+#     and a television's never reached the tablet. The hub now answers the
+#     route through the wire the devices already speak, and the danger is a
+#     second spelling of it - a renamed key on one side is a heart that stops
+#     travelling with no error anywhere - or a second merge.
+#     (a) WatchStateWire in :crawl encodes and decodes; (b) the payload's own
+#     keys are spelled nowhere in app or hub code; (c) WatchSync and
+#     HubWatchState both go through it; (d) the hub's lists merge through
+#     SavedListStore.merge, and Up next is never on the wire; (e) a
+#     television trades with its hub on its own sweep, with no phone in the
+#     room.
+$wire102 = "crawl/src/main/kotlin/io/yosemitekids/app/data/WatchStateWire.kt"
+if (-not ((Test-Path $wire102) -and (Select-String -Path $wire102 -SimpleMatch 'fun encode(' -CaseSensitive -Quiet) -and (Select-String -Path $wire102 -SimpleMatch 'fun decode(' -CaseSensitive -Quiet))) {
+    Fail-Guard "WatchStateWire.kt no longer declares encode and decode; guard 102 is blind and each face is free to spell the watch-state payload its own way."
+}
+$keys102 = @(Get-ChildItem app/src/main, hub/src/main -Recurse -Filter *.kt |
+    Select-String -Encoding UTF8 -CaseSensitive -Pattern '"(profilesState|watchLaterRemoved|channelsRemoved)"' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" })
+if ($keys102.Count -gt 0) {
+    Fail-Guard "the watch-state payload is spelled outside WatchStateWire:`n$($keys102 -join "`n")`nEncode and decode through WatchStateWire in :crawl, the one spelling a phone, a television and the hub share."
+}
+foreach ($f102 in @("app/src/main/java/io/yosemitekids/app/data/WatchSync.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubWatchState.kt")) {
+    if (-not ((Test-Path $f102) -and (Select-String -Path $f102 -SimpleMatch 'WatchStateWire.encode(' -CaseSensitive -Quiet) -and (Select-String -Path $f102 -SimpleMatch 'WatchStateWire.decode(' -CaseSensitive -Quiet))) {
+        Fail-Guard "$f102 does not encode and decode through WatchStateWire; a hand-written parser of the payload is how a heart silently stops travelling."
+    }
+}
+if (-not (Select-String -Path hub/src/main/kotlin/io/yosemitekids/hub/HubSavedLists.kt -SimpleMatch '.merge(' -CaseSensitive -Quiet)) {
+    Fail-Guard "HubSavedLists no longer merges a peer's list through SavedListStore.merge; a second merge is a removal that resurrects on a schedule nobody can reproduce."
+}
+$queue102 = @(Select-String -Path hub/src/main/kotlin/io/yosemitekids/hub/HubWatchState.kt, $wire102 -Encoding UTF8 -CaseSensitive -Pattern 'QUEUE|QueueStore' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' } | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" })
+if ($queue102.Count -gt 0) {
+    Fail-Guard "Up next is on the watch-state wire:`n$($queue102 -join "`n")`nThe queue is tonight, on this screen; it stays with the face that made it."
+}
+if (-not (Select-String -Path app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt -SimpleMatch 'WatchSync.exchange(' -CaseSensitive -Quiet)) {
+    Fail-Guard "ConfigSync no longer calls WatchSync.exchange: a television no longer trades watch state with its hub, so a browser's hearts reach it only when a phone is open in the room."
+}
 
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     (Same paragraph as check.sh: every route is a LanServer.Route that says

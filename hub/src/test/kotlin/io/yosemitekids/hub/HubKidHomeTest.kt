@@ -17,6 +17,7 @@ import io.yosemitekids.app.ui.IconSet
 import io.yosemitekids.app.ui.KidState
 import io.yosemitekids.app.ui.KidSurface
 import io.yosemitekids.app.ui.KidWords
+import io.yosemitekids.app.ui.channelInitial
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -464,6 +465,19 @@ class HubKidHomeTest {
     // --- what the payload carries that nothing else would notice ----------
 
     @Test
+    fun `my colour carries the wash at the app's strength, and the face keeps the kid's colour`() {
+        val colour = PROFILE_COLORS[2]
+        val home = setUp(colour = colour).home(leo, null)
+        val theme = home.getJSONObject("theme")
+        // The browser poured the raw colour in at full strength; it reads
+        // KidWash's alphas now, the ones Theme.kidBackdrop draws.
+        for ((role, argb) in io.yosemitekids.app.ui.KidWash.layers(colour.toInt())) {
+            assertEquals("--yk-$role", io.yosemitekids.app.ui.Argb.css(argb), theme.getString("--yk-$role"))
+        }
+        assertEquals(io.yosemitekids.app.ui.Argb.css(colour.toInt()), home.getJSONObject("kid").getString("tint"))
+    }
+
+    @Test
     fun `the kid's own colours ride along, and they are the app's`() {
         val colour = PROFILE_COLORS[2]
         val theme = setUp(colour = colour).home(leo, null).getJSONObject("theme")
@@ -605,5 +619,60 @@ class HubKidHomeTest {
         val onBreak = HubPolicy.Decision(false, HubPolicy.BREAK, "", reopensAtMinute = 19 * 60 + 10)
         assertEquals(KidWords.breakUntil("19:10"), home.say(onBreak, h24 = true))
         assertEquals(KidWords.breakUntil("7:10pm"), home.say(onBreak, h24 = false))
+    }
+
+    @Test
+    fun `every channel carries its initial, and the Channels tab leads with Surprise`() {
+        // A channel the crawl has no picture for wears its letter on every
+        // face, and the letter is :core's, never the page's own guess.
+        val home = setUp(pins = listOf(Pin(kidId = leo, sourceId = "UC1", rank = 10)))
+        val payload = home.home(leo, null)
+        val tab = home.channels(leo, null, 1L)
+        val objects = listOf(payload.getJSONArray("pinned"), payload.getJSONArray("channels"), tab.getJSONArray("channels"))
+            .flatMap { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
+        assertTrue("the pin, the rail and the tab all carry channels", objects.size >= 3)
+        for (c in objects) {
+            assertEquals(c.toString(), channelInitial(c.getString("name")), c.getString("initial"))
+        }
+        assertEquals("S", tab.getJSONArray("channels").getJSONObject(0).getString("initial"))
+        // The card the browser reaches Surprise from: the surface's own title,
+        // the shared line, and an icon the set has.
+        val surprise = tab.getJSONObject("surprise")
+        assertEquals(KidSurface.surface("surprise").title, surprise.getString("title"))
+        assertEquals(KidWords.SURPRISE_LINE, surprise.getString("line"))
+        assertTrue(surprise.getString("icon") in IconSet.names)
+    }
+
+    @Test
+    fun `the home carries the kid's corner looks in the phone's order and words`() {
+        val looks = setUp().home(leo, null).getJSONObject("looks")
+        assertEquals(KidWords.THEME_HEADING, looks.getString("heading"))
+        val options = looks.getJSONArray("options")
+        val got = (0 until options.length()).map { options.getJSONObject(it).let { o -> o.getString("id") to o.getString("label") } }
+        assertEquals(listOf("dark" to "Dark", "light" to "Light", "color" to "My color"), got)
+        assertEquals(KidWords.THEMES, got)
+    }
+
+    @Test
+    fun `a saved row is drawn from the index, not from the device that saved it`() {
+        // Devices write these lists now (/watchstate), so the title stored is a
+        // device's text. The shelf a child reads must still be the family's own.
+        val home = setUp()
+        lists.merge(
+            leo, HubSavedLists.Which.FAVORITES,
+            io.yosemitekids.app.data.WatchStateWire.SavedList(
+                listOf(
+                    io.yosemitekids.app.data.SavedListStore.Entry(
+                        Video(Video.watchUrl("mariokart01"), "X", "Somebody", null, 600), at
+                    )
+                ),
+                emptyMap()
+            )
+        )
+        val shelves = home.you(leo, null).getJSONArray("shelves")
+        val favorites = (0 until shelves.length()).map { shelves.getJSONObject(it) }.first { it.getString("id") == "favorites" }
+        val row = favorites.getJSONArray("videos").getJSONObject(0)
+        assertEquals("mariokart01", row.getString("id"))
+        assertEquals("Mario Kart with dinosaurs", row.getString("title"))
     }
 }

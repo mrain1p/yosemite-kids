@@ -76,11 +76,8 @@ const val THEME_LIGHT = "light"
 const val THEME_COLOR = "color"
 val KID_THEMES = listOf(THEME_DARK, THEME_LIGHT, THEME_COLOR)
 
-fun themeLabel(theme: String): String = when (theme) {
-    THEME_LIGHT -> "Light"
-    THEME_COLOR -> "My color"
-    else -> "Dark"
-}
+/** The chip's word, KidWords' own: the browser's kid corner draws the same three. ThemeIdsTest pins the ids. */
+fun themeLabel(theme: String): String = KidWords.themeLabel(theme)
 
 /**
  * The daylight version of the same brand: paper surfaces, the teal kept for
@@ -201,22 +198,23 @@ fun Modifier.kidBackdrop(): Modifier {
     return base.drawWithCache {
         // Two soft corners rather than one flat band: a single vertical
         // gradient banded visibly on a dark ground, and the corners give
-        // the page a light source instead of a horizon.
+        // the page a light source instead of a horizon. The numbers are
+        // KidWash's, which the browser's wash reads too.
         val left = Brush.radialGradient(
-            colors = listOf(tint.copy(alpha = 0.22f), Color.Transparent),
+            colors = listOf(tint.copy(alpha = KidWash.LEFT_ALPHA / 100f), Color.Transparent),
             center = Offset(0f, 0f),
-            radius = size.minDimension * 1.4f
+            radius = size.minDimension * KidWash.LEFT_REACH / 100f
         )
         val right = Brush.radialGradient(
-            colors = listOf(tint.copy(alpha = 0.14f), Color.Transparent),
-            center = Offset(size.width, size.height * 0.12f),
-            radius = size.minDimension * 1.2f
+            colors = listOf(tint.copy(alpha = KidWash.RIGHT_ALPHA / 100f), Color.Transparent),
+            center = Offset(size.width, size.height * KidWash.RIGHT_DROP / 100f),
+            radius = size.minDimension * KidWash.RIGHT_REACH / 100f
         )
         // A last breath at the bottom so the page doesn't just go flat.
         val floor = Brush.verticalGradient(
             0f to Color.Transparent,
-            0.75f to Color.Transparent,
-            1f to tint.copy(alpha = 0.10f)
+            KidWash.FLOOR_FROM / 100f to Color.Transparent,
+            1f to tint.copy(alpha = KidWash.FLOOR_ALPHA / 100f)
         )
         onDrawBehind {
             drawRect(left)

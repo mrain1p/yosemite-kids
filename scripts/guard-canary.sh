@@ -312,6 +312,8 @@ HUBSTREAM=hub/src/main/kotlin/io/yosemitekids/hub/HubStream.kt
 HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
 REORDER=app/src/main/java/io/yosemitekids/app/ui/Reorder.kt
+RAIL=app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt
+WATCHSYNC=app/src/main/java/io/yosemitekids/app/data/WatchSync.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -571,6 +573,16 @@ canary 63 "$TILES" \
   "the app drawing a card corner the browser cannot read" \
   "VideoCard writes a bare corner radius" \
   'sed -i "s/RoundedCornerShape(KidGeometry.CARD_RADIUS.dp)/RoundedCornerShape(11.dp)/" "$TILES"'
+
+canary 63 "$KIDPAGE" \
+  "a picker face sized by hand" \
+  "bare length in card geometry" \
+  'sed -i "/^  \.who-face {/a\    width: 96px;" "$KIDPAGE"'
+
+canary 63 "$KIDPAGE" \
+  "a breakpoint written in the page" \
+  "sets a breakpoint of its own" \
+  'sed -i "/^<\/style>/i\  @media (min-width: 700px) { .grid { gap: 0; } }" "$KIDPAGE"'
 
 canary 64 "$GRID" \
   "the grid forgetting whether the child scrolled" \
@@ -1062,6 +1074,31 @@ canary 100 "$HUBWEB" \
   "the hub handing the console the sentinel as a number again" \
   "no longer names pausedOpen" \
   'sed -i "s/\"pausedOpen\"/\"pausedOpenCanary\"/g" "$HUBWEB"'
+# 101: the back arrow drawn as a text arrow again (U+2190, written with printf
+# so this file stays ASCII), and the television borrowing a Material glyph the
+# browser cannot draw.
+canary 101 "$KIDPAGE" \
+  "the back button drawn as a text arrow again" \
+  "draws an emoji or an arrow as text" \
+  'sed -i "s|aria-label=\"Back\"><span class=\"icon\" style=\"--i: var(--yk-icon-back)\"></span></button>|aria-label=\"Back\">$(printf "\342\206\220")</button>|" "$KIDPAGE"'
+
+canary 101 "$RAIL" \
+  "the television borrowing a Material glyph the browser cannot draw" \
+  "a Material icon on a kid-facing screen" \
+  'sed -i "s/Home(\"Home\", YosemiteIcons.Home),/Home(\"Home\", Icons.Filled.Home),/" "$RAIL"'
+
+# 102: a device parsing the watch-state payload by hand again, which is how a
+# renamed key stops a heart travelling with no error anywhere; and a
+# television that no longer reaches the hub's lists on its own sweep.
+canary 102 "$WATCHSYNC" \
+  "a device parsing the watch-state payload by hand again" \
+  "does not encode and decode through WatchStateWire" \
+  'sed -i "s/WatchStateWire[.]decode(/org.json.JSONObject(/" "$WATCHSYNC"'
+
+canary 102 "$CONFIGSYNC" \
+  "a television that never reaches the hub's lists" \
+  "no longer trades watch state with its hub" \
+  'sed -i "s/WatchSync[.]exchange(/WatchSync.skip(/" "$CONFIGSYNC"'
 
 # A route answered outside the table: a path test in handle() is a route
 # nobody declared, open or not. /status has a LAN-API row and an

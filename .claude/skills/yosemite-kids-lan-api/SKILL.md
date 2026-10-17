@@ -52,7 +52,9 @@ answers them, `handle()` frames, bounds and applies the one token gate;
    everything: either implement it there, or name it in
    `HubServer.DEVICE_ONLY` so it is a JSON 404 rather than the admin page with
    a 200. Guard 22 fails if you do neither, guard 29 if you implement it
-   without `authorised(ex)`.
+   without `authorised(ex)`. `/watchstate` is the model for "implement it
+   there": the hub answers it through `HubWatchState` on the devices' own
+   wire (`WatchStateWire`, guard 102), a peer rather than a second format.
 
 Adding a route to the **hub** is the same list with different files:
 `HubServer.start` plus a handler beside the others, a row in the hub's own

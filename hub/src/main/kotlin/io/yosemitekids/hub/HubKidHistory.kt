@@ -1,6 +1,8 @@
 package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.KidHome
+import io.yosemitekids.app.data.LocalUrls
+import io.yosemitekids.app.data.WatchStateWire
 import io.yosemitekids.app.data.writeAtomically
 import java.io.File
 import org.json.JSONObject
@@ -10,17 +12,19 @@ import org.json.JSONObject
  *
  * ### Why the hub holds this at all
  *
- * Every other face keeps its own watch history on the device that did the
+ * Every other face keeps its watch history on the device that did the
  * watching — `WatchHistoryStore` is SharedPreferences on a phone and on a
- * television, and neither ever syncs it. A browser has no such place: the one
- * storage it owns is the tab's, which a child clears by opening a new one, and
- * anything the page *told* the hub about itself is something a page could tell
- * it wrongly. So the box remembers, keyed by the credential it minted.
+ * television — and the devices trade it through `WatchSync`, the newer stamp
+ * winning per video. A browser has no such place: the one storage it owns is
+ * the tab's, which a child clears by opening a new one, and anything the page
+ * *told* the hub about itself is something a page could tell it wrongly. So
+ * the box remembers, keyed by the credential it minted.
  *
- * That makes this the browser's device store, not a fifth copy of anybody
- * else's. A tablet's Keep watching row is that tablet's, exactly as the
- * television's is the television's — the same rule the rest of the project
- * already follows, arrived at from the other direction.
+ * That makes this the browser's device store in that same exchange: the hub
+ * answers `/watchstate` through `HubWatchState`, which reads it with [export]
+ * and folds a device's rows in with [merge], under the one rule
+ * ([WatchStateWire.newer]). A video half-watched on the television resumes in
+ * the browser, and the other way round.
  *
  * ### Bounded, because a child's browser writes it
  *
@@ -41,9 +45,10 @@ class HubKidHistory(dataDir: File, private val now: () -> Long = { System.curren
         /**
          * Rows kept per kid. See the class KDoc: a bound on a file a child's
          * browser can grow, chosen so that reaching it is not something a real
-         * child does.
+         * child does. The wire's own number, so what the hub keeps is exactly
+         * what a device's payload carries.
          */
-        const val MAX_VIDEOS_PER_KID = 300
+        const val MAX_VIDEOS_PER_KID = WatchStateWire.HISTORY_PER_KID
 
         /**
          * A position this far through counts as finished.
@@ -91,7 +96,11 @@ class HubKidHistory(dataDir: File, private val now: () -> Long = { System.curren
             // watching, and dropping it would leave the credits on screen there
             // for ever.
             val finished = positionMs.toFloat() / durationMs >= FINISHED_FRACTION
-            if (!finished && existing != null && at - existing.optLong("at") < WRITE_INTERVAL_MS) {
+            // A window, not a "less than": a row a device stamped in the
+            // future (its clock ahead, merged in by [merge]) gives a negative
+            // difference, and "< interval" would then skip every browser
+            // write until this box's clock caught up.
+            if (!finished && existing != null && (at - existing.optLong("at")) in 0 until WRITE_INTERVAL_MS) {
                 return false
             }
             forKid.put(
@@ -106,6 +115,42 @@ class HubKidHistory(dataDir: File, private val now: () -> Long = { System.curren
             write(root)
             true
         }
+
+    /** This kid's rows as the watch-state wire carries them. */
+    fun export(kid: String): Map<String, WatchStateWire.Progress> {
+        val forKid = read().optJSONObject(kid) ?: return emptyMap()
+        val out = HashMap<String, WatchStateWire.Progress>(forKid.length())
+        for (url in forKid.keys()) {
+            val row = forKid.optJSONObject(url) ?: continue
+            out[url] = WatchStateWire.Progress(row.optLong("pos"), row.optLong("dur"), row.optLong("at"))
+        }
+        return out
+    }
+
+    /**
+     * A device's rows for [kid], newer stamp winning per video, in one write.
+     *
+     * A sideloaded file's url is skipped (a browser cannot play it, and it
+     * names a file on someone's phone), and so is a row with no duration,
+     * which [save] would never have written either. The cap applies after,
+     * so a device's three hundred cannot grow this past the bound.
+     */
+    fun merge(kid: String, rows: Map<String, WatchStateWire.Progress>) = synchronized(lock) {
+        val root = read()
+        val forKid = root.optJSONObject(kid) ?: JSONObject()
+        var changed = false
+        for ((url, p) in rows) {
+            if (LocalUrls.isLocal(url) || p.durationMs <= 0) continue
+            val existing = forKid.optJSONObject(url)
+            if (!WatchStateWire.newer(existing?.optLong("at"), p.at)) continue
+            forKid.put(url, JSONObject().put("pos", p.positionMs).put("dur", p.durationMs).put("at", p.at))
+            changed = true
+        }
+        if (!changed) return@synchronized
+        evictOldest(forKid)
+        root.put(kid, forKid)
+        write(root)
+    }
 
     /** Oldest watch first out, so the cap costs a resume position and never the newest. */
     private fun evictOldest(forKid: JSONObject) {

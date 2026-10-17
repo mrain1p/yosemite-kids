@@ -2243,24 +2243,40 @@ grep -q "KidGeometry.roles()" "$gen" ||
   guard_fail "$gen does not emit KidGeometry.roles(), so the browser cannot read the geometry and will go back to inventing it."
 grep -q "watched-track" "$gen" ||
   guard_fail "$gen no longer emits the watched-track colour. Without it the page reaches for artwork-scrim, and the same progress bar is pale on a television and dark on a tablet."
+grep -q "FEED_ONE_UP_BELOW" "$gen" ||
+  guard_fail "$gen no longer writes the feed's breakpoint from KidGeometry.FEED_ONE_UP_BELOW, so the browser's home feed has no rule for one card a row on a phone."
 #     (b) NO BARE LENGTH in the card code on either face. The card, its poster,
 #         the badge, the rail, the grid and the progress bar are the objects
 #         both faces draw, so their numbers come from KidGeometry or they will
-#         drift again - silently, and legally.
+#         drift again - silently, and legally. The chrome around the card is
+#         held the same way since 10.11: the header bar, the mark, the time
+#         pill, the header circles, the kid's face, the channel tiles and the
+#         who's-watching row, each drawn on the phone from KidGeometry too.
+#         A one-pixel hairline (` 1px solid`) is a line, not a shape.
 #         A new top-level rule closes the previous one, and not only a lone
 #         brace: a one-liner like `.hero { ... }` never produces a `^  }` of its
 #         own, so a range keyed on that alone stays open and reports the rest of
 #         the stylesheet as card code. That is the guard crying wolf, which ends
 #         with someone widening its exceptions until it sees nothing.
 web_lengths=$(awk '
-  /^  [.#@a-zA-Z]/ && /\{/ { inside = ($0 ~ /^  \.(card|badge|rail|grid|progress|hero)[ .,:{]/) }
+  /^  [.#@a-zA-Z]/ && /\{/ { inside = ($0 ~ /^  \.(card|badge|rail|grid|progress|hero|chan|bar|mark|pill|icon-btn|face|who-grid|who-tile|who-face)[ .,:{]/) }
   /^  \}/ { inside = 0 }
-  inside && /[0-9]+px/ && !/var\(--yk-/ && !/999px/ { print FILENAME ":" FNR ": " $0 }
+  inside && /[0-9]+px/ && !/var\(--yk-/ && !/999px/ && !/ 1px solid/ { print FILENAME ":" FNR ": " $0 }
 ' "$kidpage" || true)
 [ -z "$web_lengths" ] ||
   guard_fail "the kid page writes a bare length in card geometry:
 $web_lengths
 Those numbers are KidGeometry in :core, emitted into kid-tokens.css. A literal here is the second copy, and the app has the first."
+#     (d) NO BREAKPOINT of the page's own. Where the layout changes is a
+#         KidGeometry number too (FEED_ONE_UP_BELOW is the phone's own
+#         PhoneHomeGrid), and a media query cannot read a custom property, so
+#         the generator writes the rule into kid-tokens.css. A 700px block here
+#         had already overridden KidGeometry with literals of its own.
+web_breaks=$(grep -nE '@media[^{]*[0-9]+px' "$kidpage" || true)
+[ -z "$web_breaks" ] ||
+  guard_fail "the kid page sets a breakpoint of its own:
+$web_breaks
+Breakpoints are KidGeometry numbers, written into kid-tokens.css by KidTokensCss (see --yk-feed-columns)."
 app_lengths=$(awk '
   /fun VideoCard\(/ { inside = 1 }
   inside && /^}/ { inside = 0 }
@@ -3892,6 +3908,77 @@ echo100=$(grep -nF "pausedUntil" "$hubhtml" | grep -vE '^[0-9]+:[[:space:]]*(//|
 [ -z "$echo100" ] || guard_fail "the console reads or writes a kid's or the family's pausedUntil again:
 $echo100
 Read state.lines.pause and post /api/pause; the number cannot survive a browser."
+
+# 101. One icon set, and every face draws from it.
+#     The tabs were a house, a television and a smiling face from the emoji
+#     font on a tablet, and Material glyphs on the phone and the television
+#     that the browser could not draw at all, so one tab bar was two pictures.
+#     The shapes live in IconSet in :core now. YosemiteIcons builds every
+#     vector from it, and kid-tokens.css carries each one as a --yk-icon-*
+#     mask the page tints with its own text colour, as Compose's Icon tints.
+#     (a) the set exists; (b) the stylesheet writes every name in it; (c)
+#     Icons.kt states no path of its own; (d) no kid-facing screen (guard 36's
+#     set) borrows a material-icons-core glyph - the parent's screens still
+#     may, because no other face draws them; (e) the kid page draws no emoji
+#     and no arrow as text, comments included, since an emoji is a different
+#     picture in every font; (f) every icon the page names is in the set.
+iconset101=core/src/main/kotlin/io/yosemitekids/app/ui/IconSet.kt
+{ [ -f "$iconset101" ] && grep -q '^object IconSet' "$iconset101"; } ||
+  guard_fail "object IconSet is gone from $iconset101; guard 101 is blind and each face is free to draw its own icons again."
+grep -qF 'for (name in IconSet.names)' core/src/main/kotlin/io/yosemitekids/app/ui/KidTokensCss.kt ||
+  guard_fail "KidTokensCss no longer writes every IconSet name into kid-tokens.css; the browser would draw an empty square where the other faces draw an icon."
+own101=$(grep -nE "\"[Mm][0-9.]" app/src/main/java/io/yosemitekids/app/ui/Icons.kt | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+[ -z "$own101" ] || guard_fail "Icons.kt draws a shape of its own:
+$own101
+Put the path in IconSet (core) and bind it by name, or the browser cannot draw it."
+for f in $(ls app/src/main/java/io/yosemitekids/app/ui/*.kt | grep -vE '/(Theme|KidTokens|Icons|Settings[A-Za-z]*|KidsSettings|StatsScreen|SyncActivityScreen|DigestScreen)\.kt$'); do
+  mat101=$(grep -nE 'Icons[.](Filled|Default|Outlined|Rounded|Sharp|TwoTone|AutoMirrored)[.]' "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+  [ -z "$mat101" ] || guard_fail "a Material icon on a kid-facing screen in $f:
+$mat101
+Draw it from YosemiteIcons (IconSet in :core), the set the browser draws too."
+done
+pict101=$(LC_ALL=C grep -nE "$(printf '\360\237')|$(printf '\342')[$(printf '\206\207\230-\236')]" "$kidpage" || true)
+[ -z "$pict101" ] || guard_fail "the kid page draws an emoji or an arrow as text:
+$pict101
+Chrome is an icon from IconSet: icon(\"name\") in script, or a span.icon with --i: var(--yk-icon-name) in markup."
+names101=$(grep -oE 'icon\("[a-z-]+"\)|--yk-icon-[a-z][a-z-]*' "$kidpage" | sed -E 's/^icon\("//; s/"\)$//; s/^--yk-icon-//' | sort -u || true)
+for n in $names101; do
+  grep -qE "^[[:space:]]*\"$n\" to " "$iconset101" ||
+    guard_fail "the kid page draws the icon \"$n\", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the page would draw an empty square."
+done
+
+# 102. A kid's lists travel on one wire, and the hub is a peer on it.
+#     A browser's favourites were hub-local: /watchstate was on the hub's
+#     DEVICE_ONLY list, so a heart on a tablet never reached the television
+#     and a television's never reached the tablet. The hub now answers the
+#     route through the wire the devices already speak, and the danger is a
+#     second spelling of it - a renamed key on one side is a heart that stops
+#     travelling with no error anywhere - or a second merge.
+#     (a) WatchStateWire in :crawl encodes and decodes; (b) the payload's own
+#     keys are spelled nowhere in app or hub code; (c) WatchSync and
+#     HubWatchState both go through it; (d) the hub's lists merge through
+#     SavedListStore.merge, and Up next is never on the wire; (e) a
+#     television trades with its hub on its own sweep, with no phone in the
+#     room.
+wire102=crawl/src/main/kotlin/io/yosemitekids/app/data/WatchStateWire.kt
+{ [ -f "$wire102" ] && grep -qF 'fun encode(' "$wire102" && grep -qF 'fun decode(' "$wire102"; } ||
+  guard_fail "WatchStateWire.kt no longer declares encode and decode; guard 102 is blind and each face is free to spell the watch-state payload its own way."
+keys102=$(grep -rnE '"(profilesState|watchLaterRemoved|channelsRemoved)"' app/src/main hub/src/main --include=*.kt | grep -vE ':[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$keys102" ] || guard_fail "the watch-state payload is spelled outside WatchStateWire:
+$keys102
+Encode and decode through WatchStateWire in :crawl, the one spelling a phone, a television and the hub share."
+for f102 in app/src/main/java/io/yosemitekids/app/data/WatchSync.kt hub/src/main/kotlin/io/yosemitekids/hub/HubWatchState.kt; do
+  { [ -f "$f102" ] && grep -qF 'WatchStateWire.encode(' "$f102" && grep -qF 'WatchStateWire.decode(' "$f102"; } ||
+    guard_fail "$f102 does not encode and decode through WatchStateWire; a hand-written parser of the payload is how a heart silently stops travelling."
+done
+grep -qF '.merge(' hub/src/main/kotlin/io/yosemitekids/hub/HubSavedLists.kt ||
+  guard_fail "HubSavedLists no longer merges a peer's list through SavedListStore.merge; a second merge is a removal that resurrects on a schedule nobody can reproduce."
+queue102=$(grep -nE 'QUEUE|QueueStore' hub/src/main/kotlin/io/yosemitekids/hub/HubWatchState.kt "$wire102" | grep -vE ':[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$queue102" ] || guard_fail "Up next is on the watch-state wire:
+$queue102
+The queue is tonight, on this screen; it stays with the face that made it."
+grep -qF 'WatchSync.exchange(' app/src/main/java/io/yosemitekids/app/data/ConfigSync.kt ||
+  guard_fail "ConfigSync no longer calls WatchSync.exchange: a television no longer trades watch state with its hub, so a browser's hearts reach it only when a phone is open in the room."
 
 # 105. A device answers from one route table, and only the table's open routes come before the token.
 #     LanServer.handle answered twenty-nine routes from one long `when`, and

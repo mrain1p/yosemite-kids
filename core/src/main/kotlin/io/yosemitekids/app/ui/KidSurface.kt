@@ -109,11 +109,13 @@ data class KidSurfaceDef(
     /** The words a child reads. One spelling, both faces. */
     val title: String,
     /**
-     * The glyph beside the title, where a surface has one.
-     *
-     * An emoji rather than a vector, because it is what the app already draws
-     * and because it is the one kind of icon a Compose chip and an HTML button
-     * render the same without either side shipping an asset.
+     * The icon beside the title, where a surface has one: a name in
+     * [IconSet], drawn by `YosemiteIcons.named` on the app and by
+     * `--yk-icon-NAME` in the browser, so the heart on Favorites is one shape
+     * on every face. Never an emoji: an emoji is a different picture in every
+     * font a device ships (it was, on the phone, the TV and an iPad), and
+     * emoji live only inside `KidWords` sentences. IconSetTest fails the
+     * build on a name the set lacks.
      */
     val icon: String = "",
     /** What an empty one says. Blank for a surface that cannot be empty. */
@@ -261,6 +263,27 @@ object KidSurface {
                 "absent while resting, as the phone's pill is: a refusal is said in words, not counted."
         ),
         KidSurfaceDef(
+            id = "picker",
+            title = KidWords.WHO_IS_WATCHING,
+            kind = SurfaceKind.SCREEN,
+            rules = listOf("KidWords.letMeIn"),
+            route = "/kids",
+            webReady = true,
+            why = "One row of faces, each KidGeometry.PICKER_FACE across on the kid's own colour, " +
+                "PICKER_GAP apart, on every face. The browser lists only the children with a web " +
+                "password, because /kid/kids answers anyone on the LAN before any credential; every " +
+                "other child gets KidWords.letMeIn's sentence, which names no machine and is the " +
+                "same whether or not anyone is missing, so it leaks no count. No minutes under a " +
+                "face, for the same reason. A typed password where a device asks first for the " +
+                "direction code (and offers the password after), because the code is a remote's " +
+                "gesture and a tablet has a keyboard. The " +
+                "faces are the system's emoji, where the APK bundles its own art for the avatars: " +
+                "a browser has only the fonts the device ships.",
+            tvWhy = "The same row at ten feet, first focus on the first kid; the picked face is the " +
+                "focused one, ringed by the focus highlight at the width the browser's picked ring " +
+                "draws (KidGeometry.PICKER_RING)."
+        ),
+        KidSurfaceDef(
             id = "home",
             title = "Home",
             kind = SurfaceKind.SCREEN,
@@ -271,7 +294,10 @@ object KidSurface {
             why = "A pinned card's play circle plays the channel's newest video this child has not " +
                 "finished (KidHome.newestToPlay, which the hub sends as pin.play) and the rest of the " +
                 "card opens the channel, on every face. The browser's pinned card has the play disc " +
-                "and no hold: a pin's heart lives on its channel tile.",
+                "and no hold: a pin's heart lives on its channel tile. The feed below is one card a row under " +
+                "KidGeometry.FEED_ONE_UP_BELOW and tiles at least FEED_MIN_WIDTH wide above it, on the " +
+                "phone and in the browser alike; the browser's rule is generated into kid-tokens.css, " +
+                "because a media query cannot read a custom property.",
             tvWhy = "Same shelves, same order (homeSections), drawn as a LazyColumn with the feed " +
                 "three across beside the rail, where the phone draws one LazyVerticalGrid and the " +
                 "hero is a static row rather than a carousel: a D-pad walks rows, a thumb scrolls a " +
@@ -338,7 +364,7 @@ object KidSurface {
         KidSurfaceDef(
             id = "history",
             title = "History",
-            icon = "🕘",
+            icon = "history",
             emptyText = "Nothing watched yet. Whatever you watch shows up here.",
             kind = SurfaceKind.SCREEN,
             screen = "History",
@@ -353,7 +379,10 @@ object KidSurface {
                 "(60) and its History screen HISTORY_MAX (120); the browser unfolds the tab's 60 " +
                 "in place. In place because a second page for a row a child " +
                 "reached in one tap is a back button a five-year-old has to find, and a browser " +
-                "back button already means something else to them (it leaves the app)."
+                "back button already means something else to them (it leaves the app). The " +
+                "rows converge too: devices and the hub trade them on /watchstate, the newer " +
+                "stamp winning per video, and the hub keeps its newest 300 " +
+                "(WatchStateWire.HISTORY_PER_KID)."
         ),
         KidSurfaceDef(
             id = "you",
@@ -364,13 +393,17 @@ object KidSurface {
             route = "/you",
             caps = listOf(ROW_PREVIEW, YOU_PAGE_MAX),
             webReady = true,
+            why = "No chip strip on any face: the phone removed its four shelf chips as noise " +
+                "(YouScreen) and the browser followed; each shelf header's See all is the control, " +
+                "in the place it acts on. The blocked-times card leads, where the phone's " +
+                "BlockedWindowsCard sits.",
             tvWhy = "Reached from the rail (TvNavRail.RailStop) rather than a bottom tab; the " +
                 "shelves and their order are YOU_SHELVES on every face."
         ),
         KidSurfaceDef(
             id = "favorites",
             title = "Favorites",
-            icon = "❤️",
+            icon = "favorite",
             emptyText = "Nothing here yet. Hold a video and pick Add to Favorites.",
             kind = SurfaceKind.SHELF,
             screen = "Watchlist",
@@ -378,18 +411,18 @@ object KidSurface {
             route = "/list",
             caps = listOf(SAVED_MAX),
             webReady = true,
-            why = "A DIVERGENCE, recorded rather than hidden. A phone's favourites reach the " +
-                "television because both run WatchSync; a browser's are hub-local, like its " +
-                "history, because the browser has no such worker and the hub will not pretend " +
-                "it does. Families expect favourites to follow the child, so this is a real gap " +
-                "and not a design. Closing it means moving /watchstate off HubServer.DEVICE_ONLY " +
-                "so the hub implements it with guard 22 watching - NOT a bespoke kid-origin " +
-                "write, which would satisfy every existing guard while quietly creating the split."
+            why = "Travels on every face. A phone and a television trade it through WatchSync; " +
+                "the hub is a peer on the same wire (/watchstate, HubWatchState, WatchStateWire), " +
+                "so a browser's hearts and a television's meet in SavedListStore.merge, the one " +
+                "merge: the latest event per video wins, and tombstones and the floor travel. A " +
+                "television reaches the hub on its own sweep (ConfigSync); a phone reaches every " +
+                "peer while it is open. NOT a bespoke kid-origin write, which would have " +
+                "satisfied every existing guard while quietly creating a second merge (guard 102)."
         ),
         KidSurfaceDef(
             id = "watch-later",
             title = "Watch later",
-            icon = "🕒",
+            icon = "watch-later",
             emptyText = "Nothing saved for later. Hold a video and pick Add to Watch later.",
             kind = SurfaceKind.SHELF,
             screen = "WatchLater",
@@ -397,12 +430,12 @@ object KidSurface {
             route = "/list",
             caps = listOf(SAVED_MAX),
             webReady = true,
-            why = "Hub-local like favorites, and for the same reason — see that entry."
+            why = "Travels like favorites, on the same wire and through the same merge - see that entry."
         ),
         KidSurfaceDef(
             id = "up-next",
             title = "Up next",
-            icon = "📚",
+            icon = "up-next",
             emptyText = "Nothing lined up. Hold a video and pick Add to Up next.",
             kind = SurfaceKind.SHELF,
             screen = "Queue",
@@ -436,7 +469,8 @@ object KidSurface {
             webReady = true,
             why = "One row, the heart: a favourite channel floats to the front of every channel " +
                 "order through orderChannels in :crawl, and that is all it does. The list is the " +
-                "phone's SavedListStore.CHANNELS and the hub's per-kid copy of the same store.",
+                "phone's SavedListStore.CHANNELS and the hub's per-kid copy of the same store, and it " +
+                "travels with the other hearts.",
             tvWhy = "Opened by holding OK on a channel tile (dpadLongPress) where a finger long-presses."
         ),
         KidSurfaceDef(
@@ -444,7 +478,7 @@ object KidSurface {
             title = "Channels",
             kind = SurfaceKind.SCREEN,
             screen = "Channels",
-            rules = listOf("orderChannels", "KidHome.standing"),
+            rules = listOf("orderChannels", "KidHome.standing", "channelInitial"),
             route = "/channels",
             webReady = true,
             why = "Two of the app's six sorts are absent and that is deliberate: Most watched needs open counts the hub does not keep, and Just added needs the phone's first-seen ledger. Latest video arrived with 1.9.0, when the index started keeping publishedAt (roadmap 2M). SearchOrder set the precedent - a chip that sorts by an all-equal key is worse than no chip. " +
@@ -454,7 +488,11 @@ object KidSurface {
                 "\"N channels\" is every channel this child can see, pinned ones included, said only " +
                 "once nothing is still settling (KidHome.tally) - so the number never moves. The " +
                 "pinned row repeats channels the list also holds, on every face, because the list " +
-                "is every channel.",
+                "is every channel. Square art on every face, and a channel with no picture wears " +
+                "channelInitial on its square rather than a blank one. The browser draws the grid " +
+                "at every width (the television's TvChannelsGrid shape), where the phone lists " +
+                "rounded tiles with shelves, because a tablet is the browser's common case and a " +
+                "grid fills it. The Surprise card leads the tab on every face.",
             tvWhy = "A rail stop rather than a bottom tab, and a grid of large tiles for ten feet " +
                 "(TvChannelsGrid) where the phone lists rounded tiles with shelves " +
                 "(PhoneChannelsList). Same channels, same orderChannels."
@@ -471,7 +509,12 @@ object KidSurface {
                 "kid's recents on the device (SearchHistoryStore) and the browser's live on the " +
                 "hub per kid (HubKidSearches), both through RecentSearches in :core; the chips are " +
                 "SearchOrder.label on every face. The browser searches as you type, so a search " +
-                "joins the recents only when Enter or a chip says the child meant it.",
+                "joins the recents only when Enter or a chip says the child meant it. Reached from a " +
+                "header button on the phone and in the browser, because search is a task, not a " +
+                "place; the box shows only on the search page and its results. Recents stay with " +
+                "the face that made them and never ride /watchstate: eight strings with no stamps " +
+                "have no merge that keeps a child's x real, and the x is the one thing a child may " +
+                "delete.",
             tvWhy = "A rail stop with the system's on-screen keyboard; the phone has the mic. Same " +
                 "recents, same SearchOrder."
         ),
@@ -485,7 +528,26 @@ object KidSurface {
             webReady = true,
             why = "Seeded on both faces, so a mix holds still for a sitting. The faces share the " +
                 "rule, not the mix: a device draws from its own cached pages and the browser from " +
-                "the whole index."
+                "the whole index. Reached from the card that leads the Channels tab on the phone and " +
+                "in the browser, worded by KidWords.SURPRISE_LINE.",
+            tvWhy = "The first cell of the channels grid, so the d-pad never leaves the grid to find it."
+        ),
+        KidSurfaceDef(
+            id = "kid-corner",
+            title = KidWords.THEME_HEADING,
+            kind = SurfaceKind.DIALOG,
+            rules = listOf("KidWords.themeLabel"),
+            route = "/home",
+            webReady = true,
+            why = "Behind the kid's face in the header on both faces, and the theme is per viewer " +
+                "on both (KidPrefs on a device, localStorage in a browser), with KidWords.THEMES' " +
+                "three looks and labels. The phone's ProfileHub also switches who is watching, " +
+                "restyles the avatar and opens the locked parent settings; the browser's carries " +
+                "the theme only, because a browser is let in for one child by a grown-up's QR or " +
+                "that child's password, and parent settings are the console, which a child's page " +
+                "must never reach (guards 57 and 59).",
+            tvWhy = "The avatar opens the same rows as a dialog in the middle of the screen " +
+                "(ProfileHubDialog) instead of a sheet, plain focusable buttons a remote walks."
         ),
         KidSurfaceDef(
             id = "playlists",

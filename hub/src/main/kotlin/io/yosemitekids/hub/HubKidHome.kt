@@ -19,6 +19,7 @@ import io.yosemitekids.app.ui.KidSurface
 import io.yosemitekids.app.ui.KidWords
 import io.yosemitekids.app.ui.PinnableSource
 import io.yosemitekids.app.ui.VideoItem
+import io.yosemitekids.app.ui.channelInitial
 import io.yosemitekids.app.ui.defaultFilterFor
 import io.yosemitekids.app.ui.filterVideos
 import io.yosemitekids.app.ui.homeSections
@@ -261,6 +262,21 @@ class HubKidHome(
         // The You tab's schedule card heading, KidSurface's own, so the page
         // names the card as the phone does without a word of its own.
         out.put("windowsTitle", KidSurface.surface("time-block").title)
+        // The kid's corner (KidSurface "kid-corner"): the heading and the three
+        // looks with their chip labels, KidWords.THEMES, the list the phone's
+        // sheet draws. Which one is on stays in the browser, as KidPrefs keeps
+        // it on a device: a look is a viewer's, not the family's.
+        out.put(
+            "looks",
+            JSONObject()
+                .put("heading", KidWords.THEME_HEADING)
+                .put(
+                    "options",
+                    JSONArray().also { arr ->
+                        KidWords.THEMES.forEach { (id, label) -> arr.put(JSONObject().put("id", id).put("label", label)) }
+                    }
+                )
+        )
         // How often the page says "still watching". The page times its beat
         // with this, so the cadence the watch meter's arithmetic assumes and
         // the one a browser keeps are one number (guard 61(d)).
@@ -320,6 +336,9 @@ class HubKidHome(
                 JSONObject()
                     .put("id", source.entry.id)
                     .put("name", nameOf(source))
+                    // The letter a pictureless channel wears, decided once in :core
+                    // (channelInitial), so the tablet's square says what the phone's does.
+                    .put("initial", channelInitial(nameOf(source)))
                     .put("meta", item.meta)
                     // The channel's own picture, and its banner for the hero, from
                     // the crawl (ChannelIndex.setArt); a video thumbnail only for a
@@ -354,6 +373,7 @@ class HubKidHome(
                 JSONObject()
                     .put("id", source.entry.id)
                     .put("name", nameOf(source))
+                    .put("initial", channelInitial(nameOf(source)))
                     .put("count", source.videos.size)
                     .put("fav", source.entry.url in rail.favourites)
                     // The channel's picture since 1.11.0 (the crawl keeps it); its
@@ -458,7 +478,7 @@ class HubKidHome(
             // Favorites shelf: the catalogue is re-consulted on every read, so
             // a block takes a shelf away the moment it is set rather than the
             // next time something is written.
-            val maySee = videos.mapTo(HashSet()) { it.url }
+            val maySee = videos.associateBy { it.url }
             val rows = when (id) {
                 "history" -> KidHome.history(
                     watched, videos, KidSurface.YOU_PAGE_MAX.value
@@ -501,15 +521,20 @@ class HubKidHome(
      * since taken off her list, or a row screening has since pulled. Filtering
      * on read rather than on write means a parent's block empties the shelf
      * immediately, instead of the next time she happens to heart something.
+     *
+     * And the row drawn is the catalogue's, not the one stored. Devices write
+     * these lists now (`/watchstate`), so a stored title is a device's text;
+     * the row a child reads comes from the family's own index, as `/kid/list`
+     * already insists for a browser's own writes.
      */
     private fun savedRows(
         kidId: String,
         which: HubSavedLists.Which,
-        maySee: Set<String>,
+        maySee: Map<String, Video>,
         watched: Map<String, KidHome.WatchPoint>
     ): List<Pair<Video, Float>> =
         lists.videos(kidId, which)
-            .filter { it.url in maySee }
+            .mapNotNull { maySee[it.url] }
             .take(KidSurface.YOU_PAGE_MAX.value)
             .map { it to (watched[it.url]?.fraction ?: 0f) }
 
@@ -536,6 +561,7 @@ class HubKidHome(
                 JSONObject()
                     .put("id", row.entry.id)
                     .put("name", nameOf(row))
+                    .put("initial", channelInitial(nameOf(row)))
                     .put("count", row.videos.size)
                     .put("fav", row.entry.url in ordered.favourites)
                     .put("thumb", policy.index.state(row.entry.id)?.avatarUrl ?: row.videos.firstOrNull()?.thumbnailUrl.orEmpty())
@@ -548,6 +574,16 @@ class HubKidHome(
             // The page's heading and its count line, the phone's Channels tab title and subtitle.
             .put("title", KidSurface.surface("channels").title)
             .put("channelCount", countJson(KidHome.tally(catalogue) { it.standing }))
+            // The card that leads the tab, as on the phone: the surface's title,
+            // its line and its icon, so the page words none of it. The browser
+            // had no way to reach Surprise at all before this card.
+            .put(
+                "surprise",
+                JSONObject()
+                    .put("title", KidSurface.surface("surprise").title)
+                    .put("line", KidWords.SURPRISE_LINE)
+                    .put("icon", "dice")
+            )
             .put("sorts", JSONArray().put(sortJson(CHANNEL_ORDER_ALPHA, "A to Z"))
                 .put(sortJson(CHANNEL_ORDER_ALPHA_DESC, "Z to A"))
                 .put(sortJson(CHANNEL_ORDER_RANDOM, "Random"))
@@ -932,6 +968,9 @@ class HubKidHome(
             .put("id", kidId)
             .put("name", profile?.name.orEmpty())
             .put("avatar", profile?.avatar.orEmpty())
+            // The face keeps the kid's colour in every look, as ProfileAvatar
+            // draws it on the phone; the theme below is the room, not the face.
+            .apply { if (profile != null) put("tint", io.yosemitekids.app.ui.Argb.css(profile.colorArgb.toInt())) }
     }
 
     /**
@@ -953,6 +992,12 @@ class HubKidHome(
         val out = JSONObject()
         for ((role, argb) in tinted.roles()) out.put("--yk-$role", io.yosemitekids.app.ui.Argb.css(argb))
         for ((role, argb) in kidTokenRoles(tinted.background)) {
+            out.put("--yk-$role", io.yosemitekids.app.ui.Argb.css(argb))
+        }
+        // The light in the room, at the phone's strength (KidWash). Only this
+        // theme carries it, so on Dark and Light the page's fallback leaves the
+        // wash off, as a transparent surfaceTint does on the app.
+        for ((role, argb) in io.yosemitekids.app.ui.KidWash.layers(profile.colorArgb.toInt())) {
             out.put("--yk-$role", io.yosemitekids.app.ui.Argb.css(argb))
         }
         return out

@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -163,10 +160,10 @@ internal fun PhoneTopBar(
     // around them, not the thing a thumb has to land on.
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(KidGeometry.HEADER_GAP.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = PhoneGutter, end = PhoneGutter, top = 8.dp, bottom = 8.dp)
+            .padding(start = PhoneGutter, end = PhoneGutter, top = KidGeometry.HEADER_GAP.dp, bottom = KidGeometry.HEADER_GAP.dp)
     ) {
         AppMarkTile()
         Column(Modifier.weight(1f)) {
@@ -209,15 +206,15 @@ internal fun PhoneTopBar(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(KidGeometry.HEADER_BUTTON.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable { onOpenSearch() }
             ) {
                 Icon(
-                    Icons.Filled.Search, contentDescription = "Search",
+                    YosemiteIcons.Search, contentDescription = "Search",
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(KidGeometry.HEADER_ICON.dp)
                 )
             }
         }
@@ -233,9 +230,9 @@ internal fun PhoneTopBar(
                     .clickable { onOpenHub() }
             ) {
                 if (busy) BusyRing()
-                if (profile != null) ProfileAvatar(profile, size = 40)
+                if (profile != null) ProfileAvatar(profile, size = KidGeometry.HEADER_FACE)
                 else Icon(
-                    Icons.Filled.Person,
+                    YosemiteIcons.Person,
                     contentDescription = "Profile",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(26.dp)
@@ -251,28 +248,22 @@ internal fun PhoneTopBar(
  *
  * The triangle is drawn rather than set as "▶" because the glyph's side
  * bearings and line-height padding put it visibly off-centre in a tile this
- * small. These fractions are `ic_launcher.xml`'s, so the triangle's centroid —
- * not its bounding box — lands on the middle, which is what the eye reads as
- * centred.
+ * small. It is [IconSet]'s "mark", whose points are `ic_launcher.xml`'s
+ * fractions on the 24-unit grid, so the triangle's centroid — not its bounding
+ * box — lands on the middle, which is what the eye reads as centred, and the
+ * browser's header draws the same tile from the same path.
  */
 @Composable
-internal fun AppMarkTile(size: Dp = 34.dp, radius: Dp = 11.dp) {
+internal fun AppMarkTile(
+    size: Dp = KidGeometry.MARK_SIZE.dp,
+    radius: Dp = KidGeometry.MARK_RADIUS.dp
+) {
     val tokens = kidTokens
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(size).background(tokens.action, RoundedCornerShape(radius))
     ) {
-        androidx.compose.foundation.Canvas(Modifier.size(size)) {
-            val w = this.size.width
-            val h = this.size.height
-            val play = androidx.compose.ui.graphics.Path().apply {
-                moveTo(w * 0.38f, h * 0.28f)
-                lineTo(w * 0.76f, h * 0.50f)
-                lineTo(w * 0.38f, h * 0.72f)
-                close()
-            }
-            drawPath(play, tokens.onAction)
-        }
+        Icon(YosemiteIcons.Mark, contentDescription = null, tint = tokens.onAction, modifier = Modifier.size(size))
     }
 }
 
@@ -308,9 +299,17 @@ internal fun ChannelArt(
         modifier
             .size(size)
             .clip(RoundedCornerShape(radius))
-            .background(fallback)
+            .background(fallback),
+        contentAlignment = Alignment.Center
     ) {
-        if (url != null) PosterImage(url, name, Modifier.fillMaxSize())
+        // No picture yet: the channel's letter (channelInitial in :core), the
+        // one the browser's tile and the home rail's chip wear too.
+        if (url.isNullOrBlank()) Text(
+            channelInitial(name),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        ) else PosterImage(url, name, Modifier.fillMaxSize())
     }
 }
 
@@ -376,7 +375,7 @@ internal fun HeaderActions(
     busy: Boolean = false
 ) {
     if (onOpenSearch != null) {
-        HeaderIconButton(androidx.compose.material.icons.Icons.Filled.Search, "Search", onOpenSearch)
+        HeaderIconButton(YosemiteIcons.Search, "Search", onOpenSearch)
     }
     if (onOpenHub != null) {
         Box(
@@ -390,7 +389,7 @@ internal fun HeaderActions(
             if (busy) BusyRing()
             if (profile != null) ProfileAvatar(profile, size = 34)
             else Icon(
-                androidx.compose.material.icons.Icons.Filled.Person,
+                YosemiteIcons.Person,
                 contentDescription = "Profile",
                 modifier = Modifier.size(26.dp)
             )

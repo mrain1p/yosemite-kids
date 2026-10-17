@@ -101,7 +101,9 @@ app/src/main/java/io/yosemitekids/app/
 │   ├── UsageSync.kt          The half of a shared budget that moves — minutes out
 │   │                         to peers, minutes in, folded into what the player
 │   │                         enforces. Empty for a family on the default scope
-│   ├── WatchSync.kt          Cross-device merge of history + saved lists (LWW)
+│   ├── WatchSync.kt          Cross-device merge of history + saved lists (LWW),
+│   │                         on WatchStateWire; exchange() is a television's own
+│   │                         trade with its hub, from ConfigSync's sweep
 │   ├── WatchHistory.kt       Resume points per video, per kid
 │   ├── SavedListStore.kt     Favorites + Watch later (TSV, tombstones)
 │   ├── QueueStore.kt         "Up next" lineup (device-local)
@@ -317,9 +319,9 @@ core/src/main/kotlin/io/yosemitekids/app/ui/       what both faces draw, as data
 ├── KidState.kt         The page's one state - watching, or resting and why, its
 │                       icon and when it lifts - built by KidState.of from the
 │                       refusal code on the device and on the hub (guard 96)
-├── IconSet.kt          The icon set by name, Material Symbols path data: the app
-│                       builds YosemiteIcons from it, kid-tokens.css carries it
-│                       as --yk-icon-* masks for the browser
+├── IconSet.kt          Every icon by name, Material Symbols path data: the app
+│                       builds every YosemiteIcons vector from it, kid-tokens.css
+│                       carries it as --yk-icon-* masks for the browser (guard 101)
 └── KidTokensCss.kt     The same table as CSS custom properties. Run by
                         :hub:generateKidTokensCss; never checked in (guard 48)
 
@@ -332,6 +334,9 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                                       than in :app since R3 so the hub shares
 │                                       the merge (AndroidStores.kt is the
 │                                       phone's factory)
+├── WatchStateWire.kt   the /watchstate payload a phone, a television and the hub
+│                       all speak: one spelling of its keys, each kid's newest 300
+│                       history rows, and no queue (guard 102)
 ├── PlaylistCrawlRun.kt   a channel's playlists, indexed after the index pass; a
 │                         listing re-taken on a page-1 move or weekly, a playlist
 │                         re-read when its count moves or monthly
@@ -415,7 +420,11 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       count of what is still hidden (guard 91), and each
 │                       channel's tally (bySource)
 ├── HubQr.kt            The claim QR the console draws
-├── HubSavedLists.kt    The kid's four lists, over :crawl's store
+├── HubSavedLists.kt    The kid's four lists, over :crawl's store; three of them
+│                       travel, through HubWatchState
+├── HubWatchState.kt    The hub's half of /watchstate: a browser's lists and
+│                       history traded with devices like any peer, through
+│                       WatchStateWire and SavedListStore.merge (guard 102)
 ├── HubStream.kt        Resolved URLs, the DASH renditions, and the chunk pump;
 │                       held as long as PlaybackCache holds them (guard 106)
 ├── HubWatchMeter.kt    Minutes for a browser, the kid's sitting (one per kid
@@ -704,7 +713,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what happens when a video ends | `PlayerActivity.showEndCard` / `EndCardOverlay` |
 | Change what the player shows before a video's first frame | `PlayerActivity.LoadingPoster` (phone + TV: the poster and title the launch handed over, read from the image cache only, until `onRenderedFirstFrame`); the browser's is `play()` in kid.html, the `<video>`'s `poster`, only one the page has already asked the hub for |
 | Change the portrait player (what sits under the video) | `PlayerActivity.PortraitPlayerScaffold`; the slot's chrome is `PlayerControlsOverlay(compact = true)` |
-| Change an icon, a chip or the channel art | `ui/Icons.kt` (the drawn Material Symbols; the ones the browser draws too come from `IconSet` in `:core` by name — `YosemiteIcons.named` — and reach the page as `--yk-icon-NAME` in kid-tokens.css, drawn by kid.html's `icon(name)`), `ui/Components.kt` (`YosemiteChip`, `ChannelArt`, `NewPill`, `HeaderIconButton`); the "Channel · 3 days ago" line is `metaLine`/`relativeAge` in `:core` (`ui/VideoMeta.kt`), because the hub composes it for the browser too — emoji are content (avatars, cards), never chrome |
+| Change an icon, a chip or the channel art | An icon: `IconSet` in `:core` (name to path) -> `YosemiteIcons` in `ui/Icons.kt` on the app (it binds names and states no path of its own), `--yk-icon-NAME` in kid-tokens.css on the browser, drawn by kid.html's `icon(name)`; a kid screen never names `Icons.Filled` (guard 101). A chip or the channel art: `ui/Components.kt` (`YosemiteChip`, `ChannelArt`, `NewPill`, `HeaderIconButton`); the "Channel · 3 days ago" line is `metaLine`/`relativeAge` in `:core` (`ui/VideoMeta.kt`), because the hub composes it for the browser too — emoji are content (avatars, cards), never chrome |
 | Change a kid-facing colour or the type scale | `core/.../ui/DesignTokens.kt` — `KidHues` (the four signals), `KID_DARK` / `KID_LIGHT` (the two looks), `KidType` (the ladder). `Theme.kt` and `KidTokens.kt` only bind them to Compose, and `:hub:generateKidTokensCss` writes the same table out as `/kid-tokens.css` for the browser. Guard 48 fails if either face states a value of its own; `KidTokensParityTest` fails if the two derivations disagree. The parent-facing palette (`AdminDarkColors`, `Settings*`) is still Theme.kt's own |
 | Change playback quality (Auto or a ceiling) | `NetworkQuality.kt` `QualityTargets` (`userMaxHeight`, `effectiveMaxHeight`), `Whitelist.qualityTv/qualityPhone`, the Playback settings page, `PlayerActivity.setQuality`; in a browser, `HubKidServer.dash` → `HubDash.mpd(ceiling = qualityPhone)`, a filter over the renditions `HubStream` already resolved |
 | Change a sentence a parent reads on both faces (a pause state, a root row's line, the sync verdict, the rate or age words) | `SettingsLines` in `:core` (`SettingsLinesTest`). Both faces draw it from there: the phone directly, the console from `/api/state`'s `lines` and `words` (guard 99). A control's own label and sub stay in `SettingsSurface` |
@@ -740,6 +749,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change how a day is decided anywhere a counter buckets by one | `FamilyDay` in `:core` (guard 43 makes it the only such place); the hub gets its zone from `Whitelist.homeZone` through `FamilyDay.zoneOrNull` and reads no calendar of its own (guard 27) |
 | Carry watch minutes between devices | `UsageLedger` in `:core` (the join: grow-only cells, per-cell `max`, no clock), `WatchLedgerStore` on a device, `HubUsage` on the hub, `GET\|POST /usage` on both faces |
 | Add a LAN route | a `LanServer.Route` entry and its arm in `LanServer.serve` (bound every read!) + `LanClient` + `docs/LAN-API.md` (guard 14 checks the row is there; guard 105 that nothing is answered outside the table, and LanRouteTest which routes are open) |
+| Make a kid's saved list or watch history cross faces | `WatchStateWire` in `:crawl` (the payload's one spelling) -> `WatchSync` on a device and `HubWatchState` on the hub, both merging through `SavedListStore.merge` and `WatchStateWire.newer`. A television reaches its hub from `ConfigSync`'s sweep (`WatchSync.exchange`); a phone from `MainViewModel.syncWatchState`. Up next and recent searches stay with the face that made them (guard 102) |
 | Add a route to the **hub** | `HubServer.start` + a `private fun <name>(ex)` beside the others + `docs/LAN-API.md`'s hub table (guard 30). If it is a route a device also answers, `authorised(ex)` first (guard 29) and take it off `DEVICE_ONLY` (guard 22). Answer through `respond()`; a route that writes its own headers must call `securityHeaders(ex)` itself, and guard 41 counts |
 | Key something by a device, or read who a caller is | `PairingToken` names a screen (`PairingStore.deviceToken()`, `X-Device-Id`, `deviceProfiles`/`devicePaused`, `limitsFor`); `EnrolmentToken` is a hub credential (`X-Token` at the hub, `HubTokens.Device.token`); `HubSelfToken` names the hub in `masterDeviceToken` — all in `:core` `Identities.kt`. The hub reads each header once (`HubServer.enrolmentOf` / `announcedId`); `MasterElection.decide` and `MasterToken.heldBy` are the typed ways into the master slot (guard 88). On the wire, on disk and in `config.json` they are the plain strings they always were (`IdentityWireTest`) |
 | Unmake a credential (unpair, disconnect, a device leaving a hub), or change what a refusal reads as | `LanClient.leave` (one word per kind of peer, dispatched on `isHub`; `LeaveAnswer` through `leaveAnswer`), `HubEnrolment.leave` (devices first, then this phone; `hub_leave_owed` in `PairingStore`, settled in `ConfigSync.sweep`, or by "Connect my TVs" through `hubAfterDebt` before it hands the device a hub), the hub's `unenrol` and `HubTokens.revokeSelf` (guard 90). A refusal is `LanClient.StatusAnswer.Refused` → `DeviceSync.Revoked` (`syncStateOf`, `revokedLine`); one sweep and one Diag line per episode is `LanClient.RefusalEpisodes`. The phone's words: `DisconnectHubDialog` and `hubLeaveText` ("everywhere" or "just this phone", "told 2 of 3"), `rejoinPrompt` and `HubEnrolment.rejoin` in `SettingsHub.kt`; `UnpairDialog` and `unpairStep` (a 409 keeps the device), `holdings`/`HoldingsCard` ("What this phone holds") and `askingCount` in `SettingsDevices.kt` (`DeviceFleetTest`, `HubLeaveTextTest`). The first-admin bootstrap is `LanServer.pairVerdict` (guard 89, `PairBootstrapTest`) |

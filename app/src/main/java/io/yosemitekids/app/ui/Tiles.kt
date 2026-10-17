@@ -645,8 +645,8 @@ internal fun ChannelChip(
     avatarUrl: String?,
     isNew: Boolean,
     modifier: Modifier = Modifier,
-    art: Dp = 72.dp,
-    column: Dp = 88.dp,
+    art: Dp = KidGeometry.CHANNEL_ART.dp,
+    column: Dp = KidGeometry.CHANNEL_COLUMN.dp,
     newDot: Dp = 14.dp,
     emoji: String? = null,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
@@ -670,7 +670,8 @@ internal fun ChannelChip(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(art)
-                    .clip(RoundedCornerShape(art / 3.6f))
+                    // The corner is a ratio of the art, so the television's larger chip keeps the shape.
+                    .clip(RoundedCornerShape(art * KidGeometry.CHANNEL_ART_RADIUS / KidGeometry.CHANNEL_ART))
                     .background(tint)
             ) {
                 when {
@@ -679,6 +680,14 @@ internal fun ChannelChip(
                         modifier = Modifier.size(art * 0.47f)
                     )
                     emoji != null -> Text(emoji, fontSize = TextUnit(30f, TextUnitType.Sp))
+                    // No picture yet (the crawl has not reached it): its letter on the
+                    // tinted square, channelInitial in :core, as the browser draws it.
+                    avatarUrl.isNullOrBlank() -> Text(
+                        channelInitial(name),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     else -> PosterImage(avatarUrl, name, Modifier.fillMaxSize())
                 }
             }

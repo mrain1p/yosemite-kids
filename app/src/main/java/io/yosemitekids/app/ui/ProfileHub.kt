@@ -17,9 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
@@ -135,7 +132,7 @@ private fun HubRows(
         // rather than buried in the parent's settings — it is theirs.
         if (onTheme != null) {
             Text(
-                "Theme",
+                KidWords.THEME_HEADING,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 12.dp, top = 4.dp)
@@ -158,7 +155,7 @@ private fun HubRows(
         }
         if (onSwitch != null) HubRow(YosemiteIcons.People, "Switch who's watching", onSwitch)
         if (onChangeLook != null) HubRow(YosemiteIcons.Palette, "Change my look", onChangeLook)
-        HubRow(Icons.Filled.Settings, "Parent settings", onOpenSettings, locked = true)
+        HubRow(YosemiteIcons.Settings, "Parent settings", onOpenSettings, locked = true)
     }
 }
 
@@ -184,7 +181,7 @@ private fun HubRow(
             // The lock on the gear's shoulder: small, but there — this door
             // reads as "not for you" rather than as a broken button.
             if (locked) Icon(
-                Icons.Filled.Lock, contentDescription = "Locked",
+                YosemiteIcons.Lock, contentDescription = "Locked",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.align(Alignment.TopEnd).size(14.dp)
             )
