@@ -224,6 +224,12 @@ async function walk(browser, label, viewport, travel) {
 
     // --- channels ----------------------------------------------------------
     await page.click("#tab-channels");
+    // A card alone does not say the tab has drawn: the home's own cards are
+    // still in #main until /kid/channels answers, and a cold hub's first
+    // answer is slow enough that the count below once read the home's. The
+    // Surprise card is drawn in the same pass as the grid, so wait for it; a
+    // tab that has lost it still fails the check below, after the wait.
+    await page.waitForSelector('#main [data-surface="surprise"]', { timeout: 15000 }).catch(() => {});
     await waitForCards(page);
     const channelCards = await page.locator("#main .card.chan").count();
     check("the channels tab draws the family's channels", channelCards > 0, `${channelCards}`);
