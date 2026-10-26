@@ -1087,6 +1087,13 @@ canary 101 "$RAIL" \
   "a Material icon on a kid-facing screen" \
   'sed -i "s/Home(\"Home\", YosemiteIcons.Home),/Home(\"Home\", Icons.Filled.Home),/" "$RAIL"'
 
+# The console's row handle masked by a name the set lacks: the mask is then
+# invalid, and the browser draws a solid square where the phone draws six dots.
+canary 101 "$CONSOLE" \
+  "the console's handle drawn from a name the icon set lacks" \
+  "the console draws the icon" \
+  'sed -i "s/mask: var(--yk-icon-drag-handle) center/mask: var(--yk-icon-drag-grip) center/" "$CONSOLE"'
+
 # 102: a device parsing the watch-state payload by hand again, which is how a
 # renamed key stops a heart travelling with no error anywhere; and a
 # television that no longer reaches the hub's lists on its own sweep.

@@ -4382,8 +4382,12 @@ if ($echo100.Count -gt 0) { Fail-Guard "the console reads or writes a kid's or t
 #     set) borrows a material-icons-core glyph - the parent's screens still
 #     may, because no other face draws them; (e) the kid page draws no emoji
 #     and no arrow as text, comments included, since an emoji is a different
-#     picture in every font; (f) every icon the page names is in the set.
-$iconSet101 = "core/src/main/kotlin/io/yosemitekids/app/ui/IconSet.kt"
+#     picture in every font; (f) every icon the kid page or the console names
+#     is in the set; (g) the console's row handle is IconSet's drag-handle,
+#     the shape Reorder.kt draws, so a parent grips one shape on both faces.
+#     It reads hub/src/main/resources/web/kid.html and
+#     hub/src/main/resources/web/index.html besides.
+$iconSet101 ="core/src/main/kotlin/io/yosemitekids/app/ui/IconSet.kt"
 if (-not ((Test-Path $iconSet101) -and (Select-String -Path $iconSet101 -Pattern '^object IconSet' -CaseSensitive -Quiet))) {
     Fail-Guard "object IconSet is gone from $iconSet101; guard 101 is blind and each face is free to draw its own icons again."
 }
@@ -4419,6 +4423,17 @@ foreach ($n in $names101) {
     if ($iconSetText101 -notmatch ('(?m)^\s*"' + [regex]::Escape($n) + '" to ')) {
         Fail-Guard "the kid page draws the icon `"$n`", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the page would draw an empty square."
     }
+}
+$hubText101 = [IO.File]::ReadAllText((Resolve-Path "hub/src/main/resources/web/index.html").Path, [Text.Encoding]::UTF8)
+$consoleNames101 = @([regex]::Matches($hubText101, '--yk-icon-([a-z][a-z-]*)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+foreach ($n in $consoleNames101) {
+    if ($iconSetText101 -notmatch ('(?m)^\s*"' + [regex]::Escape($n) + '" to ')) {
+        Fail-Guard "the console draws the icon `"$n`", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the console would draw a solid square where the phone draws the icon."
+    }
+}
+$hubCode101 = (($hubText101 -split "`n") | Where-Object { $_ -notmatch '^\s*(//|\*|/\*)' }) -join "`n"
+if (-not $hubCode101.Contains('mask: var(--yk-icon-drag-handle)')) {
+    Fail-Guard "the console's row handle no longer draws IconSet's drag-handle (mask: var(--yk-icon-drag-handle)), so a parent grips one shape on the phone and another in the browser."
 }
 
 # 102. A kid's lists travel on one wire, and the hub is a peer on it.

@@ -191,12 +191,15 @@
   .line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   /* A row that moves by its handle (dragHandle). 44px for a finger, and
      touch-action none, or a touch drag on the grip scrolls the page instead.
-     The six dots are drawn here, not typed: no glyph in the markup. */
+     The six dots are IconSet's drag-handle, the mask /kid-tokens.css already
+     carries, so the grip is the shape Reorder.kt draws on the phone; no
+     glyph in the markup. */
   button.handle { width: 44px; height: 44px; flex: none; padding: 0; border: 1px solid transparent;
     border-radius: 8px; background: transparent; cursor: grab; touch-action: none; position: relative; }
-  button.handle::before { content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 16px;
-    transform: translate(-50%, -50%);
-    background: radial-gradient(circle, var(--dim) 1.6px, transparent 2px) 0 0 / 5px 5.5px; }
+  button.handle::before { content: ""; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px;
+    transform: translate(-50%, -50%); background: var(--dim); forced-color-adjust: none;
+    -webkit-mask: var(--yk-icon-drag-handle) center / contain no-repeat;
+    mask: var(--yk-icon-drag-handle) center / contain no-repeat; }
   button.handle:hover, button.handle[aria-expanded="true"] { border-color: var(--line); }
   ul.rows > li.lifted { position: relative; z-index: 1; background: var(--card);
     box-shadow: 0 6px 18px rgba(0, 0, 0, .18); cursor: grabbing; }

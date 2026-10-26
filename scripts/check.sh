@@ -3921,7 +3921,11 @@ Read state.lines.pause and post /api/pause; the number cannot survive a browser.
 #     set) borrows a material-icons-core glyph - the parent's screens still
 #     may, because no other face draws them; (e) the kid page draws no emoji
 #     and no arrow as text, comments included, since an emoji is a different
-#     picture in every font; (f) every icon the page names is in the set.
+#     picture in every font; (f) every icon the kid page or the console names
+#     is in the set; (g) the console's row handle is IconSet's drag-handle,
+#     the shape Reorder.kt draws, so a parent grips one shape on both faces.
+#     It reads hub/src/main/resources/web/kid.html and
+#     hub/src/main/resources/web/index.html besides.
 iconset101=core/src/main/kotlin/io/yosemitekids/app/ui/IconSet.kt
 { [ -f "$iconset101" ] && grep -q '^object IconSet' "$iconset101"; } ||
   guard_fail "object IconSet is gone from $iconset101; guard 101 is blind and each face is free to draw its own icons again."
@@ -3946,6 +3950,13 @@ for n in $names101; do
   grep -qE "^[[:space:]]*\"$n\" to " "$iconset101" ||
     guard_fail "the kid page draws the icon \"$n\", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the page would draw an empty square."
 done
+cnames101=$(grep -oE -e '--yk-icon-[a-z][a-z-]*' "$hubhtml" | sed -E 's/^--yk-icon-//' | sort -u || true)
+for n in $cnames101; do
+  grep -qE "^[[:space:]]*\"$n\" to " "$iconset101" ||
+    guard_fail "the console draws the icon \"$n\", which IconSet does not have; kid-tokens.css carries no --yk-icon-$n, so the console would draw a solid square where the phone draws the icon."
+done
+pg101_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$hubhtml" || true)
+case "$pg101_code" in *"mask: var(--yk-icon-drag-handle)"*) ;; *) guard_fail "the console's row handle no longer draws IconSet's drag-handle (mask: var(--yk-icon-drag-handle)), so a parent grips one shape on the phone and another in the browser." ;; esac
 
 # 102. A kid's lists travel on one wire, and the hub is a peer on it.
 #     A browser's favourites were hub-local: /watchstate was on the hub's
