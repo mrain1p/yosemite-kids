@@ -113,3 +113,42 @@ newpipeextractor = { group = "com.github.TeamNewPipe", name = "NewPipeExtractor"
 | `231f55a` | Release v0.9.0: network libraries and per-session content groups | 67 | ⚠️ README.md app/build.gradle.kts app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt app/src/main/java/io/yosemitekids/app/data/Pairing.kt app/src/main/java/io/yosemitekids/app/data/SecretStore.kt app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt app/src/main/java/io/yosemitekids/app/data/VideoCache.kt app/src/main/java/io/yosemitekids/app/ui/HomeScreens.kt app/src/main/java/io/yosemitekids/app/ui/HomeState.kt app/src/main/java/io/yosemitekids/app/ui/KidsSettings.kt app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt app/src/main/java/io/yosemitekids/app/ui/Settings.kt app/src/main/java/io/yosemitekids/app/ui/SettingsChannels.kt app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt  | |
 | `4ef4616` | Enable self-update to v0.9.0 | 1 | ⚠️ version.json  || **skip** - upstream release chore pointing their version.json at their own APK. The fork self-updates from its own manifest. |
 | `faf863c` | Document network libraries and content groups on site and setup guides | 5 | ⚠️ README.md docs/SETUP.md site/index.html  || **skip** - upstream site and setup docs for v0.9.0. The fork ships its own. |
+
+## 2026-10-25 — upstream/main cb0a25b, 7 new commit(s)
+
+Upstream version.json: `{ "versionCode": 33, "versionName": "0.10.0", "apkUrl": "https://github.com/itcon-pty-au/pickwick/releases/download/v0.10.0/pickwick.apk"}`
+
+Upstream extractor: `newpipeextractor = "v0.26.4"
+newpipeextractor = { group = "com.github.TeamNewPipe", name = "NewPipeExtractor", version.ref = "newpipeextractor" }`
+
+| Commit | Subject | Files | Touches fork files | Action |
+| --- | --- | --- | --- | --- |
+| `ebb020f` | Keep content-group caps in force when a parent grants time | 1 | ⚠️ app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt  |**deferred with `231f55a`** — the fork has no content groups (nothing in `app/` knows the term), so there is no cap for a grant to wipe. When v0.9.0's groups are ported, carry this fix inside them: it is the first thing to check in that port, not a cherry-pick now. |
+| `3fe65a7` | Release v0.9.1: grants no longer reset content-group allowances | 1 | ⚠️ app/build.gradle.kts  |**skip** — upstream release chore (`versionCode`/`versionName` bump). The fork numbers its own releases (1.15.0). |
+| `c9a44a4` | Enable self-update to v0.9.1 | 1 | ⚠️ version.json  |**skip** — upstream `version.json`; the fork self-updates from its own manifest. |
+| `0056f77` | Add RSS podcasts as a content source | 29 | ⚠️ app/src/main/AndroidManifest.xml app/src/main/java/io/yosemitekids/app/data/ConfigStore.kt app/src/main/java/io/yosemitekids/app/ui/HomeScreens.kt app/src/main/java/io/yosemitekids/app/ui/HomeState.kt app/src/main/java/io/yosemitekids/app/ui/ListenService.kt app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt app/src/main/java/io/yosemitekids/app/ui/MainViewModel.kt app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt app/src/main/java/io/yosemitekids/app/ui/Settings.kt app/src/main/java/io/yosemitekids/app/ui/Tiles.kt app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt  |**port by hand, later** — a feature round of its own: 29 files, 12 fork-modified, three new screens and a second player activity. Written down in ROADMAP §8E with the question it raises. **Not a cherry-pick under any circumstances.** |
+| `c80c84d` | Release v0.10.0: RSS podcasts | 1 | ⚠️ app/build.gradle.kts  |**skip** — upstream release chore. |
+| `39c3b95` | Enable self-update to v0.10.0 | 1 | ⚠️ version.json  |**skip** — upstream `version.json`; the fork self-updates from its own manifest. |
+| `cb0a25b` | Document podcasts on site and setup guides | 6 | ⚠️ README.md docs/SETUP.md site/index.html  |**skip** — upstream site and setup docs for podcasts. The fork ships its own. |
+
+**The extractor is not the reason to hurry this round:** upstream is still on
+`v0.26.4` and so is the fork. Nothing here is a playback or security fix, so
+no APK rebuild is warranted on upstream's account.
+
+**Why `0056f77` is deferred rather than ported.** Upstream's podcasts are a
+new kind of source that sits outside screen time by design: no start gate,
+no budget drain, no group cap, and audio keeps playing with the screen off.
+The fork has spent 1.0.x through 1.15.0 making every rule reach the enforcer
+on every path and every face show the same clock (ROADMAP §10.1, §10.2), so
+a source that opts out of the gate is first a decision for the owner
+(does audio count, and on which faces does it appear: the hub console, the
+browser face, the television), and only then a port. The mechanics would not
+cherry-pick anyway: upstream's `PodcastPlayerActivity` and `PodcastScreen`
+lean on `PickwickScreen`, `Tiles`, `VideoGrid`, `HomeScreens` and
+`MainViewModel`, all of which the fork rewrote, and the config array would
+need a `:core` model and a hub route before a browser or a second device
+could see a feed.
+
+Catch-up note: this check was skipped by the scheduler from 2026-09-21 to
+2026-10-19 because the project folder was renamed; the seven commits above are
+everything upstream shipped since the 2026-10-01 check.

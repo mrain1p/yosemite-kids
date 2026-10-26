@@ -740,6 +740,18 @@ mapping and its environment line come out of the NAS compose file.
   `timeFor` with no viewer counts every device and a child's own tablet shows
   a smaller number under the default per-device budget.
 
+- **RSS podcasts as a content source** (upstream `0056f77`, v0.10.0, logged
+  2026-10-25). Deferred, not declined. Upstream's podcasts sit outside screen
+  time by design (no gate, no drain, no group cap, plays with the screen off),
+  which is the one property this fork's §10.1 and §10.2 work exists to make
+  impossible by accident. Before any port the owner decides: does listening
+  count against the day, and which faces carry a feed (phone, television, hub
+  console, browser). Then the shape is a `podcasts` array in the config with
+  a `:core` model, a hub route so a browser can list episodes, and the
+  fork's own grid and tiles — none of upstream's three screens survive the
+  rewrite of `YosemiteScreen`, `Tiles`, `VideoGrid` and `HomeScreens`. The
+  content-group fix `ebb020f` rides with the v0.9.0 groups port, not here.
+
 ### 8F. A house style, and who checks the checkers
 
 Two threads the owner opened on 2026-09-09 and asked to come back to.
