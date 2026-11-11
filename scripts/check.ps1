@@ -2163,8 +2163,8 @@ if (-not $compose.Contains('YOSEMITE_KIDS_PORT:-8765}:${YOSEMITE_KIDS_PORT:-8765
 $alphabet = @(Get-ChildItem -Recurse -File hub/src/main |
     Where-Object { (Get-Content $_.FullName -Raw).Contains("ABCDEFGHJKMNPQRSTUVWXYZ23456789") } |
     ForEach-Object { $_.FullName.Replace((Get-Location).Path + "\", "").Replace("\", "/") } | Sort-Object)
-if ($alphabet.Count -ne 1 -or $alphabet[0] -ne "hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt") {
-    Fail-Guard "the code alphabet is declared in [$(if ($alphabet.Count) { $alphabet -join ', ' } else { 'nothing' })]; it belongs once, in HubTokens.CODE_ALPHABET, where both code minters read it."
+if ($alphabet.Count -ne 1 -or $alphabet[0] -ne "hub/src/main/kotlin/io/yosemitekids/hub/CodeBook.kt") {
+    Fail-Guard "the code alphabet is declared in [$(if ($alphabet.Count) { $alphabet -join ', ' } else { 'nothing' })]; it belongs once, in CodeBook.ALPHABET, where the one code minter reads it."
 }
 
 # 58. Neither origin ever tells a browser it may read the other.
@@ -4727,6 +4727,21 @@ else {
 $lanText109 = $lan109 -join "`n"
 foreach ($w in @("RateWindow(1, SYNC_NUDGE_MIN_GAP_MS", "RateWindow(1, PAIR_REQUEST_MIN_GAP_MS")) { if (-not $lanText109.Contains($w)) { $rwMiss += "LanServer.kt has no '$w'" } }
 if ($rwMiss.Count -gt 0) { Fail-Guard "a door counts attempts its own way: $($rwMiss -join '; '). Count with RateWindow (:core) - or GuessLock for wrong answers to a guessable secret." }
+
+# 110. A short code is minted and redeemed by one machine.
+#     (Same paragraph as check.sh: the enrolment code and the claim code are
+#     one machine - mint, sweep, cap, redeem once, burn a try on every live
+#     code - and CodeBook is it; the try count is the part a second copy
+#     cannot avoid spelling.)
+$cmt110 = '^[ \t]*(//|[*]|/[*])'
+$cbMiss = @()
+if (-not (Test-Path "hub/src/main/kotlin/io/yosemitekids/hub/CodeBook.kt")) { $cbMiss += "hub/src/main/kotlin/io/yosemitekids/hub/CodeBook.kt is gone" }
+$tries110 = @(Get-ChildItem hub/src/main/kotlin -Recurse -File -Filter *.kt | Where-Object { $_.Name -ne "CodeBook.kt" } | Select-String -CaseSensitive -SimpleMatch '"tries"' | Where-Object { $_.Line -notmatch $cmt110 })
+if ($tries110.Count -gt 0) { $cbMiss += "something spells the code machine's try count outside CodeBook: $(($tries110 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+foreach ($f in @("hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt", "hub/src/main/kotlin/io/yosemitekids/hub/HubBrowsers.kt")) {
+    if (@(Get-Content $f | Where-Object { $_ -notmatch $cmt110 -and $_.Contains("CodeBook(") }).Count -eq 0) { $cbMiss += "$f no longer keeps its codes in a CodeBook" }
+}
+if ($cbMiss.Count -gt 0) { Fail-Guard "a short code is handled by hand: $($cbMiss -join '; '). Mint and redeem through CodeBook; a store says only what its codes are for (the payload key, the length, the cap)." }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 

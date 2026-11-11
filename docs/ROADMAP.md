@@ -1640,7 +1640,16 @@ longer clears itself from inside `computeIfAbsent`; guard 109; deliberately
 left, a flood of more than 256 invented LAN addresses still resets every
 caller's gap, as the maps did, because per-address counting on a LAN is a
 courtesy and the origin check is the defence); one two-phase code
-machine for `HubTokens` and `HubBrowsers`;
+machine for `HubTokens` and `HubBrowsers` — **done** (the commit carrying
+this note: `CodeBook` in the hub mints, sweeps, caps and redeems once over
+the store's own document, burning a try on every live code on a miss, and
+owns the alphabet guard 57 pins; each store keeps its pending row shape, its
+constants and its refusal words, and a claim still stores the device and app
+words beside the browser row; guard 110; deliberately left,
+`HubTokens.Refusal.EXPIRED` is still never produced and still declared,
+because the enum name is wire vocabulary). The first half of this item —
+`SyncCadence`, `AtomicWrite`, `ConfigFile`, `RateWindow`, `CodeBook`, guards
+106-110 — is done; what follows is the second half:
 `KidCap` read by `:app` instead of three private constants (and `SAVED_MAX`
 either applied or deleted); `KidSurface.emptyText` read by `:app`;
 `KidSurface.forTv()` wired into what builds the rail; `Pairing.kt` split

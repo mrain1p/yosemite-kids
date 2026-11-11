@@ -281,6 +281,7 @@ MAINACT=app/src/main/java/io/yosemitekids/app/ui/MainActivity.kt
 RAILS=app/src/main/java/io/yosemitekids/app/ui/PlaylistShelves.kt
 HUBCRAWL=hub/src/main/kotlin/io/yosemitekids/hub/HubCrawl.kt
 HUBTOKENS=hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt
+HUBBROWSERS=hub/src/main/kotlin/io/yosemitekids/hub/HubBrowsers.kt
 # Built from parts so the doc-path guard in check.sh does not look for a plan
 # file that exists only for the length of one canary run.
 HTTP=crawl/src/main/kotlin/io/yosemitekids/app/data/Http.kt
@@ -1203,6 +1204,13 @@ canary 109 "$LANSRV" \
   "the sync nudge counted by a map of its own again" \
   "no longer counts callers with its RateWindow" \
   'sed -i "s/syncNudges[.]allows(/syncNudgeOpen(/" "$LANSRV"'
+
+# A tablet's claim code burning tries by hand again: the second copy of the
+# code machine CodeBook replaced, which cannot avoid spelling the try count.
+canary 110 "$HUBBROWSERS" \
+  "a tablet's claim code burning tries by hand again" \
+  "spells the code machine's try count" \
+  'sed -i "/fun pending(now: Long)/i\    private val canaryTries = \"tries\"" "$HUBBROWSERS"'
 
 echo
 if [ "$failed" -gt 0 ]; then

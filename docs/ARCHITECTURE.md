@@ -455,8 +455,13 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 ├── HubKidSearches.kt   Each kid's recent searches for the browser's search page,
 │                       through RecentSearches in :core; the × and Clear all
 │                       are POST /kid/search
+├── CodeBook.kt         The short-code machine HubTokens and HubBrowsers mint
+│                       and redeem through: one alphabet, the sweep, the cap,
+│                       redeem once, a try burned on every live code (guards
+│                       57, 110)
 ├── HubBrowsers.kt      browsers.json: the one-shot codes a parent mints (the
-│                       QR's payload) and the browsers that got in. A
+│                       QR's payload, a CodeBook of their own) and the
+│                       browsers that got in. A
 │                       credential that can do nothing but play video, bound
 │                       to one kid when it was minted. A copy that will not
 │                       parse is kept as browsers.json.unreadable, not lost
@@ -472,7 +477,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       version ring are untouched by watch traffic (guard 44).
 │                       The one calendar this box reads is the family's own
 │                       (Whitelist.homeZone), never the container's (guard 27)
-├── HubTokens.kt        devices.json: enrolments, their kind, address, last seen.
+├── HubTokens.kt        devices.json: enrolments, their kind, address, last seen,
+│                       and the enrolment codes (a CodeBook).
 │                       A hand edit that will not parse is kept as
 │                       devices.json.unreadable before anything writes
 ├── HubPassword.kt      PBKDF2 verify/derive, shared shape with the phone's PIN
@@ -783,6 +789,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what a stale hub warns | `BuildSkew` in `:core` (`BuildSkewTest`) is the rule and the sentence. Phone: `LanClient.fullStatus` folds `hubVersion` into `versionName`; `DeviceSync.Reachable.behind` (judged by name when this phone filed the peer as the hub), `DeviceFleet.hubBehind`, `hubBehindText` / `stillDiffersText` and `HubBehindBanner` in `SettingsDevices.kt`, the Version row in `SettingsHub.kt`. Console: every device sends `X-Device-Build` (`LanClient.raw`), `HubTokens.noteSeen` keeps it per enrolment, `HubWeb.behindJson` puts the newest one above the hub's own in `/api/state` as `hub.behind`, and `index.html` draws `#stalehub` (`stateBanners`). Neither face blocks a sync on it |
 | Change what the hub's page shows | `HubWeb.state` (what `GET /api/state` carries) then `hub/src/main/resources/web/index.html` — one file, no build step, nothing fetched from a CDN, because a NAS may have no outbound access. Pages are the `ROUTES` map (guard 11); a control drawn from the manifest needs no markup at all |
 | Change how the hub is signed in to | `HubPassword` (the KDF), `HubTokens.hasPassword`/`setPassword`/`verifyAdminSecret`, `HubSessions` (the escalating lockout), and the one `HubServer.adminGate()` every presentation of the secret goes through (guard 25) |
+| Change a one-shot code (a device's enrolment code, a tablet's claim code) | `CodeBook` in the hub (the machine and the alphabet) plus the store's own constants in `HubTokens` or `HubBrowsers` (guards 57, 110) |
 | Change a throttle | `RateWindow` in `:core` (attempts in time; escalation and per-caller keys are options), or `GuessLock` for wrong answers to a guessable secret (guard 109) |
 | Change where the hub keeps the AI key | `HubSecrets` (`/data/secrets.json`) and the two functions that overlay it, `HubStore.forPeers`/`fingerprintWithKey`. It is deliberately *not* in the config document: `HubStore.commit` strips it on every write (through `ConfigFile.commit`, as a device's write does), which is what keeps it out of `versions/`, `/api/state` and a downloaded backup |
 | Change what "Update now" does to a device, or says on the phone | `RemoteUpdate` in `data/Updater.kt` (the device's decision, over lambdas) + `POST /check-updates` + `LanClient.checkUpdates`; on the phone `DeviceFleet.updateNow` and `updateOutcomeText` in `SettingsDevices.kt` |

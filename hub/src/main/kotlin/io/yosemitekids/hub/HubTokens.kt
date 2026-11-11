@@ -25,6 +25,9 @@ class HubTokens(dataDir: File) {
     private val lock = Any()
     private val rng = SecureRandom()
 
+    /** The enrolment codes: the shared machine, with this store's shape of them. */
+    private val codes = CodeBook(CODE_LENGTH, CODE_TTL_MS, MAX_PENDING, MAX_TRIES, payloadKey = "name", rng = rng)
+
     /**
      * An enrolled device.
      *
@@ -149,19 +152,6 @@ class HubTokens(dataDir: File) {
          * [HubBrowsers.SEEN_WRITE_INTERVAL_MS] keeps for a kid's browser.
          */
         const val SEEN_WRITE_INTERVAL_MS = 60 * 60 * 1000L
-
-        /**
-         * No vowels and no look-alikes: someone is reading this off a TV across
-         * a room and typing it on a phone. Removing O/0 and I/1/L costs four
-         * characters of alphabet and saves every mistyped code.
-         *
-         * Internal rather than private because [HubBrowsers] mints the kid's
-         * claim code from it too, and a second string of characters "with the
-         * confusable ones taken out" would agree with this one right up until
-         * somebody added an O to one of them. Guard 57 fails the build if a
-         * second copy appears anywhere under `hub/src`.
-         */
-        internal const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
         /**
          * What a build name may look like ("1.15.0", "0.12.2-fork"). It comes
@@ -367,43 +357,26 @@ class HubTokens(dataDir: File) {
         // one of them. Nothing had raced it before; a password is the first
         // thing written to this file from a route a parent uses while a
         // device is enrolling.
-        val code = (1..CODE_LENGTH)
-            .map { CODE_ALPHABET[rng.nextInt(CODE_ALPHABET.length)] }
-            .joinToString("")
+        // The mint sweeps expired codes, so the file cannot grow without
+        // bound from abandoned attempts, and counts the cap after the sweep:
+        // a queue full of expired codes is an empty queue, and refusing on
+        // their strength would leave a hub unable to enrol anything for ten
+        // minutes after a flood had stopped. Nothing is written on a refusal,
+        // so a caller holding the door open costs one read and no disk write.
         val root = read()
-        val pending = root.optJSONArray("pending") ?: JSONArray()
-        // Drop anything expired while we are here, so the file cannot grow
-        // without bound from abandoned attempts.
-        val kept = JSONArray()
-        for (i in 0 until pending.length()) {
-            val p = pending.optJSONObject(i) ?: continue
-            if (now - p.optLong("createdAt") < CODE_TTL_MS) kept.put(p)
-        }
-        // After the sweep, not before it: a queue full of expired codes is an
-        // empty queue, and refusing on the strength of them would leave a hub
-        // unable to enrol anything for ten minutes after a flood had stopped.
-        // Nothing is written in this case, so a caller holding the door open
-        // costs one read and no disk write at all.
-        if (kept.length() >= MAX_PENDING) return null
-        kept.put(
-            JSONObject().put("code", code).put("name", name)
-                .put("createdAt", now).put("tries", 0)
-        )
-        root.put("pending", kept)
+        val code = codes.mint(root, name, now) ?: return null
         write(root)
         code
     }
 
-    fun pending(now: Long): List<Pending> {
-        val arr = read().optJSONArray("pending") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let {
-                Pending(it.optString("code"), it.optString("name"), it.optLong("createdAt"), it.optInt("tries"))
-            }
-        }.filter { now - it.createdAt < CODE_TTL_MS }
-    }
+    fun pending(now: Long): List<Pending> =
+        codes.pending(read(), now).map { Pending(it.code, it.payload, it.createdAt, it.tries) }
 
-    /** Why an approval failed, so the screen can say something true. */
+    /**
+     * Why an approval failed, so the screen can say something true.
+     * EXPIRED is never produced (an expired code is simply unknown); it stays
+     * because the name is wire vocabulary a client may already switch on.
+     */
     enum class Refusal { UNKNOWN_CODE, EXPIRED, TOO_MANY_TRIES }
 
     /**
@@ -412,49 +385,32 @@ class HubTokens(dataDir: File) {
      *
      * A wrong code counts against *every* live code, not just the one it
      * resembles — otherwise the try limit is per-code and an attacker gets
-     * five guesses per outstanding enrolment.
+     * five guesses per outstanding enrolment ([CodeBook.redeem]).
      */
     fun approve(code: String, now: Long, kind: Kind = Kind.DEVICE): Result<EnrolmentToken> = synchronized(lock) {
         val root = read()
-        val arr = root.optJSONArray("pending") ?: JSONArray()
-        val wanted = code.trim().uppercase()
-
-        var found: JSONObject? = null
-        val kept = JSONArray()
-        for (i in 0 until arr.length()) {
-            val p = arr.optJSONObject(i) ?: continue
-            if (now - p.optLong("createdAt") >= CODE_TTL_MS) continue
-            if (p.optString("code").equals(wanted, ignoreCase = true)) found = p else kept.put(p)
-        }
-
-        if (found == null) {
-            // Burn a try on everything outstanding, then drop what is spent.
-            val survivors = JSONArray()
-            var burned = false
-            for (i in 0 until kept.length()) {
-                val p = kept.optJSONObject(i) ?: continue
-                val tries = p.optInt("tries") + 1
-                if (tries < MAX_TRIES) survivors.put(p.put("tries", tries)) else burned = true
+        when (val r = codes.redeem(root, code, now)) {
+            is CodeBook.Redeemed.Missed -> {
+                write(root)
+                return Result.failure(
+                    EnrolmentRefused(if (r.burned) Refusal.TOO_MANY_TRIES else Refusal.UNKNOWN_CODE)
+                )
             }
-            root.put("pending", survivors)
-            write(root)
-            return Result.failure(
-                EnrolmentRefused(if (burned) Refusal.TOO_MANY_TRIES else Refusal.UNKNOWN_CODE)
-            )
+            is CodeBook.Redeemed.Found -> {
+                // The approved code is already consumed in root.
+                val token = EnrolmentToken.mint(rng)
+                val devices = root.optJSONArray("devices") ?: JSONArray()
+                devices.put(
+                    JSONObject().put("token", token.value)
+                        .put("name", r.payload)
+                        .put("enrolledAt", now)
+                        .put("kind", kind.name)
+                )
+                root.put("devices", devices)
+                write(root)
+                return Result.success(token)
+            }
         }
-
-        val token = EnrolmentToken.mint(rng)
-        val devices = root.optJSONArray("devices") ?: JSONArray()
-        devices.put(
-            JSONObject().put("token", token.value)
-                .put("name", found.optString("name"))
-                .put("enrolledAt", now)
-                .put("kind", kind.name)
-        )
-        root.put("devices", devices)
-        root.put("pending", kept)   // the approved one is consumed
-        write(root)
-        return Result.success(token)
     }
 
     /**

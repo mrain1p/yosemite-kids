@@ -20,7 +20,8 @@ import java.security.SecureRandom
  * cookie, through `POST /kid/claim {kid, password}`.
  *
  * So a browser is claimed the way a device is enrolled, and deliberately in
- * the same two halves ([HubTokens.startEnrolment] / [HubTokens.approve]):
+ * the same two halves, through the same machine ([CodeBook], which
+ * [HubTokens.startEnrolment] / [HubTokens.approve] use too):
  *
  * 1. **A parent mints**, inside their own session, and says which child it is
  *    for. The code is bound to that profile at that moment, so nothing the
@@ -45,6 +46,9 @@ class HubBrowsers(dataDir: File) {
     private val file = File(dataDir, "browsers.json")
     private val lock = Any()
     private val rng = SecureRandom()
+
+    /** The claim codes: the shared machine, with this store's shape of them. */
+    private val codes = CodeBook(CODE_LENGTH, CODE_TTL_MS, MAX_PENDING, MAX_TRIES, payloadKey = "kid", rng = rng)
 
     /** A code a parent has minted, waiting for a tablet to type it. */
     data class Pending(val code: String, val kid: String, val createdAt: Long, val tries: Int)
@@ -77,11 +81,11 @@ class HubBrowsers(dataDir: File) {
          *
          * A device's code is read off a television across a room by an adult;
          * this one is typed by a child on a tablet, and every character is a
-         * chance to give up. Six from [HubTokens.CODE_ALPHABET] is 887 million
+         * chance to give up. Six from [CodeBook.ALPHABET] is 887 million
          * codes, and the space only ever has to beat [MAX_TRIES] guesses
-         * inside [CODE_TTL_MS] — a wrong code burns a try on every live one,
-         * exactly as `HubTokens.approve` does, so guessing is not a thing you
-         * get to do here either.
+         * inside [CODE_TTL_MS] — a wrong code burns a try on every live one
+         * ([CodeBook.redeem], the machine a device's code goes through too),
+         * so guessing is not a thing you get to do here either.
          */
         const val CODE_LENGTH = 6
 
@@ -197,30 +201,18 @@ class HubBrowsers(dataDir: File) {
      * two worker threads walk past together.
      */
     fun mint(kid: String, now: Long): String? = synchronized(lock) {
-        val code = (1..CODE_LENGTH)
-            .map { HubTokens.CODE_ALPHABET[rng.nextInt(HubTokens.CODE_ALPHABET.length)] }
-            .joinToString("")
-        val root = read()
-        val kept = livePending(root, now)
-        // After the sweep, not before it: a queue full of expired codes is an
-        // empty queue, and refusing on the strength of them would leave a
-        // parent unable to add a tablet for ten minutes after a run of
+        // The cap is counted after the sweep: a queue full of expired codes
+        // is an empty queue, and refusing on the strength of them would leave
+        // a parent unable to add a tablet for ten minutes after a run of
         // abandoned attempts.
-        if (kept.length() >= MAX_PENDING) return null
-        kept.put(JSONObject().put("code", code).put("kid", kid).put("createdAt", now).put("tries", 0))
-        root.put("pending", kept)
+        val root = read()
+        val code = codes.mint(root, kid, now) ?: return null
         write(root)
         code
     }
 
-    fun pending(now: Long): List<Pending> {
-        val arr = read().optJSONArray("pending") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let {
-                Pending(it.optString("code"), it.optString("kid"), it.optLong("createdAt"), it.optInt("tries"))
-            }
-        }.filter { now - it.createdAt < CODE_TTL_MS }
-    }
+    fun pending(now: Long): List<Pending> =
+        codes.pending(read(), now).map { Pending(it.code, it.payload, it.createdAt, it.tries) }
 
     /** Why a claim failed, so the tablet can say something true. */
     enum class Refusal { UNKNOWN_CODE, TOO_MANY_TRIES, TOO_MANY_BROWSERS, WRONG_PASSWORD }
@@ -233,42 +225,26 @@ class HubBrowsers(dataDir: File) {
      * ever comes back with the cookie.
      *
      * A wrong code burns a try on **every** live code rather than on the one
-     * it resembles, for the reason `HubTokens.approve` gives: per-code tries
-     * hand an attacker five guesses per outstanding code.
+     * it resembles ([CodeBook.redeem]): per-code tries hand an attacker five
+     * guesses per outstanding code. [hint] is the coarse device and browser
+     * words stored beside the browser row ([hintFrom]).
      */
     fun claim(code: String, now: Long, hint: Pair<String, String> = "" to ""): Result<Claimed> = synchronized(lock) {
         val root = read()
-        val arr = root.optJSONArray("pending") ?: JSONArray()
-        val wanted = code.trim().uppercase()
-
-        var found: JSONObject? = null
-        val kept = JSONArray()
-        for (i in 0 until arr.length()) {
-            val p = arr.optJSONObject(i) ?: continue
-            if (now - p.optLong("createdAt") >= CODE_TTL_MS) continue
-            if (p.optString("code").equals(wanted, ignoreCase = true)) found = p else kept.put(p)
-        }
-
-        if (found == null) {
-            val survivors = JSONArray()
-            var burned = false
-            for (i in 0 until kept.length()) {
-                val p = kept.optJSONObject(i) ?: continue
-                val tries = p.optInt("tries") + 1
-                if (tries < MAX_TRIES) survivors.put(p.put("tries", tries)) else burned = true
+        when (val r = codes.redeem(root, code, now)) {
+            is CodeBook.Redeemed.Missed -> {
+                write(root)
+                return Result.failure(
+                    ClaimRefused(if (r.burned) Refusal.TOO_MANY_TRIES else Refusal.UNKNOWN_CODE)
+                )
             }
-            root.put("pending", survivors)
-            write(root)
-            return Result.failure(
-                ClaimRefused(if (burned) Refusal.TOO_MANY_TRIES else Refusal.UNKNOWN_CODE)
-            )
+            // The code is spent either way — it was typed, and a code that
+            // survived a refusal would be a code an attacker gets to keep
+            // trying against a full list until somebody revokes something.
+            // CodeBook has already consumed it in root; admit writes, with
+            // the device and app words from the hint.
+            is CodeBook.Redeemed.Found -> return admit(root, r.payload, now, hint)
         }
-
-        // The code is spent either way — it was typed, and a code that
-        // survived a refusal would be a code an attacker gets to keep trying
-        // against a full list until somebody revokes something.
-        root.put("pending", kept)   // the redeemed one is consumed
-        return admit(root, found.optString("kid"), now, hint)
     }
 
     /**
@@ -410,16 +386,6 @@ class HubBrowsers(dataDir: File) {
         root.put("browsers", kept)
         write(root)
         removed
-    }
-
-    private fun livePending(root: JSONObject, now: Long): JSONArray {
-        val arr = root.optJSONArray("pending") ?: JSONArray()
-        val kept = JSONArray()
-        for (i in 0 until arr.length()) {
-            val p = arr.optJSONObject(i) ?: continue
-            if (now - p.optLong("createdAt") < CODE_TTL_MS) kept.put(p)
-        }
-        return kept
     }
 
     private fun liveBrowsers(root: JSONObject, now: Long): JSONArray {

@@ -119,7 +119,11 @@ Everything else is a credential, and each is minted by the side granting access:
 | **AI API key** | the parent, phone or console | overlaid onto `GET /config` for a PARENT enrolment; onto a phone's push to its own TVs | `SecretStore` (Keystore) on a phone; `secrets.json` (chmod 600) on the hub; stripped from every stored `config.json` by one commit path per face | rotate anywhere. The `ai` unit's stamp must move — the hub does `edit(refresh = setOf(AI))` because the value is outside the document |
 
 Two short codes bridge the humans and the tokens; both are single-use, ten
-minutes, and spend a try on every outstanding code when guessed wrong.
+minutes, and spend a try on every outstanding code when guessed wrong. They
+are one machine, `CodeBook` (guard 110): it mints from the one alphabet,
+sweeps the expired, refuses at the cap and redeems once, and each store says
+only what its codes are for (the payload, the length, the cap) and keeps its
+own refusal words.
 
 ### 2.1 Four enrolment paths, one idea
 
@@ -1146,10 +1150,11 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   renames. → §10.4, which is done and names these as what it left
 - The hub's catalogue is screened only by a parent's Android phone that opted
   in; a household with none has nothing to screen it with. → §10.5
-- Two code state machines. Every door counts attempts with one
-  `RateWindow` now (guard 109; wrong answers to a guessable secret are
-  `GuessLock`'s), "fifteen minutes" is written once, in `SyncCadence`
+- Every door counts attempts with one `RateWindow` now (guard 109; wrong
+  answers to a guessable secret are `GuessLock`'s), the two short codes are
+  one machine, `CodeBook` (guard 110), "fifteen minutes" is written once, in `SyncCadence`
   (guard 106), every store writes through `AtomicWrite` (guard 107), and the
-  two config stores share one core, `ConfigFile` (guard 108). → §10.8
+  two config stores share one core, `ConfigFile` (guard 108). → §10.8,
+  whose first half is done
 - A peer older than the newest field in use drops it on its next local write;
   the hub's case is now seen on both faces, not cured. → §10.18

@@ -225,7 +225,7 @@ class HubBrowsersTest {
         val b = store()
         val code = b.mint(ADA, T)!!
         assertEquals(HubBrowsers.CODE_LENGTH, code.length)
-        code.forEach { assertTrue("$it is not in the code alphabet", it in HubTokens.CODE_ALPHABET) }
+        code.forEach { assertTrue("$it is not in the code alphabet", it in CodeBook.ALPHABET) }
     }
 
     @Test

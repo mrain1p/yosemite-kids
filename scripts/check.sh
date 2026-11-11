@@ -1874,8 +1874,8 @@ grep -q 'YOSEMITE_KIDS_PORT:-8765}:${YOSEMITE_KIDS_PORT:-8765}' hub/docker-compo
 #         the vowels and the look-alikes - and a second string with "the
 #         confusable ones taken out" is how an O comes back into one of them.
 alphabet=$(grep -rl "ABCDEFGHJKMNPQRSTUVWXYZ23456789" hub/src/main | sort | tr "\n" " " || true)
-[ "$alphabet" = "hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt " ] ||
-  guard_fail "the code alphabet is declared in [$alphabet]; it belongs once, in HubTokens.CODE_ALPHABET, where both code minters read it."
+[ "$alphabet" = "hub/src/main/kotlin/io/yosemitekids/hub/CodeBook.kt " ] ||
+  guard_fail "the code alphabet is declared in [$alphabet]; it belongs once, in CodeBook.ALPHABET, where the one code minter reads it."
 
 # 58. Neither origin ever tells a browser it may read the other.
 #     The second listener is only half the defence. The other half is that a
@@ -4333,6 +4333,31 @@ done
 [ -z "$rw_miss" ] ||
   guard_fail "a door counts attempts its own way:$rw_miss
 Count with RateWindow (:core) - or GuessLock for wrong answers to a guessable secret."
+
+# 110. A short code is minted and redeemed by one machine.
+#     A device's enrolment code and a tablet's claim code are one machine:
+#     mint a short code for one purpose, sweep the expired, refuse at a cap,
+#     redeem it once, and burn a try on every live code for a wrong guess. For
+#     a season it was the same forty lines in HubTokens and HubBrowsers, kept
+#     in step by a KDoc that said "exactly as HubTokens.approve does". CodeBook
+#     is the machine; each store says only what its codes are for. The try
+#     count is the part a second copy cannot avoid spelling.
+book=hub/src/main/kotlin/io/yosemitekids/hub/CodeBook.kt
+cb_miss=""
+[ -f "$book" ] || cb_miss="$cb_miss
+  $book is gone"
+cb_tries=$(grep -rnF --include=*.kt "${q}tries${q}" hub/src/main/kotlin | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' | grep -vF "CodeBook.kt:" || true)
+[ -z "$cb_tries" ] || cb_miss="$cb_miss
+  something spells the code machine's try count outside CodeBook:
+$cb_tries"
+for f in hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt hub/src/main/kotlin/io/yosemitekids/hub/HubBrowsers.kt; do
+  code110=$(grep -vE '^[[:space:]]*(//|[*]|/[*])' "$f" || true)
+  grep -qF "CodeBook(" <<<"$code110" || cb_miss="$cb_miss
+  $f no longer keeps its codes in a CodeBook"
+done
+[ -z "$cb_miss" ] ||
+  guard_fail "a short code is handled by hand:$cb_miss
+Mint and redeem through CodeBook; a store says only what its codes are for (the payload key, the length, the cap)."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
