@@ -244,7 +244,7 @@ internal fun YouScreen(
                     if (shelf.items.isEmpty()) {
                         Text(
                             when (shelf.screen) {
-                                Screen.Watchlist -> "Nothing here yet. Hold a video and pick Add to Favorites."
+                                Screen.Watchlist -> KidSurface.surface("favorites").emptyText
                                 Screen.WatchLater -> "Nothing saved for later. Hold a video and pick Add to Watch later."
                                 Screen.Queue -> "Nothing lined up. Hold a video and pick Add to Up next."
                                 else -> "Nothing watched yet. Whatever you watch shows up here."

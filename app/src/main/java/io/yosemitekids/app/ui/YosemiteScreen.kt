@@ -586,6 +586,11 @@ fun YosemiteScreen(
                             }
                             Spacer(Modifier.width(4.dp))
                         }
+                        // The results page's own header: the same glyph before
+                        // "Search", so the two halves of one page do not change
+                        // their heading between a typed word and its answers.
+                        Icon(YosemiteIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(10.dp))
                         Text("Search", style = MaterialTheme.typography.titleLarge)
                     }
                     // The field takes focus on arrival on every face: a kid
@@ -839,8 +844,9 @@ fun YosemiteScreen(
                                 "Nothing watched yet.\nWhatever you watch shows up here."
                             s.screen is Screen.WatchedVideos ->
                                 "Nothing watched here yet."
-                            s.screen is Screen.Watchlist ->
-                                "No favorites yet.\nHold any video and tap ❤️ Add to Favorites."
+                            // The You tab's words for the same empty shelf, from
+                            // the one declaration both read (KidSurface).
+                            s.screen is Screen.Watchlist -> KidSurface.surface("favorites").emptyText
                             s.screen is Screen.SearchResults ->
                                 "Nothing with that name in your channels.\nTry another word!"
                             else -> "Nothing here yet."

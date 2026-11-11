@@ -181,9 +181,13 @@ internal fun PhoneTopBar(
                     fontWeight = FontWeight.Bold
                 )
             )
+            // Two lines, not one: beside the pill, search and avatar the wide
+            // mono label had about twenty characters, and "48 CHANNELS · 2
+            // WITH NEW VIDEOS" was cut to "2 WIT…", losing the half that
+            // says why a kid came here.
             if (subtitle != null) Text(
                 subtitle.uppercase(),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 // The micro-label: mono, wide-tracked, small. It is a count,
