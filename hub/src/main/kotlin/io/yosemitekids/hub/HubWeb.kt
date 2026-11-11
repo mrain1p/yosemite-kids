@@ -776,6 +776,9 @@ object HubWeb {
                         .put("unit", c.unit)
                         .put("min", c.min ?: JSONObject.NULL)
                         .put("max", c.max ?: JSONObject.NULL)
+                        // What an absent key reads as, so an unset chip row
+                        // lights the chip the phone lights.
+                        .put("unset", c.unset ?: JSONObject.NULL)
                         .put(
                             "options",
                             JSONArray().also { opts ->

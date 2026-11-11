@@ -168,6 +168,19 @@ class SettingsSurfaceTest {
     }
 
     @Test
+    fun anUnsetChipsControlLightsTheChipThePhoneLights() {
+        // The wire omits a default, so the browser reads null for it. A chip
+        // row with a null option lights that; any other must say what an
+        // absent key parses to, or it lights nothing (the console's channel
+        // layout and order, beside a phone showing "Newest first").
+        controls.filter { it.kind == ControlKind.CHIPS && it.writes.isNotEmpty() }.forEach { c ->
+            val absent = read(ConfigJson.fromJson(docWith(c.json, null)), c.writes)
+            val browser = if (c.options.any { it.value == null }) null else c.unset
+            assertEquals("${c.id}: an absent key reads as $absent", absent, browser)
+        }
+    }
+
+    @Test
     fun everyControlHasWordsToRenderWith() {
         controls.forEach {
             assertTrue("${it.id} has no label", it.label.isNotBlank())

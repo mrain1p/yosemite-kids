@@ -1358,9 +1358,12 @@
     if (c.sub) f.appendChild(el("div", "sub", c.sub));
     var line = el("div", "line");
     line.style.marginTop = "8px";
+    // The wire omits a default, so an unset field arrives as null; c.unset is
+    // what the config reads it as (SettingsControl.unset).
+    var shown = (value === null || value === undefined) && c.unset != null ? c.unset : value;
     c.options.forEach(function (o) {
       var b = el("button", "chip", o.label);
-      b.setAttribute("aria-pressed", String(sameValue(o.value, value)));
+      b.setAttribute("aria-pressed", String(sameValue(o.value, shown)));
       b.onclick = function () { commit(o.value); };
       line.appendChild(b);
     });

@@ -112,6 +112,13 @@ data class SettingsControl(
     val json: String = writes,
     /** For [ControlKind.CHIPS]: the choices, in the order the phone offers them. */
     val options: List<ControlOption> = emptyList(),
+    /**
+     * For [ControlKind.CHIPS] with no null option: the value an absent key
+     * reads as. [ConfigJson] omits a default from the wire, so the browser
+     * read null there and lit no chip while the phone lit "Newest first".
+     * SettingsSurfaceTest holds it to what the parse actually gives.
+     */
+    val unset: Any? = null,
     /** For [ControlKind.NUMBER]: the range the phone enforces, mirrored by the hub. */
     val min: Int? = null,
     val max: Int? = null,
@@ -558,7 +565,8 @@ object SettingsSurface {
                     options = listOf(
                         ControlOption(CHANNEL_LAYOUT_NEWEST, "Newest first"),
                         ControlOption(CHANNEL_LAYOUT_POPULAR, "Popular first")
-                    )
+                    ),
+                    unset = CHANNEL_LAYOUT_NEWEST
                 ),
                 SettingsControl(
                     "listing-channel-order", "Channel row order",
@@ -580,7 +588,8 @@ object SettingsSurface {
                         ControlOption(CHANNEL_ORDER_ALPHA_DESC, "Z to A"),
                         ControlOption(CHANNEL_ORDER_RANDOM, "Random"),
                         ControlOption(CHANNEL_ORDER_LATEST, "Latest video")
-                    )
+                    ),
+                    unset = CHANNEL_ORDER_WATCHED
                 )
             )),
         SettingsSection("directory", "Suggested channels", Page.CHANNELS, "DirectorySection",
