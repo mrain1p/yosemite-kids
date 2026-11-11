@@ -4,7 +4,10 @@ import io.yosemitekids.app.data.AiConfig
 import io.yosemitekids.app.data.BackupFile
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.ConfigStamp
+import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
+import io.yosemitekids.app.data.Video
+import io.yosemitekids.app.data.WatchStateWire
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import org.json.JSONArray
@@ -475,6 +478,142 @@ class HubBackupTest {
         assertEquals(401, get("/api/backup", null).first)
         assertEquals(401, post("/api/restore", "{}", null).first)
         assertEquals(listOf("UC1"), store.load().sources.map { it.id })
+    }
+
+    // --- the kids' half: what a browser holds -----------------------------
+    //
+    // The file carries every kid's lists and history on the wire the devices
+    // trade (BackupFile.WATCH_STATE, HubWatchState), and each kid's searches
+    // as the hub's one extra field. A restore merges the first through the
+    // merge a sync runs, and fills the second only where this hub has none.
+
+    private val ada = "ada00001"
+    private fun clip(id: String) = Video(Video.watchUrl(id), "Clip $id", "Nature", null, 120)
+
+    private fun withAda() = store.edit("The hub", clock) {
+        it.copy(sources = listOf(scishow), profiles = listOf(Profile(id = ada, name = "Ada")))
+    }
+
+    private fun lists() = HubSavedLists(store.dataDir) { clock }
+    private fun history() = HubKidHistory(store.dataDir) { clock }
+    private fun searches() = HubKidSearches(store.dataDir)
+
+    @Test
+    fun theBackupCarriesEachKidsListsHistoryAndSearchesAndNoUpNext() {
+        withAda()
+        val lists = lists()
+        clock += 1; lists.set(ada, HubSavedLists.Which.FAVORITES, clip("fav00000001"), true)
+        clock += 1; lists.set(ada, HubSavedLists.Which.WATCH_LATER, clip("later000002"), true)
+        clock += 1; lists.set(ada, HubSavedLists.Which.WATCH_LATER, clip("later000002"), false)
+        clock += 1; lists.set(ada, HubSavedLists.Which.QUEUE, clip("queue000003"), true)
+        history().save(ada, clip("seen0000004").url, 30_000, 120_000)
+        searches().add(ada, "otter")
+        lists.set("gone0001", HubSavedLists.Which.FAVORITES, clip("orphan00005"), true)
+
+        val (code, body) = get("/api/backup", signIn()!!)
+        assertEquals(200, code)
+        val state = WatchStateWire.decode(BackupFile.watchStateIn(body)!!)!!
+        assertEquals("only the family's kids", setOf<String?>(ada), state.keys)
+        val kid = state.getValue(ada)
+        assertEquals(listOf(clip("fav00000001").url), kid.lists.getValue("watchlist").entries.map { it.video.url })
+        assertTrue("an un-queued later is carried as its tombstone",
+            clip("later000002").url in kid.lists.getValue("watchlater").removed)
+        assertEquals(setOf(clip("seen0000004").url), kid.history.keys)
+        assertFalse("Up next never rides", body.contains("queue000003"))
+        assertFalse("a kid not in the family is not handed out", body.contains("orphan00005"))
+        assertEquals(listOf("otter"), BackupFile.searchesIn(body)!!.getJSONArray(ada).let { a -> (0 until a.length()).map { a.getString(it) } })
+    }
+
+    @Test
+    fun aRestoreBringsBackAClearedBrowserAndNamesTheKid() {
+        withAda()
+        clock += 1; lists().set(ada, HubSavedLists.Which.FAVORITES, clip("fav00000001"), true)
+        history().save(ada, clip("seen0000004").url, 30_000, 120_000)
+        searches().add(ada, "otter")
+        val session = signIn()!!
+        val file = get("/api/backup", session).second
+
+        lists().clear(ada)
+        history().clear(ada)
+        searches().clear(ada)
+        val reply = post("/api/restore", file, session)
+        assertRestored(reply)
+
+        assertEquals(listOf(clip("fav00000001").url), lists().videos(ada, HubSavedLists.Which.FAVORITES).map { it.url })
+        assertTrue(history().pointsFor(ada).isNotEmpty())
+        assertEquals(listOf("otter"), searches().recent(ada))
+        val said = JSONObject(reply.second).getJSONObject(BackupFile.WATCH_STATE)
+        assertEquals(ada, said.getJSONArray("kids").getString(0))
+        assertEquals(ada, said.getJSONArray("searches").getString(0))
+    }
+
+    @Test
+    fun aRestoreNeverBringsBackWhatWasRemovedSince() {
+        withAda()
+        clock += 1; lists().set(ada, HubSavedLists.Which.FAVORITES, clip("fav00000001"), true)
+        val session = signIn()!!
+        val file = get("/api/backup", session).second
+        clock += 1; lists().set(ada, HubSavedLists.Which.FAVORITES, clip("fav00000001"), false)
+
+        assertRestored(post("/api/restore", file, session))
+        assertTrue("the newer tombstone wins", lists().videos(ada, HubSavedLists.Which.FAVORITES).isEmpty())
+    }
+
+    @Test
+    fun searchesFillOnlyAKidWithNone() {
+        withAda()
+        searches().add(ada, "otter")
+        val session = signIn()!!
+        val file = get("/api/backup", session).second
+        searches().clear(ada)
+        searches().add(ada, "dinos")
+
+        assertRestored(post("/api/restore", file, session))
+        assertEquals("a list the child is using is left as it is", listOf("dinos"), searches().recent(ada))
+
+        searches().clear(ada)
+        assertRestored(post("/api/restore", file, session))
+        assertEquals(listOf("otter"), searches().recent(ada))
+    }
+
+    @Test
+    fun aKidTheFamilyDoesNotHaveIsNeverWritten() {
+        withAda()
+        val session = signIn()!!
+        val config = JSONObject(BackupFile.configIn(get("/api/backup", session).second)!!)
+        val stranger = WatchStateWire.KidState(
+            history = emptyMap(),
+            lists = mapOf("watchlist" to WatchStateWire.SavedList(
+                listOf(io.yosemitekids.app.data.SavedListStore.Entry(clip("fav00000001"), clock)), emptyMap()))
+        )
+        val file = JSONObject(BackupFile.wrap(config.toString(), clock, "hub",
+            watchState = WatchStateWire.encode(mapOf("dead1234" to stranger, "../x" to stranger), legacy = null),
+            searches = JSONObject().put("dead1234", JSONArray().put("otter"))))
+
+        val reply = post("/api/restore", file.toString(), session)
+        assertRestored(reply)
+        assertFalse(File(store.dataDir, "kid-lists/dead1234").exists())
+        assertFalse(File(store.dataDir, "x").exists())
+        assertTrue(searches().recent("dead1234").isEmpty())
+        assertFalse("nobody got anything back", JSONObject(reply.second).has(BackupFile.WATCH_STATE))
+    }
+
+    @Test
+    fun aPhonesFileRestoresItsSettingsAndItsKidsLists() {
+        withAda()
+        val session = signIn()!!
+        val config = BackupFile.configIn(get("/api/backup", session).second)!!
+        val phoneKid = WatchStateWire.KidState(
+            history = emptyMap(),
+            lists = mapOf("watchlist" to WatchStateWire.SavedList(
+                listOf(io.yosemitekids.app.data.SavedListStore.Entry(clip("fav00000001"), clock)), emptyMap()))
+        )
+        val file = JSONObject(BackupFile.wrap(config, clock, "phone",
+            watchState = WatchStateWire.encode(mapOf(ada to phoneKid), legacy = phoneKid)))
+            .put("verdicts", JSONObject().put("x", JSONObject()))
+
+        assertRestored(post("/api/restore", file.toString(), session))
+        assertEquals(listOf(clip("fav00000001").url), lists().videos(ada, HubSavedLists.Which.FAVORITES).map { it.url })
     }
 
     // --- plumbing ---------------------------------------------------------

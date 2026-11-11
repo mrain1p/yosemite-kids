@@ -950,7 +950,10 @@ object SettingsSurface {
                 "point: the day a backup is wanted is the day the box that " +
                 "made it is gone. The hub adds the five-slot version ring a " +
                 "file picker cannot give you, and on either face a restore is " +
-                "a stamped edit rather than a byte copy."),
+                "a stamped edit rather than a byte copy. Every kid's lists and " +
+                "history ride both files on the wire the devices trade " +
+                "(watchState), which either face merges; the hub's alone adds " +
+                "the browser's searches, and only the phone's carries verdicts."),
         SettingsSection("app-update", "App", Page.BACKUP, "UpdateSection",
             emptyList(), Where.PHONE, false,
             "The app self-updates from a release APK; the hub updates by " +

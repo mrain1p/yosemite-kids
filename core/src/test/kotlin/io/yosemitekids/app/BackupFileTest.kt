@@ -65,6 +65,31 @@ class BackupFileTest {
     }
 
     @Test
+    fun theKidsStateIsReadOnlyFromAnEnvelope() {
+        // Written only when given, and read only from an envelope this build
+        // takes: a bare document, another kind, or a newer schema hands back
+        // nothing, so a restore never merges from a file it refused.
+        val state = """{"profilesState":{}}"""
+        val searches = JSONObject().put("ada00001", org.json.JSONArray().put("otter"))
+        val plain = BackupFile.wrap(config, at = 1L, app = "hub")
+        val full = BackupFile.wrap(config, at = 1L, app = "hub", watchState = state, searches = searches)
+        assertFalse(JSONObject(plain).has(BackupFile.WATCH_STATE))
+        assertFalse(JSONObject(plain).has(BackupFile.SEARCHES))
+        assertNull(BackupFile.watchStateIn(plain))
+        assertEquals(JSONObject(state).toString(), BackupFile.watchStateIn(full))
+        assertEquals("otter", BackupFile.searchesIn(full)!!.getJSONArray("ada00001").getString(0))
+        assertEquals(BackupFile.configIn(plain), BackupFile.configIn(full))
+
+        val newer = JSONObject(full).put("schema", BackupFile.SCHEMA + 1).toString()
+        val other = JSONObject(full).put("kind", "something-else").toString()
+        val bare = JSONObject(config).put(BackupFile.WATCH_STATE, JSONObject(state)).toString()
+        listOf(newer, other, bare).forEach {
+            assertNull(BackupFile.watchStateIn(it))
+            assertNull(BackupFile.searchesIn(it))
+        }
+    }
+
+    @Test
     fun aPhoneWrittenEnvelopeIsRead() {
         // What `Backup.export` writes, including the fields the hub does not
         // model: they ride along and are ignored rather than refused.

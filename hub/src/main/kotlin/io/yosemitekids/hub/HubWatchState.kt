@@ -48,9 +48,14 @@ class HubWatchState(
             }.toMap()
         )
 
-    /** Every kid's state, the first kid's also at the top level for an older peer. */
-    fun exportJson(): String {
-        val byKid = kids().associateWith { stateOf(it) }
+    /**
+     * Every kid's state, the first kid's also at the top level for an older
+     * peer. [kids] defaults to the family's; `GET /api/backup` passes the ids
+     * of the document it hands out, which on a hub that cannot read its own
+     * file is an older version's.
+     */
+    fun exportJson(kids: List<String> = kids()): String {
+        val byKid = kids.associateWith { stateOf(it) }
         return WatchStateWire.encode(byKid, legacy = byKid.values.firstOrNull())
     }
 
@@ -59,18 +64,28 @@ class HubWatchState(
      * which the route answers with a 400; a payload naming no kid this family
      * has is merged as nothing, which is still an answer.
      */
-    fun mergeJson(json: String): Boolean {
-        val byKid = WatchStateWire.decode(json) ?: return false
+    fun mergeJson(json: String): Boolean = merge(json) != null
+
+    /**
+     * [mergeJson], answering which of the family's kids the payload brought
+     * anything for, in the family's order: a restore of a backup file names
+     * them to the parent. Null when it is not a payload.
+     */
+    fun merge(json: String): List<String>? {
+        val byKid = WatchStateWire.decode(json) ?: return null
         val known = kids()
+        val touched = mutableSetOf<String>()
         for ((kid, state) in byKid) {
             val target = kid ?: known.firstOrNull() ?: continue
             if (target !in known) continue
             for ((name, list) in state.lists) {
                 val which = HubSavedLists.Which.ofStore(name) ?: continue
                 lists.merge(target, which, list)
+                if (list.entries.isNotEmpty()) touched += target
             }
             history.merge(target, state.history)
+            if (state.history.isNotEmpty()) touched += target
         }
-        return true
+        return known.filter { it in touched }
     }
 }

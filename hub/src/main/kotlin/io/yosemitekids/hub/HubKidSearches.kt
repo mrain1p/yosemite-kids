@@ -36,6 +36,34 @@ class HubKidSearches(dataDir: File) {
 
     fun clear(kid: String): List<String> = update(kid) { emptyList() }
 
+    /**
+     * [kids]' lists for a backup file (`BackupFile.SEARCHES`), or null when
+     * none of them has searched. Only the family's kids: a list left by a
+     * kid since removed is not handed out.
+     */
+    fun export(kids: List<String>): JSONObject? = synchronized(lock) {
+        val out = JSONObject()
+        kids.forEach { kid -> recent(kid).takeIf { it.isNotEmpty() }?.let { out.put(kid, JSONArray(it)) } }
+        out.takeIf { it.length() > 0 }
+    }
+
+    /**
+     * A restored backup's list for [kid], taken only when this hub has none
+     * for that kid. Searches carry no stamps, so there is no merge that
+     * honours a term a child cleared since the backup; filling only an empty
+     * list leaves a list the child is using exactly as it is (one cleared to
+     * nothing is filled, and the console's confirm says so). Each term is bound
+     * as a typed one is, and the list by [RecentSearches]' own rule. True
+     * when it filled anything.
+     */
+    fun fill(kid: String, queries: List<String>): Boolean = synchronized(lock) {
+        if (recent(kid).isNotEmpty()) return false
+        val list = queries.take(RecentSearches.MAX).asReversed().fold(emptyList<String>()) { acc, q ->
+            RecentSearches.add(acc, q.take(HubKidServer.MAX_QUERY_CHARS))
+        }
+        update(kid) { list }.isNotEmpty()
+    }
+
     /** Every kid's list, dropped: a kid removed from the family takes their searches with them. */
     fun forgetKid(kid: String) = synchronized(lock) {
         val root = read()

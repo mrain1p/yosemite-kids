@@ -9,12 +9,14 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.yosemitekids.app.data.BackupFile
 import io.yosemitekids.app.data.CatalogueQueue
+import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.RateWindow
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SyncMeta
 import io.yosemitekids.app.data.WatchStateWire
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
@@ -227,6 +229,13 @@ class HubServer(
 
     /** Bodies are bounded: this faces the LAN, and a config is small. */
     private val maxBody = 1024 * 1024
+
+    /**
+     * A backup file: the settings ([maxBody]) and every kid's lists and
+     * history, which on their own wire may honestly reach
+     * [WatchStateWire.MAX_BODY_BYTES]. Session-gated, like every console route.
+     */
+    private val restoreMaxBody = maxBody + WatchStateWire.MAX_BODY_BYTES
 
     /** Bounded and anchored: the id names a file under the data dir. Same alphabet and length as a device's /index. */
     private val sourceId = Regex("(?:^|&)source=([A-Za-z0-9_-]{1,64})(?:&|$)")
@@ -961,7 +970,21 @@ class HubServer(
                                 "so there is nothing to hand out. Restoring a backup from a phone repairs it."
                         ).toString()
                 )
-                respond(ex, 200, BackupFile.wrap(source.text, now(), "hub", source.versionAt))
+                // The kids of the document handed out, so a stand-in carries
+                // the state of the family it describes. Every kid's lists and
+                // history ride on the devices' own wire; searches are the
+                // hub's one extra (BackupFile.SEARCHES). Up next, enrolments,
+                // browsers.json and AI verdicts never do (HUB.md, Backups).
+                val kids = runCatching { ConfigJson.fromJson(source.text).profiles.map { it.id } }
+                    .getOrDefault(emptyList())
+                respond(
+                    ex, 200,
+                    BackupFile.wrap(
+                        source.text, now(), "hub", source.versionAt,
+                        watchState = kids.takeIf { it.isNotEmpty() }?.let { watchStates.exportJson(it) },
+                        searches = kidSearches.export(kids)
+                    )
+                )
             }
 
             /**
@@ -969,8 +992,10 @@ class HubServer(
              * `HubVersions`' own KDoc for the four separate arguments with the
              * merge a byte restore loses, silently, on the next sync.
              */
-            "/api/restore" -> mutate(ex, allowDegraded = true) { body ->
-                restored(HubVersions.restoreFile(store, WHO, now(), body.toString()))
+            "/api/restore" -> mutate(ex, allowDegraded = true, cap = restoreMaxBody) { body ->
+                val text = body.toString()
+                val outcome = HubVersions.restoreFile(store, WHO, now(), text)
+                restored(outcome).also { reply -> if (outcome != null) restoreKidState(text, reply) }
             }
 
             "/api/channels" -> mutate(ex) { body ->
@@ -1310,6 +1335,33 @@ class HubServer(
     private fun restored(outcome: HubStore.Outcome?): JSONObject =
         JSONObject().put("restored", outcome != null).also { if (outcome?.repaired == true) it.put("repaired", true) }
 
+    /**
+     * The kids' half of a restored file, after its settings landed (so the
+     * kids it names are the family's): lists and history merged through
+     * [HubWatchState.merge], the merge a device's sync runs, so a phone's file
+     * and the hub's own both restore and nothing removed since comes back;
+     * searches filled only for a kid with none ([HubKidSearches.fill]). Only
+     * the family's kids, as on `/watchstate`: a file names folders under
+     * `kid-lists/`. The reply names who got something back, under
+     * `watchState`, absent when nobody did. A phone's `verdicts` are read by
+     * nothing here; the console drops them before posting.
+     */
+    private fun restoreKidState(text: String, reply: JSONObject) {
+        val merged = BackupFile.watchStateIn(text)?.let { watchStates.merge(it) }.orEmpty()
+        val known = runCatching { store.load().profiles.map { it.id } }.getOrDefault(emptyList())
+        val searches = BackupFile.searchesIn(text)
+        val filled = if (searches == null) emptyList() else known.filter { kid ->
+            val arr = searches.optJSONArray(kid) ?: return@filter false
+            kidSearches.fill(kid, (0 until arr.length()).mapNotNull { arr.opt(it) as? String })
+        }
+        if (merged.isNotEmpty() || filled.isNotEmpty()) {
+            reply.put(
+                BackupFile.WATCH_STATE,
+                JSONObject().put("kids", JSONArray(merged)).put("searches", JSONArray(filled))
+            )
+        }
+    }
+
     /** POST-only and body-bounded. A null result from [block] is a 400. */
     private fun mutate(
         ex: HttpExchange,
@@ -1320,6 +1372,8 @@ class HubServer(
          * those would be blocking the way out.
          */
         allowDegraded: Boolean = false,
+        /** The body cap: [maxBody], bar `/api/restore` ([restoreMaxBody]). */
+        cap: Int = maxBody,
         block: (JSONObject) -> JSONObject?
     ) {
         if (ex.requestMethod != "POST") return respond(ex, 405, "no")
@@ -1341,7 +1395,7 @@ class HubServer(
                     .toString()
             )
         }
-        val body = readBody(ex) ?: return respond(ex, 413, "too large")
+        val body = readBody(ex, cap) ?: return respond(ex, 413, "too large")
         val json = runCatching { JSONObject(body) }.getOrNull()
             ?: return respond(ex, 400, JSONObject().put("error", "bad request").toString())
         val result = block(json)
@@ -1719,7 +1773,7 @@ class HubServer(
 
     /**
      * Null when the body is over [cap] — refused rather than read. [maxBody]
-     * for every route but `/watchstate`, which names its own.
+     * for every route but `/watchstate` and `/api/restore`, which name their own.
      */
     private fun readBody(ex: HttpExchange, cap: Int = maxBody): String? {
         val declared = ex.requestHeaders.getFirst("Content-Length")?.toIntOrNull()

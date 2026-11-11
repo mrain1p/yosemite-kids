@@ -36,6 +36,23 @@ object BackupFile {
     const val VERSION_AT = "versionAt"
 
     /**
+     * Every kid's lists and history, on the wire the devices trade
+     * (`WatchStateWire`): a phone writes its own, the hub writes the
+     * browser's (`HubWatchState.exportJson`). One key on both faces, so
+     * either file restored on either face merges into what is there, the
+     * same merge a sync runs, and nothing removed since comes back.
+     */
+    const val WATCH_STATE = "watchState"
+
+    /**
+     * The hub's one field of its own: each kid's recent searches on the
+     * browser, `{kid: [query, ...]}`. They carry no stamps, so a restore
+     * only fills a kid that has none; a phone's searches are its prefs, which
+     * Android's backup carries, and a phone ignores this field.
+     */
+    const val SEARCHES = "searches"
+
+    /**
      * When the settings in a stand-in were taken, or null for an ordinary
      * file. A restore must date a file by this when it is there: a stand-in's
      * `exportedAt` is when it was downloaded, which can be days after the
@@ -59,14 +76,44 @@ object BackupFile {
      * ordinary document. So [SCHEMA] stays 1. A build that dates a file
      * reads it through [versionAt].
      */
-    fun wrap(config: String, at: Long, app: String, versionAt: Long? = null): String = JSONObject()
+    fun wrap(
+        config: String,
+        at: Long,
+        app: String,
+        versionAt: Long? = null,
+        /** [WATCH_STATE], written only when given. */
+        watchState: String? = null,
+        /** [SEARCHES], written only when given. */
+        searches: JSONObject? = null,
+    ): String = JSONObject()
         .put("kind", KIND)
         .put("schema", SCHEMA)
         .put("exportedAt", at)
         .put("app", app)
         .put("config", JSONObject(config))
         .also { root -> versionAt?.let { root.put(VERSION_AT, it) } }
+        .also { root -> watchState?.let { root.put(WATCH_STATE, JSONObject(it)) } }
+        .also { root -> searches?.let { root.put(SEARCHES, it) } }
         .toString(2)
+
+    /** The [WATCH_STATE] inside an envelope [configIn] would take, or null. Never read from a bare document. */
+    fun watchStateIn(text: String): String? = envelope(text)?.optJSONObject(WATCH_STATE)?.toString()
+
+    /** The [SEARCHES] inside an envelope [configIn] would take, or null. */
+    fun searchesIn(text: String): JSONObject? = envelope(text)?.optJSONObject(SEARCHES)
+
+    /**
+     * The root of [text] when it is an envelope of a schema this build
+     * reads, else null. A file from a newer build may hold fields this one
+     * would drop on the way through, so it is refused rather than
+     * half-restored.
+     */
+    private fun envelope(text: String): JSONObject? {
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        val kind = root.optString("kind")
+        if (kind != KIND && kind != LEGACY_KIND) return null
+        return root.takeIf { it.optInt("schema", 0) in 1..SCHEMA }
+    }
 
     /**
      * The settings document inside whatever file a parent just handed us:
@@ -82,12 +129,7 @@ object BackupFile {
     fun configIn(text: String): String? {
         val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
         val kind = root.optString("kind")
-        if (kind == KIND || kind == LEGACY_KIND) {
-            // A file from a newer build may hold fields this one would drop on
-            // the way through, so it is refused rather than half-restored.
-            if (root.optInt("schema", 0) !in 1..SCHEMA) return null
-            return root.optJSONObject("config")?.toString()
-        }
+        if (kind == KIND || kind == LEGACY_KIND) return envelope(text)?.optJSONObject("config")?.toString()
         // `ConfigJson.toJson` writes both of these unconditionally, so their
         // presence is the cheapest honest evidence that this is a config.
         if (root.has("entries") && root.has("limits")) return text

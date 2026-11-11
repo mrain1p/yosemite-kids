@@ -44,7 +44,7 @@ object Backup {
             // Key deliberately absent: a backup file travels (email, cloud
             // drive) and the API key is the one thing that must not.
             .put("config", JSONObject(ConfigJson.toJson(config, includeSecrets = false)))
-            .put("watchState", JSONObject(WatchSync.exportJson(app)))
+            .put(BackupFile.WATCH_STATE, JSONObject(WatchSync.exportJson(app)))
             .put("verdicts", JSONObject(ScreeningStore(app).exportJson(config.ai.rulesVersion)))
             .toString(2)
     }
@@ -124,7 +124,7 @@ object Backup {
         // pressing a button called Restore.
         val configJson = withTombstonesOf(store.load(), root.getJSONObject("config")).toString()
         check(store.saveRaw(configJson)) { "the settings in that file couldn't be read" }
-        root.optJSONObject("watchState")?.let { WatchSync.mergeJson(app, it.toString()) }
+        root.optJSONObject(BackupFile.WATCH_STATE)?.let { WatchSync.mergeJson(app, it.toString()) }
         root.optJSONObject("verdicts")?.let { verdicts ->
             val version = ConfigStore(app).load().ai.rulesVersion
             ScreeningStore(app).importJson(verdicts.toString(), version)

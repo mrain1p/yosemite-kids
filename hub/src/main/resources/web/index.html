@@ -4251,12 +4251,39 @@
    * since wins its unit straight back and the parent watches the restore undo
    * itself with nothing reporting it.
    */
+  /**
+   * Who a restore brought lists and history back for, said on the card after
+   * the page redraws (a restore re-renders everything from /api/state).
+   * Kept for the visit, like the hub's own "repaired" line.
+   */
+  var restoredKidsNote = "";
+
+  /** The names a backup file gives its kids' ids, from the settings inside it. */
+  function kidNames(doc, ids) {
+    var cfg = doc && typeof doc.config === "object" && doc.config ? doc.config : doc;
+    var byId = {};
+    ((cfg && cfg.profiles) || []).forEach(function (p) { if (p && p.id) byId[p.id] = p.name || p.id; });
+    return ids.map(function (id) { return byId[id] || "a kid"; });
+  }
+
+  /** "Ada", "Ada and Leo", "Ada, Leo and Sam". */
+  function andList(names) {
+    if (names.length < 2) return names.join("");
+    return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  }
+
   function cardBackupFile() {
     var c = card(
       "Backup",
-      "Every setting on this hub, as one file. Keep it somewhere that is not " +
-      "this box — it is what a phone restores from if the hub is ever gone."
+      "Every setting on this hub, and each kid's browser favorites, watch later, " +
+      "hearted channels, history and searches, as one file. Keep it somewhere that " +
+      "is not this box — it is what a phone restores from if the hub is ever gone."
     );
+    var notIn = el("div", "sub",
+      "Not in the file: the hub password and the devices that joined (each joins " +
+      "again), AI verdicts (screened again), Up next, and the search index (rebuilt).");
+    notIn.style.marginBottom = "12px";
+    c.appendChild(notIn);
     var err = el("p", "error");
     // Said only when the file handed out is the last version the hub could
     // read rather than what it last held: the parent keeps the file, and
@@ -4330,9 +4357,9 @@
       err.textContent = "";
       var chosen = file.files && file.files[0];
       if (!chosen) return;
-      // The hub refuses a body over a megabyte, and a config is a few tens of
-      // kilobytes. Saying so here beats a 413 the page would have to guess at.
-      if (chosen.size > 900000) {
+      // A phone's file can be large (its AI verdicts, which are dropped
+      // below); this only stops a file that cannot be a backup at all.
+      if (chosen.size > 64000000) {
         err.textContent = "That file is far too big to be a Yosemite Kids backup.";
         file.value = "";
         return;
@@ -4350,6 +4377,31 @@
           err.textContent = "That file is not a Yosemite Kids backup.";
           return;
         }
+        // A phone's own AI verdicts: the hub keeps its own and reads none from
+        // a file, and they are most of a phone file's size. Every kid's lists
+        // and history (watchState) stay: the hub merges them, as a sync would.
+        delete doc.verdicts;
+        // The hub reads a backup up to its settings' cap plus the watch-state
+        // wire's (5 MB). Saying so here beats a 413 the page would guess at.
+        if (new Blob([JSON.stringify(doc)]).size > 5 * 1024 * 1024) {
+          err.textContent = "That file is far too big to be a Yosemite Kids backup.";
+          return;
+        }
+        // Only the kids the file holds something for: every kid has an entry.
+        var byKid = doc.watchState && doc.watchState.profilesState &&
+          typeof doc.watchState.profilesState === "object" ? doc.watchState.profilesState : {};
+        var stateKids = Object.keys(byKid).filter(function (id) {
+          var k = byKid[id] || {};
+          return ["watchlist", "watchLater", "channels"].some(function (key) {
+            return k[key] instanceof Array && k[key].length > 0;
+          }) || (k.history && typeof k.history === "object" && Object.keys(k.history).length > 0);
+        });
+        var kidState = stateKids.length
+          ? "It also holds favorites, watch later, hearted channels and history for " +
+            andList(kidNames(doc, stateKids)) + ". Those are merged with what is here, so " +
+            "nothing removed since comes back; a kid's browser searches are filled in " +
+            "only where this hub has none.\n\n"
+          : "";
         // A stand-in a hub handed out while it could not read its own file
         // says when its settings were taken (BackupFile.versionAt). The
         // phone's restore dialog dates it the same way, so neither face calls
@@ -4361,15 +4413,23 @@
           : "";
         if (!window.confirm(
           "Restore every setting on this hub from " + chosen.name + "?\n\n" + standIn +
+          kidState +
           "Channels, kids, rules and blocked times are replaced, here and then " +
           "on every device. The version history below keeps what is there now."
         )) return;
+        restoredKidsNote = "";
         api("/api/restore", doc).then(function (r) {
           if (!r.restored) {
             err.textContent = "That file is not a Yosemite Kids backup — nothing was changed.";
             return;
           }
           if (r.repaired) $("repaired").hidden = false;
+          var back = r.watchState && r.watchState.kids ? r.watchState.kids : [];
+          if (back.length) {
+            var names = kidNames(doc, back).map(function (n) { return n + "'s"; });
+            restoredKidsNote = "Also brought back: " + andList(names) +
+              " favorites, watch later and history.";
+          }
           flashSaved();
           return refresh();
         }).catch(function () { err.textContent = "The hub would not take that file."; });
@@ -4377,6 +4437,7 @@
       reader.readAsText(chosen);
     };
     restore.appendChild(file);
+    if (restoredKidsNote) restore.appendChild(el("p", "sub", restoredKidsNote));
     restore.appendChild(err);
     c.appendChild(restore);
     return c;
