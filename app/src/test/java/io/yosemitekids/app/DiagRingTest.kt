@@ -50,4 +50,22 @@ class DiagRingTest {
         assertEquals(emptyList<Diag.Entry>(), Diag.Ring.parse("not json"))
         assertEquals(1, Diag.Ring.parse(Diag.Ring.append("not json", "warn", "fresh", 1L)).size)
     }
+
+    @Test
+    fun `the parent's list says a repeated message once with a count, and forgets the old`() {
+        val day = 24L * 60 * 60 * 1000
+        val now = 100 * day
+        val bad = "config.json exists but does not parse"
+        val entries = listOf(
+            Diag.Entry(now - 40 * day, "e", "ancient"),
+            Diag.Entry(now - 3 * day, "e", bad),
+            Diag.Entry(now - 2 * day, "w", "slow hub"),
+            Diag.Entry(now - day, "e", bad),
+            Diag.Entry(now - day, "i", "info never shows")
+        )
+        val t = Diag.troubles(entries, now)
+        assertEquals(listOf(bad, "slow hub"), t.map { it.latest.message })
+        assertEquals(2, t.first().times)
+        assertEquals(now - day, t.first().latest.at)
+    }
 }

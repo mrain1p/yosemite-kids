@@ -1791,9 +1791,9 @@ private fun AdminScreen(
                             )
                             Spacer(Modifier.height(9.dp))
                             val trouble = remember(currentHash) {
-                                io.yosemitekids.app.data.Diag.entries()
-                                    .filter { it.level != "i" }
-                                    .takeLast(5).reversed()
+                                io.yosemitekids.app.data.Diag.troubles(
+                                    io.yosemitekids.app.data.Diag.entries(), System.currentTimeMillis()
+                                )
                             }
                             if (trouble.isEmpty()) {
                                 Text(
@@ -1801,11 +1801,15 @@ private fun AdminScreen(
                                     fontSize = 12.5.sp, lineHeight = 19.sp,
                                     color = SettingsTextSecondary
                                 )
-                            } else trouble.forEachIndexed { i, entry ->
+                            } else trouble.forEachIndexed { i, t ->
+                                val entry = t.latest
                                 if (i > 0) Spacer(Modifier.height(7.dp))
                                 Text(
                                     buildAnnotatedString {
                                         append(entry.message)
+                                        if (t.times > 1) {
+                                            withStyle(SpanStyle(color = SettingsPlaceholder)) { append("  ·  ${t.times} times") }
+                                        }
                                         changeAge(entry.at)?.let { age ->
                                             withStyle(SpanStyle(color = SettingsPlaceholder)) {
                                                 append("  ·  $age")

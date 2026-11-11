@@ -113,6 +113,29 @@ object Diag {
 
     data class Entry(val at: Long, val level: String, val message: String)
 
+    /** One line of the parent's "What went wrong": the latest of a message, and how many times it came. */
+    data class Trouble(val latest: Entry, val times: Int)
+
+    /**
+     * Warnings and errors for a parent to read: the same message said once
+     * with a count, newest first, nothing older than [maxAgeMs], at most
+     * [limit]. The card listed the ring verbatim, so one unparsable config
+     * read four times was four identical rows of a developer's exception,
+     * the newest of them a month old. The ring itself is untouched: the hub
+     * still gets every entry.
+     */
+    fun troubles(
+        entries: List<Entry>,
+        now: Long,
+        maxAgeMs: Long = 14L * 24 * 60 * 60 * 1000,
+        limit: Int = 5
+    ): List<Trouble> =
+        entries.filter { it.level != "i" && now - it.at <= maxAgeMs }
+            .groupBy { it.message }
+            .map { (_, same) -> Trouble(same.maxBy { it.at }, same.size) }
+            .sortedByDescending { it.latest.at }
+            .take(limit)
+
     /**
      * The pure half: a JSON array in, a JSON array out, no Android. Kept
      * separate so the cap, the ordering and the report's shape have tests
