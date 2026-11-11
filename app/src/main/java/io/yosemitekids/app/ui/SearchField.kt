@@ -38,13 +38,14 @@ internal fun SearchField(
      * system keyboard raises with the remote's mic the moment the field is
      * focused, and the design draws no keyboard of its own for that reason.
      */
-    autoFocus: Boolean = false
+    autoFocus: Boolean = false,
+    formFactor: FormFactor = LocalFormFactor.current
 ) {
     var field by remember(initial) { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     val query = field.text
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val isTv = LocalFormFactor.current.isTv
+    val isTv = formFactor.isTv
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     androidx.compose.runtime.LaunchedEffect(autoFocus) {
         if (autoFocus) {

@@ -1190,12 +1190,13 @@ internal fun LazyGridScope.channelVideosHeader(
     onWatched: (() -> Unit)?,
     filter: String,
     onFilter: ((String) -> Unit)?,
-    title: String = "Videos"
+    title: String = "Videos",
+    isTv: Boolean = false
 ) {
     // One item: the rule, the heading and the chips are one shelf's head, and
     // a television settles them as one (TvShelfUnit).
     item(key = "all:head", span = { GridItemSpan(maxLineSpan) }) {
-        TvShelfUnit(spacing = channelShelfGap(LocalFormFactor.current.isTv)) {
+        TvShelfUnit(spacing = channelShelfGap(isTv)) {
             ShelfRule()
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.weight(1f)) { ShelfHeader(title, count) }

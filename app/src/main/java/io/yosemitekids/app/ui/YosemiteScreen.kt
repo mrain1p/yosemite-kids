@@ -946,7 +946,8 @@ fun YosemiteScreen(
                                     watched = s.channelWatched.size,
                                     onWatched = vm::openChannelWatched,
                                     filter = s.channelFilter,
-                                    onFilter = vm::setChannelFilter
+                                    onFilter = vm::setChannelFilter,
+                                    isTv = isTv
                                 )
                             }
                             block

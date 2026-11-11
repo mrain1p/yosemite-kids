@@ -130,8 +130,13 @@ internal class TvRowSnap(private val leadPx: Float, private val gapPx: Float) : 
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TvWholeTileRow(gap: Dp, lead: Dp = TV_FOCUS_EDGE, content: @Composable () -> Unit) {
-    if (!LocalFormFactor.current.isTv) {
+internal fun TvWholeTileRow(
+    gap: Dp,
+    lead: Dp = TV_FOCUS_EDGE,
+    formFactor: FormFactor = LocalFormFactor.current,
+    content: @Composable () -> Unit
+) {
+    if (!formFactor.isTv) {
         content()
         return
     }

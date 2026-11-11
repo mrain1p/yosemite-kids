@@ -160,6 +160,14 @@ internal fun TvNavRail(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            // Left from the page lands on the page the kid is on, not on
+            // whichever item happens to sit level with the focused row: from
+            // the Videos grid that was Search, and OK then opened it. Applies
+            // to the focus group below, the next focus target in the chain.
+            .focusProperties {
+                @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                enter = { current?.let { requesters[it] } ?: FocusRequester.Default }
+            }
             // ORDER IS LOAD-BEARING: onFocusChanged only observes focus
             // targets that come AFTER it in the chain, so the group it is
             // watching has to follow it. Written the other way round the rail
@@ -167,13 +175,6 @@ internal fun TvNavRail(
             // simply never collapses — which reads as a design deviation
             // rather than as the bug it is. Same order as FocusHighlight.kt.
             .onFocusChanged { onFocusChange(it.hasFocus) }
-            // Left from the page lands on the page the kid is on, not on
-            // whichever item happens to sit level with the focused row: from
-            // the Videos grid that was Search, and OK then opened it.
-            .focusProperties {
-                @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-                enter = { current?.let { requesters[it] } ?: FocusRequester.Default }
-            }
             .focusGroup()
             .width(width)
             .fillMaxHeight()

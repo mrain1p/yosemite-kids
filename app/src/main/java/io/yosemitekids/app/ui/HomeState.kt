@@ -353,3 +353,17 @@ internal fun suggestionsFor(
 
 /** How far back suggestions look. Beyond this the recency weight is noise anyway. */
 internal const val SUGGEST_HISTORY_DEPTH = KidHome.SUGGEST_HISTORY_DEPTH
+
+/**
+ * The art a video card draws beside its channel's name, keyed by the name the
+ * card has: the source's own (the parent's label, or YouTube's when there is
+ * none) and, for a channel the parent relabelled, YouTube's name for it too.
+ * Cards carry YouTube's name, so "Storytime with Ryan & Craig" drew a grey
+ * "R" on every card of a channel whose tile showed its photo. A label wins
+ * where the two names collide.
+ */
+internal fun channelAvatars(sources: List<Source>, youTubeNames: Map<String, String>): Map<String, String?> {
+    val byLabel = sources.associate { it.name to it.avatarUrl }
+    val byYouTube = sources.mapNotNull { s -> youTubeNames[s.id]?.let { it to s.avatarUrl } }.toMap()
+    return byYouTube + byLabel
+}
