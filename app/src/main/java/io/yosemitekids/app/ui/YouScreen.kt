@@ -148,7 +148,7 @@ internal fun YouScreen(
                 }
                 return@item
             }
-            Column(Modifier.padding(horizontal = 8.dp)) {
+            Column(Modifier.padding(horizontal = shelfGutter())) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     // The kid's name is the page title, and the avatar lives in
                     // the top right exactly where it does on every other page.

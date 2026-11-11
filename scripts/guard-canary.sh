@@ -313,6 +313,8 @@ HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
 REORDER=app/src/main/java/io/yosemitekids/app/ui/Reorder.kt
 RAIL=app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt
+SCREEN=app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt
+CHANSHELF=app/src/main/java/io/yosemitekids/app/ui/ChannelShelves.kt
 WATCHSYNC=app/src/main/java/io/yosemitekids/app/data/WatchSync.kt
 
 echo "== breaking things on purpose, one at a time"
@@ -1174,6 +1176,10 @@ canary 108 "$BACKUPKT" \
   "a device writing config.json through its DeviceStores row, past ConfigFile" \
   "opens config.json through DeviceStores.CONFIG" \
   'sed -i "\$a private fun canaryConfig(c: android.content.Context) = DeviceStores.CONFIG.file(c).writeAtomically(\"{}\")" "$BACKUPKT"'
+
+# A ten-foot page edge spelled as a bare number again: the way a 40 dp edge
+# and 20 dp top and bottom sat inside the overscan band with nobody deciding.
+canary 103 "$SCREEN"   "a ten-foot page edge spelled as a bare number"   "spelled as a number"   'sed -i "s/end = if (phone) 12.dp else TV_PAGE_GUTTER/end = if (phone) 12.dp else 40.dp/" "$SCREEN"'
 
 echo
 if [ "$failed" -gt 0 ]; then

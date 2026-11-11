@@ -78,20 +78,30 @@ object DeviceShape {
 val LocalFormFactor = staticCompositionLocalOf { DeviceShape.current }
 
 /**
- * The floor under every ten-foot page gutter.
+ * The television's safe band, across: five per cent of a 960 x 540 dp panel
+ * on each side may be off the glass on a set that overscans, and the family
+ * that owns that set has no way to say so. This is the handoff's own "64px" on
+ * its 1280-wide frames (`tvUnits(64f)`).
  *
- * Five per cent of a television panel is safe area and televisions overscan:
- * a page drawn closer to the edge than this loses its first column on somebody's
- * set, and the family that owns that set has no way to say so. 44 review pixels
- * of the handoff's 1280-wide TV frame, in the dp a 960 dp panel measures them in.
- *
- * Stated as a value rather than a comment because [TV_PAGE_GUTTER] is the number
- * that has to clear it, and `ChannelsScreenTest` says so.
+ * It held 33 dp until now, which was the handoff's 720p figure (3.4 per cent
+ * of 960), and the rail was drawn 10.5 dp from the edge regardless. A surface
+ * may run under the band; words, marks and anything the remote lands on may
+ * not. Guard 103 holds the wiring, `ChannelsScreenTest` the arithmetic.
  */
-val TV_SAFE_GUTTER = 33.dp
+val TV_SAFE_H = 48.dp
+
+/** The safe band down: five per cent of a 540 dp panel's height. See [TV_SAFE_H]. */
+val TV_SAFE_V = 27.dp
 
 /**
- * The inset every kid-facing page gets from the screen host on a television —
- * the one place the ten-foot margin is decided, so no screen has to remember it.
+ * The inset every kid-facing page gets from the screen host on a television's
+ * free edge — the one place the ten-foot margin is decided, so no screen has
+ * to remember it. It is the safe band itself.
  */
-val TV_PAGE_GUTTER = 40.dp
+val TV_PAGE_GUTTER = TV_SAFE_H
+
+/**
+ * The gap between the rail and the page beside it: room for a focused tile's
+ * lift and ring. The rail itself is the band on that side.
+ */
+val TV_BESIDE_RAIL = 20.dp

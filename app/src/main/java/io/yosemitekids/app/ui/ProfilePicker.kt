@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.yosemitekids.app.data.DeviceLocks
 import io.yosemitekids.app.data.GuessLock
@@ -123,7 +127,8 @@ fun WhosWatchingScreen(
     profiles: List<Profile>,
     remainingMinutes: Map<String, Int?>,
     onOpenSettings: () -> Unit,
-    onPicked: (Profile) -> Unit
+    onPicked: (Profile) -> Unit,
+    formFactor: FormFactor = LocalFormFactor.current
 ) {
     // The device is being handed to a child, perhaps another one: a video
     // still floating in its corner window ends here.
@@ -177,6 +182,7 @@ fun WhosWatchingScreen(
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
 
     Surface(Modifier.fillMaxSize()) {
+      Box(Modifier.fillMaxSize()) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -234,19 +240,77 @@ fun WhosWatchingScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(40.dp))
-            // Still gated by the parent check inside — this is a doorway, not a hole.
-            TextButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.tvFocusHighlight()
-            ) {
-                Text(
-                    "Parent settings",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
         }
+        // In the corner, off the child's path: nothing under the kids, so the
+        // remote's Down from a kid lands nowhere, and Up reaches the door.
+        ParentDoor(
+            onOpenSettings,
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(
+                    end = if (formFactor.isTv) TV_SAFE_H else 8.dp,
+                    top = if (formFactor.isTv) TV_SAFE_V else 8.dp
+                ),
+            formFactor
+        )
+      }
+    }
+}
+
+/**
+ * The picker's door to a parent's settings: a gear with a lock badge and a
+ * small "Parents", in the top corner on both faces.
+ *
+ * On the phone a tap opens it and the parent PIN is behind it. On the
+ * television the settings screen has no PIN (Settings.kt, `isTv ->
+ * Stage.Editor`, kept ungated on purpose), so the door is out of the row's
+ * d-pad path and opens only on a held OK ([dpadLongPress]); a short press
+ * does nothing, and the door says "Hold OK for parent settings" while the
+ * remote is on it. A child who wanders onto it does not land on the QR and the
+ * Update button. KidSurface "picker" records the difference.
+ */
+@Composable
+private fun ParentDoor(onOpen: () -> Unit, modifier: Modifier, formFactor: FormFactor) {
+    var focused by remember { mutableStateOf(false) }
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .then(
+                if (formFactor.isTv) Modifier
+                    .tvFocusHighlight(cornerRadius = 24.dp) { focused = it }
+                    .dpadLongPress(onOpen)
+                    .clip(shape)
+                    .focusable()
+                    .semantics(mergeDescendants = true) { contentDescription = "Parent settings, hold OK" }
+                else Modifier
+                    .clip(shape)
+                    .clickable(onClickLabel = "Parent settings", onClick = onOpen)
+                    .semantics(mergeDescendants = true) { contentDescription = "Parent settings" }
+            )
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Box {
+            Icon(YosemiteIcons.Settings, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+            Icon(
+                YosemiteIcons.Lock,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier
+                    .size(12.dp)
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 3.dp, y = 3.dp)
+                    .background(MaterialTheme.colorScheme.surface, CircleShape)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (formFactor.isTv && focused) "Hold OK for parent settings" else "Parents",
+            style = MaterialTheme.typography.labelSmall,
+            color = tint
+        )
     }
 }
 

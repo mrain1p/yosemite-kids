@@ -278,10 +278,17 @@ object KidSurface {
                 "direction code (and offers the password after), because the code is a remote's " +
                 "gesture and a tablet has a keyboard. The " +
                 "faces are the system's emoji, where the APK bundles its own art for the avatars: " +
-                "a browser has only the fonts the device ships.",
+                "a browser has only the fonts the device ships. The door to a parent's settings is " +
+                "a corner gear with a lock badge and \"Parents\" on the phone and the television " +
+                "(ParentDoor), and absent from the browser on purpose: the console is another origin " +
+                "(guard 58), and a child's tablet carries no door to it.",
             tvWhy = "The same row at ten feet, first focus on the first kid; the picked face is the " +
                 "focused one, ringed by the focus highlight at the width the browser's picked ring " +
-                "draws (KidGeometry.PICKER_RING)."
+                "draws (KidGeometry.PICKER_RING). The door is the same corner gear, above the row " +
+                "rather than under it, so the remote's Down from a kid lands nowhere and Up reaches " +
+                "it. It opens on a held OK, not a press, because the television's settings screen " +
+                "has no PIN (Settings.kt, isTv -> Stage.Editor) and a child who wanders onto it must " +
+                "not land on the QR and the Update button."
         ),
         KidSurfaceDef(
             id = "home",

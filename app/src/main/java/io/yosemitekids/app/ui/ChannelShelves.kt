@@ -346,9 +346,10 @@ private fun TvChannelsGrid(
         columns = GridCells.Fixed(TV_CHANNEL_COLUMNS),
         horizontalArrangement = Arrangement.spacedBy(metrics.gap),
         verticalArrangement = Arrangement.spacedBy(metrics.gap),
-        // Room for the focus ring, which is thicker than a phone's press state
-        // and would otherwise be clipped by the grid's own bounds.
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        // Room for the focus ring and lift, which reach tvFocusOverflow() past
+        // a tile and would otherwise be clipped by the grid's own bounds: at
+        // 4 dp the first column lost the "S" of "Surprise me" (tv-06).
+        contentPadding = PaddingValues(horizontal = TV_FOCUS_EDGE, vertical = 8.dp),
         modifier = Modifier.fillMaxSize().dpadHeldScrollThrottle()
     ) {
         // Sort chips above everything, not sticky: a d-pad has no "scroll back
@@ -362,7 +363,7 @@ private fun TvChannelsGrid(
                 ShelfHeader("Pinned", state.pinned.size)
             }
             item(key = "pinned", span = { GridItemSpan(maxLineSpan) }) {
-                PinnedSourceRail(state.pinned, metrics, onOpen)
+                PinnedSourceRail(state.pinned, metrics, onOpen, edge = TV_FOCUS_EDGE)
             }
             item(key = "pinned-rule", span = { GridItemSpan(maxLineSpan) }) { ShelfRule() }
         }
@@ -776,12 +777,20 @@ private fun SurpriseCell(
 private fun PinnedSourceRail(
     items: List<PinnedItem<Source>>,
     metrics: ChannelMetrics,
-    onOpen: (Source) -> Unit
+    onOpen: (Source) -> Unit,
+    /**
+     * The padding of the grid it sits in, if any: the rail reaches past it to
+     * the grid's clip, so its first tile lines up with the cells below and its
+     * ring is not cut ([bleedHorizontally]).
+     */
+    edge: Dp = 0.dp
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(metrics.gap),
-        contentPadding = PaddingValues(horizontal = shelfGutter(), vertical = 6.dp),
-        modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
+        contentPadding = PaddingValues(horizontal = if (edge > 0.dp) edge else shelfGutter(), vertical = 6.dp),
+        modifier = Modifier
+            .then(if (edge > 0.dp) Modifier.bleedHorizontally(edge) else Modifier)
+            .dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
     ) {
         items(items.size, key = { items[it].source.id }) { i ->
             PinnedSourceTile(items[i], metrics, onOpen)

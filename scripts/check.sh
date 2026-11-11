@@ -4191,6 +4191,58 @@ $cf_row"
   guard_fail "config.json is reached past its one core:$cf_miss
 Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
 
+# 103. Nothing on a television is drawn inside the overscan band.
+#     Five per cent of a panel on every side may be off the glass on a set
+#     that overscans, and the family that owns it has no way to say so: on a
+#     960 x 540 dp panel that is 48 dp across and 27 dp down - TV_SAFE_H and
+#     TV_SAFE_V in FormFactor.kt, held to the arithmetic by ChannelsScreenTest.
+#     The rule was written before as a 33 dp TV_SAFE_GUTTER (the handoff's
+#     720p figure, 3.4 per cent) and the rail was drawn 10.5 dp from the left
+#     edge regardless: on such a set the collapsed rail's icons are not on the
+#     screen at all (build/shots/tv-02, measured). A surface may run to the
+#     edge; marks, words and anything the remote lands on may not. Screens
+#     hosted elsewhere and centred (the settings QR, the PIN pads, the end
+#     card) are never near an edge; one anchored to an edge names these.
+tvff=app/src/main/java/io/yosemitekids/app/ui/FormFactor.kt
+for decl in "val TV_SAFE_H" "val TV_SAFE_V"; do
+  grep -q "$decl" "$tvff" ||
+    guard_fail "$tvff no longer declares $decl; guard 103 is blind. The television's safe band is decided there, once."
+done
+#     (a) THE PAGE HOST. Each inset names a TV_ constant on the television,
+#         never a number - which is how a 40 dp right edge and 20 dp top and
+#         bottom sat inside the band with nobody deciding it.
+tvhost=app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt
+for side in start end top bottom; do
+  line=$(grep -E "^[[:space:]]*$side = if \(phone\)" "$tvhost" | head -1 || true)
+  if [ -z "$line" ]; then
+    guard_fail "guard 103 found no '$side = if (phone)' page inset in $tvhost; it is blind. The ten-foot page's margins are decided there."
+  fi
+  tvarm=${line#*else }
+  { grep -qE "TV_[A-Z_]+" <<<"$tvarm" && ! grep -qE "[0-9]\.?[0-9]*\.dp" <<<"$tvarm"; } ||
+    guard_fail "the television page's $side inset is spelled as a number in $tvhost:
+$line
+Name it from FormFactor.kt (TV_PAGE_GUTTER, TV_BESIDE_RAIL, TV_SAFE_V) so the safe band is decided in one place."
+done
+#     (b) THE RAIL. Its surface runs to the edge; its mark, stops and time card
+#         start inside the band.
+tvrail=app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt
+for want in "start = TV_SAFE_H" "top = TV_SAFE_V" "bottom = TV_SAFE_V"; do
+  grep -qF "$want" "$tvrail" ||
+    guard_fail "TvNavRail.kt no longer insets the rail's contents with '$want'. On a set that overscans, a rail drawn closer than that has its mark and its stops off the glass."
+done
+#     (c) THE PLAYER'S CHROME and (d) THE PICKER'S DOOR - the other things a
+#         television anchors to an edge.
+tvplayer=app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt
+grep -qE "val edge = if \(isTv\) TV_SAFE_H" "$tvplayer" ||
+  guard_fail "the player's chrome no longer takes its side margin from TV_SAFE_H on a television (val edge in $tvplayer)."
+[ "$(grep -cE "vertical = if \(isTv\) TV_SAFE_V" "$tvplayer" || true)" -ge 2 ] ||
+  guard_fail "the player's top and bottom chrome rows no longer take their vertical margin from TV_SAFE_V on a television ($tvplayer)."
+{ grep -qE "end = if \(isTv\) TV_SAFE_H" "$tvplayer" && grep -qE "top = if \(isTv\) TV_SAFE_V" "$tvplayer"; } ||
+  guard_fail "the player's countdown chip no longer sits inside the safe band on a television ($tvplayer)."
+tvpicker=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
+{ grep -qE "end = if \(formFactor\.isTv\) TV_SAFE_H" "$tvpicker" && grep -qE "top = if \(formFactor\.isTv\) TV_SAFE_V" "$tvpicker"; } ||
+  guard_fail "the picker's door to parent settings no longer sits inside the safe band on a television ($tvpicker)."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

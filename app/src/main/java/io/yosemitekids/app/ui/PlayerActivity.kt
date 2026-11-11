@@ -1334,8 +1334,8 @@ class PlayerActivity : ComponentActivity() {
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(
-                            end = if (isTv) tvUnits(44f) else 16.dp,
-                            top = if (isTv) tvUnits(28f) else 64.dp
+                            end = if (isTv) TV_SAFE_H else 16.dp,
+                            top = if (isTv) TV_SAFE_V else 64.dp
                         )
                 )
             }
@@ -4085,7 +4085,7 @@ private fun BoxScope.PlayerControlsOverlay(
         }
     }
 
-    val edge = if (isTv) 32.dp else if (compact) 8.dp else 16.dp
+    val edge = if (isTv) TV_SAFE_H else if (compact) 8.dp else 16.dp
     val tokens = kidTokens
     val onArtwork = tokens.onArtwork
     val ink = tokens.inkOnArtworkFill()
@@ -4124,7 +4124,7 @@ private fun BoxScope.PlayerControlsOverlay(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
-                    .padding(horizontal = edge, vertical = if (isTv) 24.dp else if (compact) 2.dp else 10.dp)
+                    .padding(horizontal = edge, vertical = if (isTv) TV_SAFE_V else if (compact) 2.dp else 10.dp)
             ) {
                 if (!isTv) {
                     androidx.compose.material3.IconButton(
@@ -4309,7 +4309,7 @@ private fun BoxScope.PlayerControlsOverlay(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = edge, vertical = if (isTv) 20.dp else if (compact) 0.dp else 8.dp)
+                    .padding(horizontal = edge, vertical = if (isTv) TV_SAFE_V else if (compact) 0.dp else 8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

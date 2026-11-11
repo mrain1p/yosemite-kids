@@ -233,7 +233,7 @@ internal fun LazyGridScope.playlistRowPending(isTv: Boolean) {
 private fun RowSkeleton(count: Int, width: androidx.compose.ui.unit.Dp, isTv: Boolean) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+        modifier = Modifier.padding(horizontal = if (isTv) 0.dp else 4.dp, vertical = 6.dp)
     ) {
         repeat(count) {
             SkeletonCard(Modifier.width(width))
@@ -267,8 +267,13 @@ private fun VideoShelfRow(
     ) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-            modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
+            // On a television the row reaches the grid's own clip and insets
+            // its tiles by the focus edge, so the first tile lines up with the
+            // grid's cells and its ring is not cut by a 4 dp inset.
+            contentPadding = PaddingValues(horizontal = if (isTv) TV_FOCUS_EDGE else 4.dp, vertical = 6.dp),
+            modifier = Modifier
+                .then(if (isTv) Modifier.bleedHorizontally(TV_FOCUS_EDGE) else Modifier)
+                .dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
         ) {
             items(items.size, key = { items[it].video.url }) { i ->
                 val item = items[i]
@@ -299,8 +304,11 @@ private fun PlaylistsRow(
         ) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
+                // The same reach as VideoShelfRow's on a television.
+                contentPadding = PaddingValues(horizontal = if (isTv) TV_FOCUS_EDGE else 4.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .then(if (isTv) Modifier.bleedHorizontally(TV_FOCUS_EDGE) else Modifier)
+                    .dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
             ) {
                 items(playlists.size, key = { playlists[it].id }) { i ->
                     PlaylistChip(playlists[i], width = if (isTv) 200.dp else 132.dp) {

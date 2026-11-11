@@ -110,41 +110,35 @@ internal data class HomeMetrics(
     val heroHeight: Dp,
     val heroGap: Dp,
     /** The play circle on a hero card. */
-    val heroPlay: Dp,
-    /** The page gutter. On a television this may never drop below 33 dp: 5% of
-     *  the panel is safe area, and televisions overscan. */
-    val gutter: Dp
+    val heroPlay: Dp
 )
 
 /**
  * The gutter for the face in front of the kid.
  *
  * The phone's is [PhoneGutter], shared with the top bar so a shelf heading
- * lines up with the page title above it. The television keeps the 8 dp its
- * rails have always had: [HomeMetrics.gutter] says a TV gutter may never drop
- * below 33 dp because panels overscan, and the ten-foot page does not honour
- * that today — its header and its headings are drawn flush to the panel edge.
- * That is a pre-existing bug with a visible fix, and it is deliberately not
- * fixed here, because nothing in this change can be checked against a real
- * television and a wrong answer there is a wrong answer on every family's TV.
+ * lines up with the page title above it. On a television it is
+ * [TV_FOCUS_EDGE]: the room a focused tile's lift and ring need inside the
+ * row that clips it. The panel's own safe band is not this gutter's job — the
+ * page host already stands inside it (TV_SAFE_H / TV_SAFE_V in FormFactor.kt).
  */
 @Composable
 internal fun shelfGutter(formFactor: FormFactor = LocalFormFactor.current): Dp =
-    if (formFactor.isTv) 8.dp else PhoneGutter
+    if (formFactor.isTv) TV_FOCUS_EDGE else PhoneGutter
 
 internal fun homeMetrics(formFactor: FormFactor): HomeMetrics =
     if (formFactor.isTv) HomeMetrics(
         channelArt = 93.dp, channelColumn = 98.dp, newDot = 15.dp,
         railCard = 188.dp,
-        heroWidth = 258.dp, heroHeight = 146.dp, heroGap = 15.dp, heroPlay = 40.dp,
-        gutter = 33.dp
+        // Three weighted cards beside the band rail: the handoff's 258 assumed
+        // a page 46 dp wider than the safe band leaves (TvNavRailTest).
+        heroWidth = 244.dp, heroHeight = 146.dp, heroGap = 15.dp, heroPlay = 40.dp
     ) else HomeMetrics(
         channelArt = 68.dp, channelColumn = 74.dp, newDot = 14.dp,
         railCard = 176.dp,
         // The circle is KidGeometry's, the size the browser's play disc reads:
         // on both it plays the channel's newest video, so it is one object.
-        heroWidth = 348.dp, heroHeight = 176.dp, heroGap = 12.dp, heroPlay = KidGeometry.HERO_PLAY.dp,
-        gutter = 16.dp
+        heroWidth = 348.dp, heroHeight = 176.dp, heroGap = 12.dp, heroPlay = KidGeometry.HERO_PLAY.dp
     )
 
 /** Everything a shelf can ask the home to do. One bundle, because the walk
@@ -463,11 +457,11 @@ private class ColumnPage(
     override val metrics: HomeMetrics,
     private val feedColumns: Int
 ) : HomePage {
-    // No gutter on either: the ten-foot page draws its header and headings
-    // flush to the panel edge today, and shelfGutter() says why that is left
-    // alone rather than corrected blind.
+    // The page host already stands inside the panel's safe band; a block pays
+    // only shelfGutter(), the focus edge, so headings line up with the first
+    // card of the rail under them, as GridPage's do on the phone.
     override fun block(key: String, content: @Composable () -> Unit) =
-        scope.item(key = key) { content() }
+        scope.item(key = key) { Box(Modifier.padding(horizontal = shelfGutter())) { content() } }
 
     override fun bleed(key: String, content: @Composable () -> Unit) =
         scope.item(key = key) { content() }
@@ -487,7 +481,7 @@ private class ColumnPage(
             scope.item(key = "cells-${key(chunk.first())}") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = shelfGutter(), vertical = 7.dp)
                 ) {
                     chunk.forEach { i -> Box(Modifier.weight(1f)) { cell(i) } }
                     repeat(feedColumns - chunk.size) { Spacer(Modifier.weight(1f)) }
@@ -572,7 +566,7 @@ private fun TvHomeColumn(
         verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = PaddingValues(top = 0.dp, bottom = 8.dp)
     ) {
-        item(key = "header") { header() }
+        item(key = "header") { Box(Modifier.padding(horizontal = shelfGutter())) { header() } }
         val page = ColumnPage(this, metrics, feedColumns = 3)
         if (state.loading) page.drawSkeleton(state)
         else page.drawShelves(state, actions, firstTileFocus, focusShelf)
@@ -979,7 +973,7 @@ private fun PinnedHeroRow(
     if (items.isEmpty()) return
     Row(
         horizontalArrangement = Arrangement.spacedBy(metrics.heroGap),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = shelfGutter(), vertical = 8.dp)
     ) {
         items.forEachIndexed { i, item ->
             PinnedHeroCard(

@@ -358,7 +358,7 @@ fun YosemiteScreen(
             modifier = Modifier
                 .fillMaxHeight()
                 // Whatever the rail leaves. The page therefore re-lays out
-                // when the rail opens — 834 dp of drawable page becomes 753 —
+                // when the rail opens — 788.5 dp of drawable page becomes 707.5 —
                 // and the 240 dp adaptive video grid goes from three tiles
                 // across to two while it is open. That is deliberate, and the
                 // alternative is worse: pinning the page at its collapsed
@@ -390,31 +390,27 @@ fun YosemiteScreen(
             // A TV needs real margins: the panel edge is not the safe area, and
             // tiles running wall to wall have nowhere to put a focus ring.
             modifier = Modifier.fillMaxSize().padding(
-                // The ten-foot margin is decided once, in FormFactor.kt, and
-                // is held above the 5% safe area by ChannelsScreenTest.
+                // The ten-foot margin is decided once, in FormFactor.kt: the
+                // safe band (TV_SAFE_H across, TV_SAFE_V down), five per cent
+                // of the panel each way, which ChannelsScreenTest holds to the
+                // arithmetic and guard 103 holds to this wiring.
                 //
                 // ASYMMETRIC WHEN THE RAIL IS THERE: the rail *is* the left
-                // gutter — it is 66 dp of chrome standing where the panel edge
-                // used to be — so the page does not need its full ten-foot
-                // margin on that side, and keeping it gave a rail and then a
-                // hand's width of nothing before the first tile.
+                // band — its surface stands where the panel edge used to be
+                // and its contents start inside the band — so the page does
+                // not need its full ten-foot margin on that side. Not zero
+                // either: on the emulator the focused hero's ring and its 6%
+                // lift landed *on* the rail, because a focus ring needs
+                // somewhere to go on both edges of a page. TV_BESIDE_RAIL
+                // is that room.
                 //
-                // Not zero either, which is what this was first built as: on
-                // the emulator the focused hero's ring and its 6% lift landed
-                // *on* the rail, because a focus ring needs somewhere to go on
-                // both edges of a page. Half the gutter clears it. (The
-                // handoff draws 33 dp of air there; this is deliberately the
-                // narrower of the two, to give the page back what the rail
-                // took.)
-                //
-                // What is left is 834 dp of page on a 960 dp panel, against
-                // the ~880 dp every existing TV tile size was tuned for;
-                // TvNavRailTest holds the three-across grid and the three
-                // pinned heroes to still fit in it.
-                start = if (phone) 12.dp else if (railShown) TV_PAGE_GUTTER / 2 else TV_PAGE_GUTTER,
+                // What is left is 788.5 dp of page on a 960 dp panel with the
+                // rail closed and 707.5 with it open; TvNavRailTest holds the
+                // three-across grid and the three pinned heroes to still fit.
+                start = if (phone) 12.dp else if (railShown) TV_BESIDE_RAIL else TV_PAGE_GUTTER,
                 end = if (phone) 12.dp else TV_PAGE_GUTTER,
-                top = if (phone) 2.dp else 20.dp,
-                bottom = if (phone) 2.dp else 20.dp
+                top = if (phone) 2.dp else TV_SAFE_V,
+                bottom = if (phone) 2.dp else TV_SAFE_V
             )
         ) { s ->
         // The page rests while a rule refuses: every video card sits back and
@@ -525,7 +521,7 @@ fun YosemiteScreen(
                         busy = s.refreshing || s.syncing
                     ) else Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 4.dp)
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = TV_FOCUS_EDGE)
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("Channels", style = MaterialTheme.typography.titleLarge)
@@ -656,7 +652,7 @@ fun YosemiteScreen(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp, start = if (isTv) TV_FOCUS_EDGE else 0.dp, end = if (isTv) TV_FOCUS_EDGE else 0.dp)
                     ) {
                         // A visible way back on touch devices: the system
                         // back gesture is not a thing a five-year-old knows.

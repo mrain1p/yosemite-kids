@@ -4618,6 +4618,46 @@ if ($cfMiss.Count -gt 0) {
     Fail-Guard "config.json is reached past its one core: $($cfMiss -join '; '). Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
 }
 
+# 103. Nothing on a television is drawn inside the overscan band.
+#     Five per cent of a panel on every side may be off the glass on a set
+#     that overscans, and the family that owns it has no way to say so: on a
+#     960 x 540 dp panel that is 48 dp across and 27 dp down - TV_SAFE_H and
+#     TV_SAFE_V in FormFactor.kt, held to the arithmetic by ChannelsScreenTest.
+#     The rule was written before as a 33 dp TV_SAFE_GUTTER (the handoff's
+#     720p figure, 3.4 per cent) and the rail was drawn 10.5 dp from the left
+#     edge regardless. A surface may run to the edge; marks, words and
+#     anything the remote lands on may not. check.sh carries the long reason.
+$tvFf = "app/src/main/java/io/yosemitekids/app/ui/FormFactor.kt"
+$tvFfText = Get-Content $tvFf -Raw
+foreach ($decl in @("val TV_SAFE_H", "val TV_SAFE_V")) {
+    if (-not $tvFfText.Contains($decl)) { Fail-Guard "$tvFf no longer declares $decl; guard 103 is blind. The television's safe band is decided there, once." }
+}
+#     (a) THE PAGE HOST. Each inset names a TV_ constant on the television.
+$tvHost = "app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt"
+$tvHostLines = Get-Content $tvHost
+foreach ($side in @("start", "end", "top", "bottom")) {
+    $line = $tvHostLines | Where-Object { $_ -cmatch "^\s*$side = if \(phone\)" } | Select-Object -First 1
+    if (-not $line) { Fail-Guard "guard 103 found no '$side = if (phone)' page inset in $tvHost; it is blind. The ten-foot page's margins are decided there." }
+    $tvArm = $line.Substring($line.IndexOf("else ") + 5)
+    if (($tvArm -cnotmatch "TV_[A-Z_]+") -or ($tvArm -match "[0-9]\.?[0-9]*\.dp")) {
+        Fail-Guard "the television page's $side inset is spelled as a number in ${tvHost}:`n$line`nName it from FormFactor.kt (TV_PAGE_GUTTER, TV_BESIDE_RAIL, TV_SAFE_V) so the safe band is decided in one place."
+    }
+}
+#     (b) THE RAIL.
+$tvRailText = Get-Content "app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt" -Raw
+foreach ($want in @("start = TV_SAFE_H", "top = TV_SAFE_V", "bottom = TV_SAFE_V")) {
+    if (-not $tvRailText.Contains($want)) { Fail-Guard "TvNavRail.kt no longer insets the rail's contents with '$want'. On a set that overscans, a rail drawn closer than that has its mark and its stops off the glass." }
+}
+#     (c) THE PLAYER'S CHROME and (d) THE PICKER'S DOOR.
+$tvPlayer = "app/src/main/java/io/yosemitekids/app/ui/PlayerActivity.kt"
+$tvPlayerText = Get-Content $tvPlayer -Raw
+if ($tvPlayerText -cnotmatch "val edge = if \(isTv\) TV_SAFE_H") { Fail-Guard "the player's chrome no longer takes its side margin from TV_SAFE_H on a television (val edge in $tvPlayer)." }
+if (([regex]::Matches($tvPlayerText, "vertical = if \(isTv\) TV_SAFE_V")).Count -lt 2) { Fail-Guard "the player's top and bottom chrome rows no longer take their vertical margin from TV_SAFE_V on a television ($tvPlayer)." }
+if (($tvPlayerText -cnotmatch "end = if \(isTv\) TV_SAFE_H") -or ($tvPlayerText -cnotmatch "top = if \(isTv\) TV_SAFE_V")) { Fail-Guard "the player's countdown chip no longer sits inside the safe band on a television ($tvPlayer)." }
+$tvPicker = "app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt"
+$tvPickerText = Get-Content $tvPicker -Raw
+if (($tvPickerText -cnotmatch "end = if \(formFactor\.isTv\) TV_SAFE_H") -or ($tvPickerText -cnotmatch "top = if \(formFactor\.isTv\) TV_SAFE_V")) { Fail-Guard "the picker's door to parent settings no longer sits inside the safe band on a television ($tvPicker)." }
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

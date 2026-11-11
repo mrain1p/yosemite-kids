@@ -14,14 +14,52 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+/** How much a focused tile grows on a television ([tvFocusHighlight]). */
+internal const val TV_FOCUS_SCALE = 1.06f
+
+/** The width of the accent ring around a focused tile ([tvFocusHighlight]). */
+internal val TV_FOCUS_RING = 3.dp
+
+/**
+ * The room a container that clips leaves around its tiles on a television, so
+ * a focused tile's lift and ring are never cut: at least [tvFocusOverflow] of
+ * the widest tile it holds (`TvNavRailTest` checks each surface).
+ */
+internal val TV_FOCUS_EDGE = 12.dp
+
+/**
+ * How far a focused tile's edge and ring reach past its own box: half the
+ * growth on each side plus the ring. A container that clips must inset its
+ * tiles at least this much, or the ring (and a label at the tile's edge) is cut.
+ */
+internal fun tvFocusOverflow(tile: Dp): Dp = tile * ((TV_FOCUS_SCALE - 1f) / 2f) + TV_FOCUS_RING
+
+/**
+ * Lets a row reach [by] past each side of its parent. A rail inside a padded
+ * grid then reaches the grid's own clip, so its first tile lines up with the
+ * cells (its own content padding puts it back in line) and its ring is not cut.
+ */
+internal fun Modifier.bleedHorizontally(by: Dp): Modifier = layout { m, c ->
+    if (!c.hasBoundedWidth) {
+        val p = m.measure(c)
+        return@layout layout(p.width, p.height) { p.place(0, 0) }
+    }
+    val px = by.roundToPx()
+    val p = m.measure(c.copy(minWidth = c.minWidth + 2 * px, maxWidth = c.maxWidth + 2 * px))
+    layout(c.maxWidth, p.height) { p.place(-px, 0) }
+}
 
 /**
  * Where the remote is: the focused item grows a little, lifts on a shadow,
  * and takes a thin ring in the kid's accent colour, following its own corner
  * radius. Motion carries the signal and the ring confirms it — a thick white
  * box did all the work before, and read as a wireframe laid over the art
- * whatever it sat on. [onFocusChange] lets tiles react (e.g. marquee).
+ * whatever it sat on. [onFocusChange] lets tiles react (e.g. a dimmed card
+ * that lights up).
  *
  * The scale is a render-layer transform, so layout never moves and
  * neighbouring rows stay put.
@@ -41,7 +79,7 @@ internal fun Modifier.tvFocusHighlight(
     // is a thin accent that confirms it — not a thick white box doing all
     // the work regardless of what it sits on.
     val scale by androidx.compose.animation.core.animateFloatAsState(
-        if (focused) 1.06f else 1f,
+        if (focused) TV_FOCUS_SCALE else 1f,
         androidx.compose.animation.core.spring(
             dampingRatio = androidx.compose.animation.core.Spring.DampingRatioLowBouncy,
             stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
@@ -49,7 +87,7 @@ internal fun Modifier.tvFocusHighlight(
         label = "focusScale"
     )
     val ring by androidx.compose.animation.core.animateDpAsState(
-        if (focused) 3.dp else 0.dp,
+        if (focused) TV_FOCUS_RING else 0.dp,
         androidx.compose.animation.core.tween(120), label = "focusRing"
     )
     val accent = MaterialTheme.colorScheme.primary

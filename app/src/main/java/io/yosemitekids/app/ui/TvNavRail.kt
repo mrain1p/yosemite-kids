@@ -65,29 +65,33 @@ import androidx.compose.ui.unit.dp
 
 // THE PAGE BESIDE IT NARROWS, AND THAT IS THE PART WITH NO COMPILER ERROR.
 // The page takes whatever the rail leaves, so every ten-foot tile in this app
-// — all of them sized against a ~880 dp page — now lives in 834 dp with the
-// rail closed and 753 dp with it open. Nothing fails when a tile stops
+// — all of them sized against a ~880 dp page — now lives in 788.5 dp with the
+// rail closed and 707.5 dp with it open, since the rail's contents moved inside
+// the safe band (FormFactor.kt, TV_SAFE_H). Nothing fails when a tile stops
 // fitting: a grid quietly drops a column, a row quietly squeezes, and it
 // photographs fine on the one panel anybody tried. `TvNavRailTest` is what
 // holds them.
 
 /**
  * The rail with its labels showing: the mark and the kid's name, four named
- * destinations, the time card. 196 design units.
+ * destinations, the time card: 182 design units of contents inside the safe
+ * band. The surface reaches the panel edge; the contents start [TV_SAFE_H] in,
+ * so a set that overscans still shows every mark and stop.
  *
  * Named rather than inlined because it is arithmetic the page depends on, and
  * `TvNavRailTest` pins what still fits beside it.
  */
-internal val TV_RAIL_EXPANDED = tvUnits(196f)
+internal val TV_RAIL_EXPANDED = TV_SAFE_H + tvUnits(182f)
 
 /**
- * The rail once focus has moved into the page: icons only, 88 units.
+ * The rail once focus has moved into the page: icons only, 74 units of
+ * contents inside the safe band (the surface still reaches the edge).
  *
  * This is the width that matters for tile sizes, because it is the width for
  * all of the time a kid is actually browsing — the rail is only open while the
  * remote is in it, or before the remote has been touched at all.
  */
-internal val TV_RAIL_COLLAPSED = tvUnits(88f)
+internal val TV_RAIL_COLLAPSED = TV_SAFE_H + tvUnits(74f)
 
 /** The four places the rail goes. Search is the fourth; see [railStopFor]. */
 internal enum class RailStop(val label: String, val icon: ImageVector) {
@@ -166,10 +170,10 @@ internal fun TvNavRail(
             // spill over the page for the length of the animation.
             .clipToBounds()
             .padding(
-                start = tvUnits(14f),
+                start = TV_SAFE_H,
                 end = tvUnits(14f),
-                top = tvUnits(24f),
-                bottom = tvUnits(20f)
+                top = TV_SAFE_V,
+                bottom = TV_SAFE_V
             )
     ) {
         RailMark(kidName, expanded)

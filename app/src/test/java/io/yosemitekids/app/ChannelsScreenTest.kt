@@ -7,7 +7,8 @@ import io.yosemitekids.app.ui.ChannelPreview
 import io.yosemitekids.app.ui.FormFactor
 import io.yosemitekids.app.ui.TV_CHANNEL_COLUMNS
 import io.yosemitekids.app.ui.TV_PAGE_GUTTER
-import io.yosemitekids.app.ui.TV_SAFE_GUTTER
+import io.yosemitekids.app.ui.TV_SAFE_H
+import io.yosemitekids.app.ui.TV_SAFE_V
 import io.yosemitekids.app.ui.VideoItem
 import io.yosemitekids.app.ui.channelMetrics
 import io.yosemitekids.app.ui.channelPageMeta
@@ -46,13 +47,27 @@ class ChannelsScreenTest {
     // --- the ten-foot geometry ---------------------------------------------
 
     @Test
-    fun `the television's page gutter clears the 5 percent safe area`() {
+    fun `the safe band is five per cent of the panel each way`() {
         // Televisions overscan, and a family whose set crops the first column
-        // has no way to tell anyone. The margin is decided once, in
-        // FormFactor.kt, and this is the floor it may never go under.
+        // has no way to tell anyone. The band is decided once, in FormFactor.kt.
+        assertEquals(48f, TV_SAFE_H.value)
+        assertEquals(960f * 0.05f, TV_SAFE_H.value, 0.001f)
+        assertEquals(27f, TV_SAFE_V.value)
+        assertEquals(540f * 0.05f, TV_SAFE_V.value, 0.001f)
+    }
+
+    @Test
+    fun `the band is the handoff's own 64-unit figure, not its 44`() {
+        // 44 review pixels was the handoff's 720p number, 3.4 per cent of 960.
+        assertEquals(tvUnits(64f), TV_SAFE_H)
+        assertTrue(tvUnits(44f).value < TV_SAFE_H.value)
+    }
+
+    @Test
+    fun `the page's free edge is the safe band`() {
         assertTrue(
-            "TV_PAGE_GUTTER ($TV_PAGE_GUTTER) is inside the safe area ($TV_SAFE_GUTTER)",
-            TV_PAGE_GUTTER.value >= TV_SAFE_GUTTER.value
+            "TV_PAGE_GUTTER ($TV_PAGE_GUTTER) is inside the safe band ($TV_SAFE_H)",
+            TV_PAGE_GUTTER.value >= TV_SAFE_H.value
         )
     }
 
