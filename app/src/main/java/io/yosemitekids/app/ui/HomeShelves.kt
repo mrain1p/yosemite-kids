@@ -783,30 +783,32 @@ private fun ChannelRail(
     /** "N more loading…", ending the rail while channels still settle. */
     more: String? = null
 ) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        // Inset like the rest of the page, from the same number: a first tile
-        // flush against the edge looked cut off, and on a television the focus
-        // ring needs somewhere to go.
-        contentPadding = PaddingValues(horizontal = shelfGutter(), vertical = 4.dp),
-        modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
-    ) {
-        items(channels.size, key = { channels[it].id }) { i ->
-            val channel = channels[i]
-            ChannelChip(
-                name = channel.name + if (channel.kind == SourceKind.PLAYLIST) "  ·  playlist" else "",
-                avatarUrl = channel.avatarUrl,
-                isNew = channel.id in newBadges,
-                art = metrics.channelArt,
-                column = metrics.channelColumn,
-                newDot = metrics.newDot,
-                onClick = { onOpen(channel) },
-                modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus)
-                else Modifier
-            )
-        }
-        if (more != null) item(key = "more-loading") {
-            MoreLoadingChip(more, metrics.channelArt, metrics.channelColumn)
+    TvWholeTileRow(gap = 6.dp) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Inset like the rest of the page, from the same number: a first tile
+            // flush against the edge looked cut off, and on a television the focus
+            // ring needs somewhere to go.
+            contentPadding = PaddingValues(horizontal = shelfGutter(), vertical = 4.dp),
+            modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
+        ) {
+            items(channels.size, key = { channels[it].id }) { i ->
+                val channel = channels[i]
+                ChannelChip(
+                    name = channel.name + if (channel.kind == SourceKind.PLAYLIST) "  ·  playlist" else "",
+                    avatarUrl = channel.avatarUrl,
+                    isNew = channel.id in newBadges,
+                    art = metrics.channelArt,
+                    column = metrics.channelColumn,
+                    newDot = metrics.newDot,
+                    onClick = { onOpen(channel) },
+                    modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus)
+                    else Modifier
+                )
+            }
+            if (more != null) item(key = "more-loading") {
+                MoreLoadingChip(more, metrics.channelArt, metrics.channelColumn)
+            }
         }
     }
 }

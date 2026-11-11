@@ -255,23 +255,25 @@ internal fun YouScreen(
                         )
                     } else if (!open) {
                         val preview = shelf.items.take(ROW_PREVIEW)
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
-                            contentPadding = PaddingValues(horizontal = shelfGutter(), vertical = 6.dp),
-                            modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
-                        ) {
-                            items(preview.size, key = { preview[it].video.url }) { i ->
-                                val item = preview[i]
-                                ShelfVideoTile(
-                                    item,
-                                    avatarUrl = state.channelAvatars[item.video.channelName],
-                                    onPlay = onPlay,
-                                    onOpenMenu = onOpenMenu,
-                                    width = if (isTv) 236.dp else 200.dp,
-                                    metaOverride = if (downloads) downloadMeta(item, state) else null,
-                                    posterOverlay = if (downloads) downloadOverlay(item, state) else null,
-                                    modifier = Modifier.graphicsLayer { alpha = alphaFor(item) }
-                                )
+                        TvWholeTileRow(gap = 14.dp) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
+                                contentPadding = PaddingValues(horizontal = shelfGutter(), vertical = 6.dp),
+                                modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
+                            ) {
+                                items(preview.size, key = { preview[it].video.url }) { i ->
+                                    val item = preview[i]
+                                    ShelfVideoTile(
+                                        item,
+                                        avatarUrl = state.channelAvatars[item.video.channelName],
+                                        onPlay = onPlay,
+                                        onOpenMenu = onOpenMenu,
+                                        width = if (isTv) 236.dp else 200.dp,
+                                        metaOverride = if (downloads) downloadMeta(item, state) else null,
+                                        posterOverlay = if (downloads) downloadOverlay(item, state) else null,
+                                        modifier = Modifier.graphicsLayer { alpha = alphaFor(item) }
+                                    )
+                                }
                             }
                         }
                     }

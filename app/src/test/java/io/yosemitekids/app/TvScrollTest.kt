@@ -10,6 +10,7 @@ import io.yosemitekids.app.ui.shelfSnapDistance
 import io.yosemitekids.app.ui.tvFocusOverflow
 import io.yosemitekids.app.ui.tvSnapRunway
 import org.junit.Assert.assertEquals
+import io.yosemitekids.app.ui.rowTileDistance
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,5 +61,21 @@ class TvScrollTest {
         for (v in listOf(300.dp, 426.dp, 486.dp)) {
             assertEquals(TV_SNAP_FLOOR, v - tvSnapRunway(v, true) - TV_SNAP_LEAD)
         }
+    }
+
+    /** A row settles whole tiles at its left edge: the tile before focus starts where the first rests. */
+    @Test
+    fun aRowSettlesWholeTilesAtItsLead() {
+        val lead = 12f; val gap = 14f; val size = 236f; val container = 1200f
+        val period = size + gap
+        // The fifth tile, wherever it is now, settles k whole tiles in.
+        val offset = 900f
+        val target = offset - rowTileDistance(offset, size, container, lead, gap)
+        val k = (target - lead) / period
+        assertEquals(k.toDouble(), Math.round(k).toDouble(), 1e-4)
+        assert(k >= 1f) { "one tile in, so a held Left has a tile composed behind focus" }
+        assert(target + size <= container) { "the focused tile is whole" }
+        // A row too narrow for one tile before focus puts focus at the lead.
+        assertEquals(500f - lead, rowTileDistance(500f, 236f, 400f, lead, gap), 1e-3f)
     }
 }

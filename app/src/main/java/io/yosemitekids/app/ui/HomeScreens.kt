@@ -73,73 +73,75 @@ internal fun KeepWatchingRow(
             KidMenuRow("No, keep it", YosemiteIcons.Close) { confirm = null }
         }
     }
-    androidx.compose.foundation.lazy.LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        // The page gutter, and room for the focus glow so it is not clipped by
-        // the row bounds. The same number as the heading above it: this row
-        // used to add 8 on top of the grid's own 8 and sat twice as far in as
-        // the words it belonged to.
-        contentPadding = PaddingValues(horizontal = shelfGutter(), vertical = 4.dp),
-        // Held ◀/▶ paces itself so leftward steps (nothing pre-composed behind
-        // the pivot) stop sticking mid-scroll.
-        modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
-    ) {
-        items(items.size, key = { items[it].video.url }) { index ->
-            val item = items[index]
-            var focused by remember { mutableStateOf(false) }
-            val interaction = remember { MutableInteractionSource() }
-            // Nothing here is finished by definition; a resting page sits it back.
-            val dim = cardDim(finished = false, focused = focused)
-            Card(
-                shape = if (rounded) androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-                else androidx.compose.ui.graphics.RectangleShape,
-                modifier = Modifier
-                    .graphicsLayer { alpha = dim }
-                    .then(if (index == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
-                    .pressScale(interaction)
-                    .tvFocusHighlight { focused = it }
-                    // Touch long-press and remote hold-OK both ask first.
-                    .then(
-                        if (onDismiss != null) Modifier.dpadLongPress { confirm = item }
-                        else Modifier
-                    )
-                    .combinedClickable(
-                        interactionSource = interaction,
-                        indication = LocalIndication.current,
-                        onClick = { onPlay(item) },
-                        onLongClick = if (onDismiss == null) null else {
-                            {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                confirm = item
+    TvWholeTileRow(gap = 12.dp) {
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // The page gutter, and room for the focus glow so it is not clipped by
+            // the row bounds. The same number as the heading above it: this row
+            // used to add 8 on top of the grid's own 8 and sat twice as far in as
+            // the words it belonged to.
+            contentPadding = PaddingValues(horizontal = shelfGutter(), vertical = 4.dp),
+            // Held ◀/▶ paces itself so leftward steps (nothing pre-composed behind
+            // the pivot) stop sticking mid-scroll.
+            modifier = Modifier.dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
+        ) {
+            items(items.size, key = { items[it].video.url }) { index ->
+                val item = items[index]
+                var focused by remember { mutableStateOf(false) }
+                val interaction = remember { MutableInteractionSource() }
+                // Nothing here is finished by definition; a resting page sits it back.
+                val dim = cardDim(finished = false, focused = focused)
+                Card(
+                    shape = if (rounded) androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    else androidx.compose.ui.graphics.RectangleShape,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = dim }
+                        .then(if (index == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
+                        .pressScale(interaction)
+                        .tvFocusHighlight { focused = it }
+                        // Touch long-press and remote hold-OK both ask first.
+                        .then(
+                            if (onDismiss != null) Modifier.dpadLongPress { confirm = item }
+                            else Modifier
+                        )
+                        .combinedClickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            onClick = { onPlay(item) },
+                            onLongClick = if (onDismiss == null) null else {
+                                {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    confirm = item
+                                }
                             }
+                        )
+                        .width(if (rounded) width else 150.dp)
+                ) {
+                    Column {
+                        Box {
+                            PosterImage(
+                                url = item.video.thumbnailUrl,
+                                contentDescription = item.video.title,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                            )
+                            item.progress?.takeIf { !item.isFinished() }
+                                ?.let { fraction -> WatchedProgressBar(fraction) }
                         }
-                    )
-                    .width(if (rounded) width else 150.dp)
-            ) {
-                Column {
-                    Box {
-                        PosterImage(
-                            url = item.video.thumbnailUrl,
-                            contentDescription = item.video.title,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                        )
-                        item.progress?.takeIf { !item.isFinished() }
-                            ?.let { fraction -> WatchedProgressBar(fraction) }
-                    }
-                    // The shared rail geometry: a two-line title in a box that
-                    // is two lines tall whether the title needs them or not,
-                    // so every card in the row ends at the same height.
-                    Column(Modifier.padding(8.dp)) {
-                        CardTitle(item.video.title, railCardTitleStyle())
-                        // The same meta line the grid tiles carry. These rows
-                        // showed the title alone, so a parent who turned on
-                        // "show when a video came out" saw no dates anywhere
-                        // near the top of the home screen and reasonably
-                        // concluded the setting did nothing.
-                        CardMetaRow(
-                            meta = videoMeta(item.video.channelName, item.video.publishedAt),
-                            watched = item.isFinished()
-                        )
+                        // The shared rail geometry: a two-line title in a box that
+                        // is two lines tall whether the title needs them or not,
+                        // so every card in the row ends at the same height.
+                        Column(Modifier.padding(8.dp)) {
+                            CardTitle(item.video.title, railCardTitleStyle())
+                            // The same meta line the grid tiles carry. These rows
+                            // showed the title alone, so a parent who turned on
+                            // "show when a video came out" saw no dates anywhere
+                            // near the top of the home screen and reasonably
+                            // concluded the setting did nothing.
+                            CardMetaRow(
+                                meta = videoMeta(item.video.channelName, item.video.publishedAt),
+                                watched = item.isFinished()
+                            )
+                        }
                     }
                 }
             }

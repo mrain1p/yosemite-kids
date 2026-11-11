@@ -784,15 +784,17 @@ private fun PinnedSourceRail(
      */
     edge: Dp = 0.dp
 ) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(metrics.gap),
-        contentPadding = PaddingValues(horizontal = if (edge > 0.dp) edge else shelfGutter(), vertical = 6.dp),
-        modifier = Modifier
-            .then(if (edge > 0.dp) Modifier.bleedHorizontally(edge) else Modifier)
-            .dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
-    ) {
-        items(items.size, key = { items[it].source.id }) { i ->
-            PinnedSourceTile(items[i], metrics, onOpen)
+    TvWholeTileRow(gap = metrics.gap, lead = if (edge > 0.dp) edge else shelfGutter()) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(metrics.gap),
+            contentPadding = PaddingValues(horizontal = if (edge > 0.dp) edge else shelfGutter(), vertical = 6.dp),
+            modifier = Modifier
+                .then(if (edge > 0.dp) Modifier.bleedHorizontally(edge) else Modifier)
+                .dpadHeldScrollThrottle(keys = DPAD_HORIZONTAL)
+        ) {
+            items(items.size, key = { items[it].source.id }) { i ->
+                PinnedSourceTile(items[i], metrics, onOpen)
+            }
         }
     }
 }

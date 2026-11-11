@@ -95,6 +95,52 @@ internal class TvShelfSnap(private val leadPx: Float) : BringIntoViewSpec {
 }
 
 /**
+ * How far a television row scrolls so the focused tile settles a whole number
+ * of tiles in from the row's lead: the tile before it starts exactly where the
+ * row's first tile rests, so the left edge never shows a sliver of a card
+ * ("MMER TRAVELS"). One tile in rather than none, because a pivot hugging the
+ * edge leaves nothing composed to the left and a held Left stutters (see
+ * TvRowPivot); further in when the row is wide enough to hold the 25% pivot.
+ * The focused tile is always whole. A row's tiles are one width, so the
+ * focused tile's own size is the period. The right end of a row may still
+ * show part of the next card: that is the row saying it goes on.
+ */
+internal fun rowTileDistance(offset: Float, size: Float, container: Float, lead: Float, gap: Float): Float {
+    val period = size + gap
+    if (period <= 0f || lead + size > container) return offset - lead
+    var k = Math.round((TV_ROW_PIVOT * container - lead) / period).coerceAtLeast(1)
+    while (k > 0 && lead + k * period + size > container) k--
+    return offset - (lead + k * period)
+}
+
+/** The fraction of a row's width the focused tile aims for ([rowTileDistance]). */
+internal const val TV_ROW_PIVOT = 0.25f
+
+/** [rowTileDistance] for one row, with its lead (start padding) and gap in px. */
+@OptIn(ExperimentalFoundationApi::class)
+internal class TvRowSnap(private val leadPx: Float, private val gapPx: Float) : BringIntoViewSpec {
+    override val scrollAnimationSpec: AnimationSpec<Float> = TV_SCROLL_SPRING
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        rowTileDistance(offset, size, containerSize, leadPx, gapPx)
+}
+
+/**
+ * A television row that scrolls in whole tiles ([TvRowSnap]): [gap] is the
+ * row's spacedBy, [lead] its start padding. On the phone, just the row.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TvWholeTileRow(gap: Dp, lead: Dp = TV_FOCUS_EDGE, content: @Composable () -> Unit) {
+    if (!LocalFormFactor.current.isTv) {
+        content()
+        return
+    }
+    val density = LocalDensity.current
+    val spec = remember(gap, lead, density) { with(density) { TvRowSnap(lead.toPx(), gap.toPx()) } }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+/**
  * Anything inside asking to be seen asks for the whole unit instead, plus
  * [extendUp] px above it (a grid's first row taking the head above it along).
  */

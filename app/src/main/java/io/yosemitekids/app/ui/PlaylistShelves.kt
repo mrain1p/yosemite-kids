@@ -267,9 +267,7 @@ private fun VideoShelfRow(
     onPlay: (VideoItem) -> Unit,
     onOpenMenu: ((VideoItem) -> Unit)?
 ) {
-    CompositionLocalProvider(
-        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides TvRowPivot
-    ) {
+    TvWholeTileRow(gap = 14.dp) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
             // On a television the row reaches the grid's own clip and insets
@@ -304,9 +302,7 @@ private fun PlaylistsRow(
     // No heading here: playlistRow draws it, with the "See all" count. This
     // row used to carry its own and the page showed "Playlists" twice.
     Column {
-        CompositionLocalProvider(
-            androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides TvRowPivot
-        ) {
+        TvWholeTileRow(gap = 14.dp) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
                 // The same reach as VideoShelfRow's on a television.
