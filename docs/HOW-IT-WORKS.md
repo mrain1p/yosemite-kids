@@ -788,9 +788,14 @@ cent of the panel each way (`TV_SAFE_H` / `TV_SAFE_V` in `FormFactor.kt`,
 guard 103): a surface such as the rail may run to the edge, its mark and stops
 may not. A page settles a whole shelf - rule, heading and row - at the lead
 line on every vertical step (`TvShelfSnap` in `TvScroll.kt`), so the row above
-the focus is whole or gone. And a page opened from content puts the remote on
+the focus is whole or gone; a row settles its focused tile a whole number of
+tiles in from its lead (`TvWholeTileRow` / `TvRowSnap`), so its left edge
+never shows a sliver of a card. A page opened from content puts the remote on
 its first thing once (`TvOpeningFocus`): the home's first tile, Surprise me on
-the Channels grid, a channel page's first action card.
+the Channels grid, a channel page's first action card. Left from a page into
+the rail lands on the lit stop, not the one level with the focus, and the
+Search field lets the remote out (Up and Down always, Left from the start of
+the text).
 
 Which kid faces obey each parent control is declared on the control
 (`SettingsSurface.honouredBy`, required), and the gate prints what the browser
@@ -861,8 +866,10 @@ state it decides over.
   who's-watching picker and the profile hub end a live window as they open
   (`YieldPip` → `PlayerActivity.finishLivePip`); a hold menu does not, so a
   child keeps watching small while choosing, and the home does not re-ask
-  who's watching under a floating video (`PlayerActivity.isFloating`).
-  Guard 97.
+  who's watching under a floating video (`PlayerActivity.isFloating`). The
+  home's time pill counts the floating video down with it
+  (`PlayerActivity.floatingPlayback` into `rememberTimeLeft`) and re-reads
+  the moment it stops. Guard 97.
 
 Shared arithmetic lives in `:core`: `Budget.dayMs` = min(sittings × length,
 daily cap) + bonus (guard 50); `Whitelist.limitsFor(kid, device)` resolves the
