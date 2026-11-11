@@ -102,7 +102,9 @@
      sitting inside it - two phones can each grant and both land, so base plus
      bonus has no ceiling - and without it a longer bar would just look like a
      bigger limit. */
-  .daybar { padding: 0 var(--yk-page-gutter) var(--yk-day-bar-gap); }
+  /* The gap above too: flush against the header's border the bar read as a
+     sliver of something cut off under it. */
+  .daybar { padding: var(--yk-day-bar-gap) var(--yk-page-gutter); }
   .daybar-track {
     position: relative;
     height: var(--yk-day-bar-height);
@@ -549,7 +551,9 @@
     padding: 10px var(--yk-page-gutter) 4px;
   }
   .shelf-head h2 {
-    margin: 0;
+    /* .shelf h2's 16px inset as well: the head already carries the gutter,
+       and the title sat 16px in from the line and cards under it. */
+    margin: 0; padding: 0;
     font-size: var(--yk-font-title-medium-size);
     line-height: var(--yk-font-title-medium-line);
     font-weight: 700;
