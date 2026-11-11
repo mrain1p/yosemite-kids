@@ -11,6 +11,7 @@ import io.yosemitekids.app.data.BackupFile
 import io.yosemitekids.app.data.CatalogueQueue
 import io.yosemitekids.app.data.EnrolmentToken
 import io.yosemitekids.app.data.PairingToken
+import io.yosemitekids.app.data.RateWindow
 import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SyncMeta
 import io.yosemitekids.app.data.WatchStateWire
@@ -210,7 +211,7 @@ class HubServer(
      * anyone on the LAN lock a parent out of their own hub by hammering a
      * route that needs no credential.
      */
-    private val enrolments = HubRate(MAX_ENROLMENTS_PER_WINDOW, ENROLMENT_WINDOW_MS)
+    private val enrolments = RateWindow(MAX_ENROLMENTS_PER_WINDOW, ENROLMENT_WINDOW_MS)
 
     /**
      * When this process came up, for the health block on "This hub".

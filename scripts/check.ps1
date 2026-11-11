@@ -39,7 +39,9 @@ function Fail-Guard($message) {
 # with no zone of its own, so the instant and the week arrive as parameters.
 # SyncCadence joins them because every face reads its periods (guard 106):
 # it is numbers, and a clock in it would be a period that differs by machine.
-foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger", "ScreenTime", "SyncCadence")) {
+# RateWindow joins them because every door counts with it (guard 109): the
+# time is a parameter, so a test drives the window and its doubling.
+foreach ($clockless in @("Budget", "ConfigMerge", "MasterElection", "UsageLedger", "ScreenTime", "SyncCadence", "RateWindow")) {
     $src = Get-Content "core\src\main\kotlin\io\yosemitekids\app\data\$clockless.kt" -Raw
     if ($src -match "currentTimeMillis|Instant\.now|System\.nanoTime") {
         Fail-Guard "$clockless.kt reads a clock. Take the time as a parameter (see ConfigStamp.stamped)."
@@ -2191,12 +2193,12 @@ if ($cors.Count -gt 0) {
 #     The parents' session is a HEADER the console attaches, never a cookie;
 #     the kid's cookie is scoped to /kid/ and the console never reads it; and
 #     the kid's throttle is its own object, never HubSessions.
-#     Matched on the CLAIM bucket specifically. A second HubRate in this file
-#     — the poster meter — satisfied a bare "HubRate(" and left this clause
+#     Matched on the CLAIM bucket specifically. A second RateWindow in this file
+#     — the poster meter — would satisfy a bare "RateWindow(" and leave this clause
 #     answering a question nobody asked. The per-kid password lock is :core's
 #     GuessLock (guard 83), matched on the kidLock instance for the same reason.
-if (-not $kidText.Contains("HubRate(MAX_CLAIMS_PER_WINDOW")) {
-    Fail-Guard "$kidSrv has no HubRate of its own. /kid/claim is unauthenticated and must be throttled - in ITS OWN bucket, never on HubSessions' counter, which is what a parent signs in against."
+if (-not $kidText.Contains("RateWindow(MAX_CLAIMS_PER_WINDOW")) {
+    Fail-Guard "$kidSrv has no RateWindow of its own. /kid/claim is unauthenticated and must be throttled - in ITS OWN bucket, never on HubSessions' counter, which is what a parent signs in against."
 }
 if (-not $kidText.Contains("val kidLock = GuessLock(")) {
     Fail-Guard "$kidSrv has no per-kid GuessLock (val kidLock = GuessLock). A password is guessable in a way a one-shot code is not; the per-kid lock is what bounds that, and it must never be HubSessions."
@@ -4693,6 +4695,38 @@ $stillTiles = "app/src/main/java/io/yosemitekids/app/ui/Tiles.kt"
 $tileName = [regex]::Match((Get-Content $stillTiles -Raw), '(?s)fun TileName\(.*?\r?\n\}\r?\n').Value
 if (-not $tileName) { Fail-Guard "$stillTiles no longer declares TileName; guard 104 is blind. It is the one way a tile names its subject." }
 if (-not $tileName.Contains("TextOverflow.Ellipsis")) { Fail-Guard "TileName in $stillTiles no longer ends a line that does not fit in an ellipsis." }
+
+# 109. A door that counts attempts counts with one window.
+#     (Same paragraph as check.sh: six throttles in three shapes became
+#     RateWindow, with escalation and keys as options; GuessLock is the other
+#     shape on purpose. The device's two arms are read out of LanServer's
+#     route table to the next arm, as guard 89 reads the pairing arm.)
+$cmt109 = '^[ \t]*(//|[*]|/[*])'
+$rwMiss = @()
+if (-not (Test-Path "core/src/main/kotlin/io/yosemitekids/app/data/RateWindow.kt")) { $rwMiss += "core/src/main/kotlin/io/yosemitekids/app/data/RateWindow.kt is gone" }
+if (Test-Path "hub/src/main/kotlin/io/yosemitekids/hub/HubRate.kt") { $rwMiss += "HubRate.kt is back" }
+$decks109 = @(Get-ChildItem app/src/main, core/src/main, crawl/src/main, hub/src/main/kotlin -Recurse -File -Filter *.kt | Where-Object { $_.Name -ne "RateWindow.kt" } | Select-String -CaseSensitive -SimpleMatch "ArrayDeque<Long>" | Where-Object { $_.Line -notmatch $cmt109 })
+if ($decks109.Count -gt 0) { $rwMiss += "something hand-rolls a sliding window: $(($decks109 | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', ')" }
+$lan109 = @(Get-Content "app/src/main/java/io/yosemitekids/app/data/LanServer.kt")
+function Get-Arm109([string]$start) {
+    $s = -1; $e = -1
+    for ($i = 0; $i -lt $lan109.Count; $i++) {
+        if ($s -lt 0) { if ($lan109[$i].Contains($start)) { $s = $i }; continue }
+        if ($lan109[$i] -cmatch '^            Route\.' -or $lan109[$i] -cmatch '^        \}') { $e = $i; break }
+    }
+    if ($s -lt 0 -or $e -lt 0) { return "" }
+    return ($lan109[$s..($e - 1)] -join "`n")
+}
+$nudge109 = Get-Arm109 'Route.POST_SYNC_NOW ->'
+$pair109 = Get-Arm109 'Route.POST_PAIR_REQUEST ->'
+if (-not $nudge109 -or -not $pair109) { $rwMiss += "guard 109 cannot find the POST_SYNC_NOW or POST_PAIR_REQUEST arm in LanServer.kt; it is blind" }
+else {
+    if (-not $nudge109.Contains("syncNudges.allows(")) { $rwMiss += "the /sync-now arm no longer counts callers with its RateWindow (syncNudges.allows)" }
+    if (-not $pair109.Contains("pairRequests.allows(")) { $rwMiss += "the /pair-request arm no longer counts callers with its RateWindow (pairRequests.allows)" }
+}
+$lanText109 = $lan109 -join "`n"
+foreach ($w in @("RateWindow(1, SYNC_NUDGE_MIN_GAP_MS", "RateWindow(1, PAIR_REQUEST_MIN_GAP_MS")) { if (-not $lanText109.Contains($w)) { $rwMiss += "LanServer.kt has no '$w'" } }
+if ($rwMiss.Count -gt 0) { Fail-Guard "a door counts attempts its own way: $($rwMiss -join '; '). Count with RateWindow (:core) - or GuessLock for wrong answers to a guessable secret." }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 

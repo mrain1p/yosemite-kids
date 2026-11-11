@@ -2,6 +2,7 @@ package io.yosemitekids.app
 
 import io.yosemitekids.app.data.LanServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -19,8 +20,8 @@ class SyncNudgeGateTest {
     private fun verdict(
         hasOrigin: Boolean = false,
         contentType: String = "application/json",
-        since: Long = LanServer.SYNC_NUDGE_MIN_GAP_MS * 2
-    ) = LanServer.nudgeVerdict(hasOrigin, contentType, since)
+        windowOpen: Boolean = true
+    ) = LanServer.nudgeVerdict(hasOrigin, contentType, windowOpen)
 
     @Test
     fun aHubsNudgeIsHonoured() {
@@ -46,17 +47,16 @@ class SyncNudgeGateTest {
     }
 
     @Test
-    fun onePerTenSecondsPerCaller() {
-        assertEquals(429, verdict(since = 0))
-        assertEquals(429, verdict(since = LanServer.SYNC_NUDGE_MIN_GAP_MS - 1))
-        assertEquals(200, verdict(since = LanServer.SYNC_NUDGE_MIN_GAP_MS))
+    fun aShutWindowIsASlowDown() {
+        // The gap itself (one per caller every ten seconds) is the window's,
+        // and LanThrottleTest holds it with the real constants.
+        assertEquals(429, verdict(windowOpen = false))
+        assertEquals(403, verdict(hasOrigin = true, windowOpen = false))
     }
 
     @Test
     fun aCallerNeverSeenBeforeIsNotTreatedAsRepeating() {
-        // The route passes a very negative "since" for an unknown caller. Using
-        // 0L for "never" would make every first nudge a 429 — the hub's very
-        // first announcement, silently dropped.
-        assertEquals(200, verdict(since = Long.MAX_VALUE / 2))
+        // The hub's very first announcement must never be a 429.
+        assertTrue(LanServer.syncNudgeWindow().allows("10.0.0.9", 0L))
     }
 }

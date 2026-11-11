@@ -135,11 +135,11 @@ class LanServer(
         Thread(r, "YosemiteKids-lan-watchdog").apply { isDaemon = true }
     }
 
-    /** Last /pair-request per caller address — one every few seconds is plenty. */
-    private val pairRequestAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** /pair-request per caller address — one every few seconds is plenty. */
+    private val pairRequests = pairRequestWindow()
 
-    /** Last /sync-now per caller address. See SYNC_NUDGE_MIN_GAP_MS. */
-    private val syncNudgeAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** /sync-now per caller address. See SYNC_NUDGE_MIN_GAP_MS. */
+    private val syncNudges = syncNudgeWindow()
 
     fun start() {
         if (serverSocket != null) return
@@ -475,15 +475,13 @@ class LanServer(
             Route.POST_SYNC_NOW -> {
                 val caller = callerAddress
                 val now = System.currentTimeMillis()
-                val verdict = nudgeVerdict(
-                    hasOrigin, contentType, now - (syncNudgeAt[caller] ?: Long.MIN_VALUE / 2)
-                )
+                val verdict = nudgeVerdict(hasOrigin, contentType, syncNudges.allows(caller, now))
                 if (verdict != 200) {
                     discardBody()
                     respond(verdict, if (verdict == 429) "slow down" else "forbidden"); return
                 }
-                syncNudgeAt[caller] = now
-                if (syncNudgeAt.size > 256) syncNudgeAt.clear()
+                // Counted only on a pass: a refused nudge does not restart the wait.
+                syncNudges.record(caller, now)
                 discardBody()
                 // Answered before the sweep runs, not after: the caller is telling
                 // us, not waiting on us, and a hub blocking on one asleep TV would
@@ -501,13 +499,12 @@ class LanServer(
                 // admin slot, and a loop cannot churn the five pending slots.
                 val caller = callerAddress
                 val now = System.currentTimeMillis()
-                val gate = pairGate(hasOrigin, contentType, now - (pairRequestAt[caller] ?: 0L))
+                val gate = pairGate(hasOrigin, contentType, pairRequests.allows(caller, now))
                 if (gate != 200) {
                     discardBody()
                     respond(gate, if (gate == 429) "slow down" else "forbidden"); return
                 }
-                pairRequestAt[caller] = now
-                if (pairRequestAt.size > 256) pairRequestAt.clear()
+                pairRequests.record(caller, now)
                 val json = runCatching { JSONObject(readBody()) }.getOrNull()
                 val phoneToken = json?.optString("token").orEmpty()
                 val phoneName = json?.optString("name").orEmpty().ifEmpty { "Phone" }
@@ -990,6 +987,20 @@ class LanServer(
         internal const val SYNC_NUDGE_MIN_GAP_MS = 10_000L
 
         /**
+         * Caller addresses each throttle remembers at once. The table is
+         * allocated from request data, so it is bounded; a flood of invented
+         * addresses clears it, which is why per-address counting on a LAN is a
+         * courtesy and the origin check is the defence (see [RateWindow]).
+         */
+        internal const val MAX_CALLERS = 256
+
+        /** One /pair-request per address every [PAIR_REQUEST_MIN_GAP_MS]. */
+        internal fun pairRequestWindow() = RateWindow(1, PAIR_REQUEST_MIN_GAP_MS, maxKeys = MAX_CALLERS)
+
+        /** One /sync-now per address every [SYNC_NUDGE_MIN_GAP_MS]. */
+        internal fun syncNudgeWindow() = RateWindow(1, SYNC_NUDGE_MIN_GAP_MS, maxKeys = MAX_CALLERS)
+
+        /**
          * Whether to honour a `POST /sync-now`: 200, 403 or 429.
          *
          * Pure, and separate from the route, because this is the whole security
@@ -997,18 +1008,19 @@ class LanServer(
          * and `LanServer.handle` needs a Context, so nothing about it could
          * otherwise be asserted. The route is a thin caller.
          *
-         * @param sinceLastFromCaller ms since this address last nudged us.
+         * @param windowOpen whether this address's [syncNudgeWindow] allows a
+         *   nudge now; the route records one only when this says 200.
          */
         internal fun nudgeVerdict(
             hasOrigin: Boolean,
             contentType: String,
-            sinceLastFromCaller: Long
+            windowOpen: Boolean
         ): Int = when {
             // Drive-by defence, as on /pair-request. A page open in a browser
             // on this LAN must not be able to put every TV in the house into a
             // sweep on a timer.
             fromABrowser(hasOrigin, contentType) -> 403
-            sinceLastFromCaller < SYNC_NUDGE_MIN_GAP_MS -> 429
+            !windowOpen -> 429
             else -> 200
         }
 
@@ -1027,11 +1039,12 @@ class LanServer(
          * ConfigStore, and therefore Android, and this is the whole of what
          * stands in front of the admin slot before a token is read.
          *
-         * @param sinceLastFromCaller ms since this address last asked.
+         * @param windowOpen whether this address's [pairRequestWindow] allows
+         *   a request now; the route records one only when this says 200.
          */
-        internal fun pairGate(hasOrigin: Boolean, contentType: String, sinceLastFromCaller: Long): Int = when {
+        internal fun pairGate(hasOrigin: Boolean, contentType: String, windowOpen: Boolean): Int = when {
             fromABrowser(hasOrigin, contentType) -> 403
-            sinceLastFromCaller < PAIR_REQUEST_MIN_GAP_MS -> 429
+            !windowOpen -> 429
             else -> 200
         }
 

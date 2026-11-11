@@ -528,8 +528,8 @@ canary 58 "$HUBHTTP" \
 
 canary 59 "$KIDSRV" \
   "the kid throttle sharing the parents bucket" \
-  "has no HubRate of its own" \
-  'sed -i "s/HubRate(MAX_CLAIMS_PER_WINDOW/HubRateCanary(MAX_CLAIMS_PER_WINDOW/" "$KIDSRV"'
+  "has no RateWindow of its own" \
+  'sed -i "s/RateWindow(MAX_CLAIMS_PER_WINDOW/RateWindowCanary(MAX_CLAIMS_PER_WINDOW/" "$KIDSRV"'
 
 canary 59 "$HUBSRV" \
   "the parents session becoming a cookie again" \
@@ -1196,6 +1196,13 @@ canary 104 "$TILES" \
   "a focused title that scrolls on its own" \
   "scrolls on its own" \
   'sed -i "\$a private val canaryMarquee = androidx.compose.ui.Modifier.basicMarquee()" "$TILES"'
+
+# The device's sync nudge counted some other way again: the per-address map
+# that had no test and threw its table away at 256.
+canary 109 "$LANSRV" \
+  "the sync nudge counted by a map of its own again" \
+  "no longer counts callers with its RateWindow" \
+  'sed -i "s/syncNudges[.]allows(/syncNudgeOpen(/" "$LANSRV"'
 
 echo
 if [ "$failed" -gt 0 ]; then

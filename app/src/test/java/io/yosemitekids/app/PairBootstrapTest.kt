@@ -81,11 +81,10 @@ class PairBootstrapTest {
 
     @Test
     fun theGateRefusesABrowserAPlainPostAndARepeater() {
-        val big = LanServer.PAIR_REQUEST_MIN_GAP_MS * 10
-        assertEquals(403, LanServer.pairGate(true, "application/json", big))
-        assertEquals(403, LanServer.pairGate(false, "text/plain", big))
-        assertEquals(429, LanServer.pairGate(false, "application/json", LanServer.PAIR_REQUEST_MIN_GAP_MS - 1))
-        assertEquals(200, LanServer.pairGate(false, "application/json; charset=utf-8", LanServer.PAIR_REQUEST_MIN_GAP_MS))
+        assertEquals(403, LanServer.pairGate(true, "application/json", true))
+        assertEquals(403, LanServer.pairGate(false, "text/plain", true))
+        assertEquals(429, LanServer.pairGate(false, "application/json", false))
+        assertEquals(200, LanServer.pairGate(false, "application/json; charset=utf-8", true))
     }
 
     @Test

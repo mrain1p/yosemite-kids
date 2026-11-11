@@ -1630,7 +1630,16 @@ PowerShell half matched nothing; deliberately left, the degraded read stays
 each face's own, because a TV playing on its last good copy and a console
 refusing a save with a 503 is the design, not drift); one `RateWindow` for the four
 throttles still hand-rolled on the hub (`GuessLock` in `:core` already serves
-the per-kid door on both faces and the parent PIN, 10.14); one two-phase code
+the per-kid door on both faces and the parent PIN, 10.14) — **done** (the
+commit carrying this note: six, not four — `HubRate` (deleted) at `/enrol`,
+the kid's claim and posters per browser, `HubSessions`' escalating copy, and
+the device's two per-address maps for `/pair-request` and `/sync-now`, which
+had no test and now have `LanThrottleTest`; `RateWindow` in `:core`, no
+clock, escalation and per-caller keys as options, and the poster table no
+longer clears itself from inside `computeIfAbsent`; guard 109; deliberately
+left, a flood of more than 256 invented LAN addresses still resets every
+caller's gap, as the maps did, because per-address counting on a LAN is a
+courtesy and the origin check is the defence); one two-phase code
 machine for `HubTokens` and `HubBrowsers`;
 `KidCap` read by `:app` instead of three private constants (and `SAVED_MAX`
 either applied or deleted); `KidSurface.emptyText` read by `:app`;

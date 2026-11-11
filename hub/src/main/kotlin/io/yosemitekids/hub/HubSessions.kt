@@ -1,5 +1,6 @@
 package io.yosemitekids.hub
 
+import io.yosemitekids.app.data.RateWindow
 import java.security.SecureRandom
 
 /**
@@ -11,9 +12,10 @@ import java.security.SecureRandom
  *
  * That trade is the moment the admin token becomes guessable. Before the GUI
  * the only way to present it was programmatically, one call at a time; a login
- * form on the LAN is an invitation to try. Hence the throttle here, which is
- * the same shape as the enrolment-code throttle in HubTokens and for the same
- * reason.
+ * form on the LAN is an invitation to try. Hence the throttle here: a
+ * [RateWindow] like every other door on the hub, and the one that escalates,
+ * because behind it is a password a parent chose and a slow grind deserves a
+ * longer sentence each time it fills the window.
  *
  * Sessions live in memory only. Restarting the hub logs everyone out, which is
  * a small cost for never writing a bearer credential to a volume whose
@@ -55,18 +57,14 @@ class HubSessions(
 
     private val random = SecureRandom()
     private val sessions = LinkedHashMap<String, Long>()      // id -> expires at
-    private val failures = ArrayDeque<Long>()                  // when, oldest first
-
-    /** Lockouts entered since the last successful sign-in. Drives [windowMs]. */
-    private var lockouts = 0
 
     /**
-     * How long failures are remembered, and therefore how long a lockout
-     * lasts: 15 min, then 30, then an hour, doubling to [MAX_LOCKOUT_MS].
+     * Wrong secrets, remembered for as long as a lockout lasts: 15 min, then
+     * 30, then an hour, doubling with each lockout to [MAX_LOCKOUT_MS]. A
+     * failure on a door already shut is not counted, and a sign-in forgets
+     * the failures and the escalation together (see [RateWindow]).
      */
-    private fun windowMs(): Long =
-        if (lockouts <= 0) LOCKOUT_WINDOW_MS
-        else minOf(LOCKOUT_WINDOW_MS shl (lockouts - 1).coerceAtMost(20), MAX_LOCKOUT_MS)
+    private val failures = RateWindow(MAX_ATTEMPTS, LOCKOUT_WINDOW_MS, maxWindowMs = MAX_LOCKOUT_MS)
 
     /**
      * Whether a login may even be attempted right now.
@@ -76,31 +74,20 @@ class HubSessions(
      * property that matters: that a burst of wrong guesses stops.
      */
     @Synchronized
-    fun mayAttempt(): Boolean {
-        prune()
-        return failures.size < MAX_ATTEMPTS
-    }
+    fun mayAttempt(): Boolean = failures.allows(now())
 
     @Synchronized
     fun recordFailure() {
-        prune()
-        // Already locked out: do not deepen it. Otherwise a caller that keeps
-        // hammering a refused door would escalate itself to the six-hour cap
-        // in seconds, and the escalation is meant to answer a slow grind, not
-        // a fast one the gate is already refusing.
-        if (failures.size >= MAX_ATTEMPTS) return
-        failures.addLast(now())
-        if (failures.size >= MAX_ATTEMPTS) lockouts++
+        // Already locked out: RateWindow does not deepen it. Otherwise a
+        // caller that keeps hammering a refused door would escalate itself to
+        // the six-hour cap in seconds, and the escalation is meant to answer a
+        // slow grind, not a fast one the gate is already refusing.
+        failures.record(now())
     }
 
     /** Seconds until another attempt is allowed, or 0 when one is allowed now. */
     @Synchronized
-    fun retryAfterSeconds(): Long {
-        prune()
-        if (failures.size < MAX_ATTEMPTS) return 0
-        val oldest = failures.firstOrNull() ?: return 0
-        return ((oldest + windowMs() - now()) / 1000).coerceAtLeast(1)
-    }
+    fun retryAfterSeconds(): Long = failures.retryAfterSeconds(now())
 
     /** A successful login clears the record: the guesser was not the parent. */
     @Synchronized
@@ -108,8 +95,7 @@ class HubSessions(
         // The guesser was not the parent: forget the failures AND the
         // escalation, or a family who mistyped twice last week would still be
         // serving the longer sentence today.
-        failures.clear()
-        lockouts = 0
+        failures.reset()
         prune()
         val id = ByteArray(ID_BYTES).also { random.nextBytes(it) }
             .joinToString("") { "%02x".format(it) }
@@ -151,8 +137,5 @@ class HubSessions(
     private fun prune() {
         val t = now()
         sessions.entries.removeAll { it.value <= t }
-        while (failures.isNotEmpty() && failures.first() + windowMs() <= t) {
-            failures.removeFirst()
-        }
     }
 }

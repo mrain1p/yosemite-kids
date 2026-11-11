@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.yosemitekids.app.data.GuessLock
 import io.yosemitekids.app.data.KidHome
+import io.yosemitekids.app.data.RateWindow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ExecutorService
@@ -125,15 +126,15 @@ class HubKidServer(
      * count their own attempts, in their own bucket, and nothing here can reach
      * `HubSessions.recordFailure` at all (guard 59).
      *
-     * [HubRate] rather than [HubSessions]' shape because the two questions are
-     * different: the admin gate escalates, because behind it is a password a
+     * A [RateWindow] with no escalation, against [HubSessions]' escalating
+     * one, because the two questions are different: the admin gate escalates, because behind it is a password a
      * parent chose and a grind is worth answering with a longer sentence. This
      * one is protecting a code that expires in ten minutes and burns after
      * five wrong guesses, so a plain sliding window is the whole of it — and a
      * window that forgets after a minute is what keeps a mistyping child from
      * being told to come back after tea.
      */
-    private val claims = HubRate(MAX_CLAIMS_PER_WINDOW, CLAIM_WINDOW_MS)
+    private val claims = RateWindow(MAX_CLAIMS_PER_WINDOW, CLAIM_WINDOW_MS)
 
     /**
      * Posters, per claimed browser.
@@ -143,9 +144,10 @@ class HubKidServer(
      * claimed tablet asking for posters as fast as it can: every one of those
      * is this box fetching from YouTube on the family's own residential
      * address, and nothing counted them. A grid of forty posters redrawn on
-     * every scroll is well inside this; a script in a loop is not.
+     * every scroll is well inside this; a script in a loop is not. One window
+     * per browser token, in a table bounded at [MAX_THUMB_BUCKETS].
      */
-    private val thumbRates = java.util.concurrent.ConcurrentHashMap<String, HubRate>()
+    private val thumbs = RateWindow(MAX_THUMBS_PER_WINDOW, THUMB_WINDOW_MS, maxKeys = MAX_THUMB_BUCKETS)
 
     /**
      * The password throttle, per kid, behind [claims]. The bucket above
@@ -832,12 +834,8 @@ class HubKidServer(
         // Behind the credential like everything else: an unclaimed browser must
         // not be able to make this box fetch anything at all.
         val browser = watching(ex) ?: return
-        val bucket = thumbRates.computeIfAbsent(browser.token) {
-            if (thumbRates.size > MAX_THUMB_BUCKETS) thumbRates.clear()
-            HubRate(MAX_THUMBS_PER_WINDOW, THUMB_WINDOW_MS)
-        }
-        if (!bucket.allow(now())) {
-            ex.responseHeaders.add("Retry-After", bucket.retryAfterSeconds(now()).toString())
+        if (!thumbs.allow(browser.token, now())) {
+            ex.responseHeaders.add("Retry-After", thumbs.retryAfterSeconds(browser.token, now()).toString())
             return respond(ex, 429, JSONObject().put("error", "too many posters").toString())
         }
         val raw = param(ex, "u")
@@ -1500,7 +1498,7 @@ class HubKidServer(
         private const val MAX_THUMBS_PER_WINDOW = 240
         private const val THUMB_WINDOW_MS = 60_000L
 
-        /** Buckets held at once. Allocated from request data, so bounded and cleared whole. */
+        /** Browsers counted at once. Allocated from request data, so bounded: quiet ones go first (RateWindow). */
         private const val MAX_THUMB_BUCKETS = 64
 
         /**

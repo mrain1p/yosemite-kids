@@ -45,7 +45,9 @@ q='"'
 # with no zone of its own, so the instant and the week arrive as parameters.
 # SyncCadence joins them because every face reads its periods (guard 106):
 # it is numbers, and a clock in it would be a period that differs by machine.
-for clockless in Budget ConfigMerge MasterElection UsageLedger ScreenTime SyncCadence; do
+# RateWindow joins them because every door counts with it (guard 109): the
+# time is a parameter, so a test drives the window and its doubling.
+for clockless in Budget ConfigMerge MasterElection UsageLedger ScreenTime SyncCadence RateWindow; do
   if grep -qE "currentTimeMillis|Instant\.now|System\.nanoTime" \
       "core/src/main/kotlin/io/yosemitekids/app/data/$clockless.kt"; then
     guard_fail "$clockless.kt reads a clock. Take the time as a parameter (see ConfigStamp.stamped)."
@@ -1900,15 +1902,15 @@ The kid origin and the admin origin exist precisely so they cannot read each oth
 #     own object: with one shared counter, a six-year-old mistyping their
 #     password locks the console for fifteen minutes, then thirty, then an
 #     hour - a throttle causing the exact failure it exists to prevent.
-#     Matched on the CLAIM bucket specifically. A second HubRate in this file
-#     — the poster meter — satisfied a bare "HubRate(" and left this clause
+#     Matched on the CLAIM bucket specifically. A second RateWindow in this file
+#     — the poster meter — would satisfy a bare "RateWindow(" and leave this clause
 #     answering a question nobody asked. The canary caught it on the push that
 #     added the second one, which is exactly what that harness is for.
 #     The per-kid password lock is :core's GuessLock (the one the device
 #     picker counts with too; guard 83), matched on the kidLock instance for
 #     the same reason: a second GuessLock in this file must not satisfy it.
-grep -q "HubRate(MAX_CLAIMS_PER_WINDOW" "$kidsrv" ||
-  guard_fail "$kidsrv has no HubRate of its own. /kid/claim is unauthenticated and must be throttled - in ITS OWN bucket, never on HubSessions' counter, which is what a parent signs in against."
+grep -q "RateWindow(MAX_CLAIMS_PER_WINDOW" "$kidsrv" ||
+  guard_fail "$kidsrv has no RateWindow of its own. /kid/claim is unauthenticated and must be throttled - in ITS OWN bucket, never on HubSessions' counter, which is what a parent signs in against."
 grep -q "val kidLock = GuessLock(" "$kidsrv" ||
   guard_fail "$kidsrv has no per-kid GuessLock (val kidLock = GuessLock). A password is guessable in a way a one-shot code is not; the per-kid lock is what bounds that, and it must never be HubSessions."
 #     Comment lines are skipped here, so the KDoc may go on explaining which
@@ -4287,6 +4289,50 @@ if [ -z "$tilename" ]; then
 fi
 grep -q "TextOverflow.Ellipsis" <<<"$tilename" ||
   guard_fail "TileName in $stilltiles no longer ends a line that does not fit in an ellipsis."
+
+# 109. A door that counts attempts counts with one window.
+#     Six throttles grew in three shapes: HubRate's sliding window (enrolment,
+#     the kid's claim, posters per browser), HubSessions' own escalating copy
+#     of it, and two maps in LanServer that remembered one time per caller
+#     address and threw the whole table away at 256 - the only two with no
+#     test. RateWindow (:core, no clock) is the one shape, with escalation and
+#     keys as options. GuessLock is the other shape on purpose: wrong answers
+#     to a guessable secret, counted per key until a right one.
+#     The device's two arms are read out of LanServer's route table, from
+#     `Route.POST_SYNC_NOW ->` / `Route.POST_PAIR_REQUEST ->` to the next arm,
+#     as guard 89 reads the pairing arm; no end found is blind.
+rw=core/src/main/kotlin/io/yosemitekids/app/data/RateWindow.kt
+rw_miss=""
+[ -f "$rw" ] || rw_miss="$rw_miss
+  $rw is gone"
+[ ! -e hub/src/main/kotlin/io/yosemitekids/hub/HubRate.kt ] || rw_miss="$rw_miss
+  HubRate.kt is back"
+rw_decks=$(grep -rnF --include=*.kt "ArrayDeque<Long>" app/src/main core/src/main crawl/src/main hub/src/main/kotlin | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' | grep -vF "RateWindow.kt:" || true)
+[ -z "$rw_decks" ] || rw_miss="$rw_miss
+  something hand-rolls a sliding window:
+$rw_decks"
+lan109=app/src/main/java/io/yosemitekids/app/data/LanServer.kt
+rw_arm() {
+  awk -v a="$1" 'index($0, a) { f = 1; s = $0 "\n"; next } f && (/^            Route[.]/ || /^        }/) { e = 1; exit } f { s = s $0 "\n" } END { if (e) printf "%s", s }' "$lan109"
+}
+nudge_arm=$(rw_arm "Route.POST_SYNC_NOW ->")
+pair_arm=$(rw_arm "Route.POST_PAIR_REQUEST ->")
+if [ -z "$nudge_arm" ] || [ -z "$pair_arm" ]; then
+  rw_miss="$rw_miss
+  guard 109 cannot find the POST_SYNC_NOW or POST_PAIR_REQUEST arm in $lan109; it is blind"
+else
+  grep -qF "syncNudges.allows(" <<<"$nudge_arm" || rw_miss="$rw_miss
+  the /sync-now arm no longer counts callers with its RateWindow (syncNudges.allows)"
+  grep -qF "pairRequests.allows(" <<<"$pair_arm" || rw_miss="$rw_miss
+  the /pair-request arm no longer counts callers with its RateWindow (pairRequests.allows)"
+fi
+for w in "RateWindow(1, SYNC_NUDGE_MIN_GAP_MS" "RateWindow(1, PAIR_REQUEST_MIN_GAP_MS"; do
+  grep -qF "$w" "$lan109" || rw_miss="$rw_miss
+  $lan109 has no '$w'"
+done
+[ -z "$rw_miss" ] ||
+  guard_fail "a door counts attempts its own way:$rw_miss
+Count with RateWindow (:core) - or GuessLock for wrong answers to a guessable secret."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

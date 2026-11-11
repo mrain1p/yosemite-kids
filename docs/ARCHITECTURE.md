@@ -300,6 +300,11 @@ core/src/main/kotlin/io/yosemitekids/app/data/     the pure rules: no disk, no c
 │                       door for a minute, doubling to a cap. /kid/claim, the
 │                       device picker and the parent PIN all count with it
 │                       (guard 83); never in config.json, never HubSessions
+├── RateWindow.kt       Attempts in a sliding window, optionally escalating,
+│                       optionally per caller: enrolment, the kid's claim,
+│                       posters, the admin sign-in, a device's pairing and
+│                       sync nudge. GuessLock is the other shape. No clock
+│                       (guard 109)
 ├── BuildSkew.kt        Which of two builds is older, by name (the hub sends no
 │                       versionCode), and the stale-hub sentence both faces
 │                       show. Neither face blocks a sync on it
@@ -441,7 +446,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       scoped to /kid/ and the console never reads it — and
 │                       a browser gets in by a parent's QR or the kid's own
 │                       password (a per-kid GuessLock from :core throttles
-│                       that, the one the device picker counts with).
+│                       that, the one the device picker counts with). The
+│                       claim and posters per browser count with RateWindow.
 │                       Guards 57-60
 ├── HubReports.kt       What the clients said went wrong: POST /report and
 │                       POST /kid/report land here, printed to stdout as they
@@ -470,8 +476,8 @@ hub/src/main/kotlin/io/yosemitekids/hub/          the Docker container
 │                       A hand edit that will not parse is kept as
 │                       devices.json.unreadable before anything writes
 ├── HubPassword.kt      PBKDF2 verify/derive, shared shape with the phone's PIN
-├── HubSessions.kt      Browser sessions and the escalating sign-in lockout
-├── HubRate.kt          The window in front of /enrol, which checks no credential
+├── HubSessions.kt      Browser sessions and the escalating sign-in lockout (a
+│                       RateWindow that doubles each fill, to six hours)
 ├── HubWeb.kt           The GUI's data layer: /api/state, the patch allow-list
 │                       (a home zone it cannot read is refused, zoneRefused),
 │                       and each channel's tally on demand (channelScreening)
@@ -777,6 +783,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change what a stale hub warns | `BuildSkew` in `:core` (`BuildSkewTest`) is the rule and the sentence. Phone: `LanClient.fullStatus` folds `hubVersion` into `versionName`; `DeviceSync.Reachable.behind` (judged by name when this phone filed the peer as the hub), `DeviceFleet.hubBehind`, `hubBehindText` / `stillDiffersText` and `HubBehindBanner` in `SettingsDevices.kt`, the Version row in `SettingsHub.kt`. Console: every device sends `X-Device-Build` (`LanClient.raw`), `HubTokens.noteSeen` keeps it per enrolment, `HubWeb.behindJson` puts the newest one above the hub's own in `/api/state` as `hub.behind`, and `index.html` draws `#stalehub` (`stateBanners`). Neither face blocks a sync on it |
 | Change what the hub's page shows | `HubWeb.state` (what `GET /api/state` carries) then `hub/src/main/resources/web/index.html` — one file, no build step, nothing fetched from a CDN, because a NAS may have no outbound access. Pages are the `ROUTES` map (guard 11); a control drawn from the manifest needs no markup at all |
 | Change how the hub is signed in to | `HubPassword` (the KDF), `HubTokens.hasPassword`/`setPassword`/`verifyAdminSecret`, `HubSessions` (the escalating lockout), and the one `HubServer.adminGate()` every presentation of the secret goes through (guard 25) |
+| Change a throttle | `RateWindow` in `:core` (attempts in time; escalation and per-caller keys are options), or `GuessLock` for wrong answers to a guessable secret (guard 109) |
 | Change where the hub keeps the AI key | `HubSecrets` (`/data/secrets.json`) and the two functions that overlay it, `HubStore.forPeers`/`fingerprintWithKey`. It is deliberately *not* in the config document: `HubStore.commit` strips it on every write (through `ConfigFile.commit`, as a device's write does), which is what keeps it out of `versions/`, `/api/state` and a downloaded backup |
 | Change what "Update now" does to a device, or says on the phone | `RemoteUpdate` in `data/Updater.kt` (the device's decision, over lambdas) + `POST /check-updates` + `LanClient.checkUpdates`; on the phone `DeviceFleet.updateNow` and `updateOutcomeText` in `SettingsDevices.kt` |
 | Add a parent setting | See "Adding one setting" below — eight steps, and the build fails on any of them you skip |
