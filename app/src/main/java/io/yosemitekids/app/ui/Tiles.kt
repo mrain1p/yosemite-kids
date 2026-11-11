@@ -122,7 +122,13 @@ internal fun TileName(
     modifier: Modifier = Modifier,
     lines: Int = CARD_TITLE_LINES,
     keepHeight: Boolean = true,
-    textAlign: TextAlign? = null
+    textAlign: TextAlign? = null,
+    /**
+     * A word that says what kind of thing this is ("playlist"), on its own
+     * last line of the box. It used to be appended to the name inside one
+     * ellipsised line, so it was the first thing cut ("Season 1 · pla…").
+     */
+    marker: String? = null
 ) {
     if (!keepHeight) {
         Text(
@@ -138,13 +144,29 @@ internal fun TileName(
     val box = cardTitleHeight(style.lineHeightSp, lines)
     val lineHeight = with(LocalDensity.current) { style.lineHeightSp.sp.toDp() }
     Box(modifier.height(box)) {
-        Text(
-            text,
-            maxLines = titleLinesIn(box, lineHeight, lines),
-            overflow = TextOverflow.Ellipsis,
-            textAlign = textAlign,
-            style = style
-        )
+        val fit = titleLinesIn(box, lineHeight, lines)
+        if (marker == null || fit < 2) {
+            Text(
+                text,
+                maxLines = fit,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = textAlign,
+                style = style
+            )
+        } else {
+            Column(
+                horizontalAlignment = if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start
+            ) {
+                Text(text, maxLines = fit - 1, overflow = TextOverflow.Ellipsis, textAlign = textAlign, style = style)
+                Text(
+                    marker,
+                    maxLines = 1,
+                    textAlign = textAlign,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = style.copy(fontWeight = FontWeight.Normal)
+                )
+            }
+        }
     }
 }
 
@@ -465,7 +487,8 @@ internal fun cardDim(finished: Boolean, focused: Boolean): Float =
  */
 @Composable
 internal fun RestBanner(state: KidState) {
-    val say = state.say ?: return
+    // The banner's words: the icon beside them already says it in a picture.
+    val say = state.banner ?: return
     val shape = RoundedCornerShape(KidGeometry.REST_RADIUS.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -647,6 +670,8 @@ internal fun ChannelChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     tint: Color = MaterialTheme.colorScheme.surfaceVariant,
     nameStyle: TextStyle = channelNameStyle(),
+    /** [TileName]'s marker: "playlist" for a playlist source. */
+    marker: String? = null,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -698,7 +723,30 @@ internal fun ChannelChip(
         // Science" was ellipsising to "BBC Earth …" beside "Maddie Moate",
         // and the rail's chips have to sit on one baseline whether a name
         // takes one line or two.
-        TileName(name, nameStyle, textAlign = TextAlign.Center)
+        TileName(
+            name, fitLongestWord(name, nameStyle, column - 8.dp), textAlign = TextAlign.Center, marker = marker
+        )
+    }
+}
+
+/**
+ * [style], shrunk just enough that the name's longest word fits [width] on
+ * one line. A narrow column wraps a long single word by characters
+ * ("Numberbloc" / "ks"); a little smaller reads as the name, a split does
+ * not. No smaller than 70%: past that the ellipsis is the honest answer.
+ */
+@Composable
+private fun fitLongestWord(name: String, style: TextStyle, width: Dp): TextStyle {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val widthPx = with(LocalDensity.current) { width.toPx() }
+    return remember(name, style, widthPx) {
+        val word = name.split(' ').maxByOrNull { it.length } ?: return@remember style
+        val wide = measurer.measure(word, style, maxLines = 1, softWrap = false).size.width
+        if (wide <= widthPx || wide == 0 || style.fontSize == androidx.compose.ui.unit.TextUnit.Unspecified) style
+        else {
+            val scale = (widthPx / wide).coerceAtLeast(0.7f)
+            style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight)
+        }
     }
 }
 

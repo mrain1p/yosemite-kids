@@ -79,4 +79,15 @@ class KidStateTest {
         )
         for (s in states) assertTrue("${s.icon} is not in IconSet", s.icon in IconSet.names)
     }
+
+    /** The banner draws the state's icon, so its words do not draw it again. */
+    @Test
+    fun theBannerSaysItOnceInWordsAndOnceInAPicture() {
+        val rest = KidState.of("break", reopensAt = "11:16am")
+        assertEquals("Time for a break. You can watch again at 11:16am", rest.banner)
+        assertEquals(KidWords.breakUntil("11:16am"), rest.say)
+        assertNull(KidState.of("ok").banner)
+        assertEquals("no picture here", KidState.withoutClosingGlyph("no picture here"))
+        assertEquals("ends with 3:30pm.", KidState.withoutClosingGlyph("ends with 3:30pm."))
+    }
 }

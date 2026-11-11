@@ -1103,6 +1103,8 @@ class HubKidHome(
             else JSONObject()
                 .put("reason", verdict.reason)
                 .put("say", state.say)
+                // The banner's words, beside the icon (KidState.banner).
+                .put("banner", state.banner)
                 .put("icon", state.icon)
                 .put("untilSeconds", state.untilMillis?.let { ((it - now()) / 1000L).coerceAtLeast(0L) } ?: JSONObject.NULL)
         // The meter's sitting is current to the last beat; only the day's

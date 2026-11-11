@@ -1282,7 +1282,7 @@
       var banner = el("div", "note rest");
       banner.id = "time-block";
       if (home.block.icon) banner.appendChild(icon(home.block.icon));
-      banner.appendChild(el("strong", null, home.block.say));
+      banner.appendChild(el("strong", null, home.block.banner || home.block.say));
       main.appendChild(banner);
     }
     rest(home.block);

@@ -78,6 +78,15 @@ sealed class KidState {
         get() = if (!resting) null else KidWords.refusal(code, (this as? Window)?.label, until)
 
     /**
+     * [say] as the banner draws it, beside [icon]: without the sentence's own
+     * closing emoji, or the banner showed the clock twice (a drawn alarm
+     * clock, then "...again at 11:16am ⏰"). The player's card and a play
+     * press, which draw no icon, keep [say] whole.
+     */
+    val banner: String?
+        get() = say?.let(::withoutClosingGlyph)
+
+    /**
      * The [IconSet] name beside it, or null while watching: the moon for
      * bedtime (the window [KidWords.windowBlocked] gives the moon too), the
      * alarm clock for a wait with an end, the star for a day done, and the
@@ -93,6 +102,18 @@ sealed class KidState {
         }
 
     companion object {
+        /**
+         * [text] without a last word that is only a picture: no letter and no
+         * digit in it, and not plain ASCII punctuation.
+         */
+        internal fun withoutClosingGlyph(text: String): String {
+            val cut = text.trimEnd().lastIndexOf(' ')
+            if (cut < 0) return text
+            val last = text.trimEnd().substring(cut + 1)
+            val picture = last.isNotEmpty() && last.none { it.isLetterOrDigit() } && last.any { it.code > 0x7F }
+            return if (picture) text.substring(0, cut).trimEnd() else text
+        }
+
         /**
          * The state for a refusal [code] (null or "ok" is watching), the
          * window's name, and when it lifts - spelled ([reopensAt]) and as an
