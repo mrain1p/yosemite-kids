@@ -7,6 +7,7 @@ import io.yosemitekids.app.ui.HomeShelf
 import io.yosemitekids.app.ui.UiState
 import io.yosemitekids.app.ui.VideoItem
 import io.yosemitekids.app.ui.homeShelfCounts
+import io.yosemitekids.app.ui.channelAvatars
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -41,5 +42,16 @@ class HomeShelfCountsTest {
         assertEquals(0, counts[HomeShelf.SUGGESTED])
         assertEquals(3, counts[HomeShelf.VIDEOS])
         assertEquals(1, counts[HomeShelf.HISTORY])
+    }
+
+    /** A relabelled channel's cards carry YouTube's name and still find its art. */
+    @Test
+    fun aRelabelledChannelsCardsFindItsArt() {
+        val ryan = Source("UCa", "https://www.youtube.com/channel/UCa", "Storytime with Ryan & Craig", "art", SourceKind.CHANNEL)
+        val plain = Source("UCb", "https://www.youtube.com/channel/UCb", "Bluey", "bluey", SourceKind.CHANNEL)
+        val map = channelAvatars(listOf(ryan, plain), mapOf("UCa" to "Ryan & Craig", "UCb" to "Bluey"))
+        assertEquals("art", map["Ryan & Craig"])
+        assertEquals("art", map["Storytime with Ryan & Craig"])
+        assertEquals("bluey", map["Bluey"])
     }
 }

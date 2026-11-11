@@ -734,15 +734,24 @@ class MainViewModel(
     private class Standings(
         val tiles: List<Source>,
         val tally: KidHome.ChannelTally,
-        val waitingIds: Set<String>
+        val waitingIds: Set<String>,
+        /** Channel source id -> the name YouTube gives it, read off its cached rows. */
+        val youTubeNames: Map<String, String> = emptyMap()
     )
 
     /** Cache reads for every channel — call off-main. */
     private fun standings(channels: List<Source>, favourites: Set<String>): Standings {
         val f = kidFilter()
         val distinct = channels.distinctBy { it.id }
+        val youTubeNames = HashMap<String, String>()
         val by = distinct.associate { source ->
             val rows = videoCache.load(source.id)
+            // A card names its channel as YouTube does; the tile, as the parent
+            // labelled it. Only a channel's rows speak for it: a playlist's
+            // videos come from anyone.
+            if (source.kind == SourceKind.CHANNEL) {
+                rows.firstOrNull()?.channelName?.takeIf { it.isNotBlank() }?.let { youTubeNames[source.id] = it }
+            }
             // One verdict per row, stopping at the first that passes: one
             // passing row is all SHOWN needs, and a fifty-channel cache is
             // twenty-five thousand rows.
@@ -766,7 +775,8 @@ class MainViewModel(
         return Standings(
             tiles = tiles,
             tally = KidHome.tally(distinct) { by.getValue(it.id) },
-            waitingIds = tiles.filter { by.getValue(it.id) != KidHome.Standing.SHOWN }.mapTo(HashSet()) { it.id }
+            waitingIds = tiles.filter { by.getValue(it.id) != KidHome.Standing.SHOWN }.mapTo(HashSet()) { it.id },
+            youTubeNames = youTubeNames
         )
     }
 
@@ -1042,7 +1052,7 @@ class MainViewModel(
             feed = feed,
             recentHistory = recent,
             suggested = suggested,
-            channelAvatars = distinct.associate { it.name to it.avatarUrl },
+            channelAvatars = channelAvatars(distinct, standing.youTubeNames),
             allHeld = distinct.isNotEmpty() && tiles.isEmpty(),
             loading = if (onHome) false else _state.value.loading
         )
@@ -2885,4 +2895,18 @@ class MainViewModel(
             _state.value = _state.value.copy(keepWatching = keepWatching, newBadges = badges)
         }
     }
+}
+
+/**
+ * The art a video card draws beside its channel's name, keyed by the name the
+ * card has: the source's own (the parent's label, or YouTube's when there is
+ * none) and, for a channel the parent relabelled, YouTube's name for it too.
+ * Cards carry YouTube's name, so "Storytime with Ryan & Craig" drew a grey
+ * "R" on every card of a channel whose tile showed its photo. A label wins
+ * where the two names collide.
+ */
+internal fun channelAvatars(sources: List<Source>, youTubeNames: Map<String, String>): Map<String, String?> {
+    val byLabel = sources.associate { it.name to it.avatarUrl }
+    val byYouTube = sources.mapNotNull { s -> youTubeNames[s.id]?.let { it to s.avatarUrl } }.toMap()
+    return byYouTube + byLabel
 }
