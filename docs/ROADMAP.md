@@ -1747,11 +1747,21 @@ heart nudges no device; a television picks it up on its next sweep.
 
 ### 10.12 The television
 
-First focus lands on the rail's Home, not the page's Newest — a child who
-presses OK on arrival leaves the page; rows scroll so the row above is cut
-through its art (snap); focused titles marquee (fade instead — a child cannot
-pause a marquee); the focused Surprise tile clips its label; "See all" ends
-inside the 5 % overscan band (the 33 dp rule is written and unhonoured).
+**Done** (6c75c5f, 3546ed3, d37a549, 8b5b405). A page opened from content puts
+the remote on its first thing (`TvOpeningFocus`): a channel page on its first
+action card, so OK on arrival plays the newest video. Every TV page settles a
+whole shelf at the lead line (`TvScroll.kt`), so the row above the focus is
+whole or gone. Titles end in an ellipsis and never scroll (`TileName`, guard
+104), and tile labels sit inside the focus ring. The safe band is 48 dp across
+and 27 dp down (`TV_SAFE_H` / `TV_SAFE_V`, guard 103), not 33: the header and
+"See all" already cleared it, and the real offenders were the rail's contents
+at 10.5 dp and the player's chrome. The picker's door is a corner gear on both
+faces that needs a held OK on the TV, whose settings screen has no PIN. A
+missing action card leaves no hole. Left on purpose: pinned channels stay
+listed twice (the Pinned row is a shortcut, not a cut of the list); the stage
+poster is §10.6's; the TV profile hub's "Parent settings" row still opens on a
+press, a candidate for the same hold; the browser's channel page has no action
+cards yet (10.11).
 
 ### 10.13 Backup that covers what it says
 

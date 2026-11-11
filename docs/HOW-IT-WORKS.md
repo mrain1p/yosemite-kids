@@ -776,9 +776,21 @@ download no source holds stays, as a sideloaded file does.
 | How many channels | `KidHome.tally` over `KidHome.standing` (`UiState.channelTally`): "Channels 48" on the home and "48 channels" on the Channels tab, every channel this kid can see, pinned ones included, said only once nothing is still settling; until then no number, and the rail and the list end with "N more loading…" (`MoreLoadingChip`). The first frame is the home's own skeleton under its real header, never a sibling's tiles | the same tally from the hub (`channelCount`: `shown`, `waiting`, `count`, `more`, `line`), the home shelf's count and the Channels page's line; the same "N more loading…" tile at the end |
 | Before a video's first frame | the video's poster under a wash, the spinner, its title (on the full stage; the portrait slot has it on the page beneath) and "Getting it ready…" (`LoadingPoster`), for the first video and for each one after it in a lineup, until `onRenderedFirstFrame`; the poster from the image cache only, where the card or row the child pressed left it | the `<video>`'s `poster`, above the title the page draws, only for a poster the page has already asked the hub for (`askedPosters`): neither face sends a request to YouTube's image host for the wait |
 | Favorites / Watch later | synced between devices (`WatchSync`) | the same lists, traded with devices at `/watchstate` (`HubWatchState`), so a heart on a tablet reaches the television and back; before 10.11 they were hub-local |
+| Long titles and names | two lines in a fixed box, ending in an ellipsis (`TileName`); the television's marquee is gone (guard 104) | the same: an ellipsis |
+| The door to a parent from Who's watching? | a corner gear with a lock badge and "Parents" (`ParentDoor`): on the phone a tap, then the parent PIN; on the television a held OK, because its settings screen has no PIN, and the hint "Hold OK for parent settings" while the remote is on it | none: the console is another origin (guard 58) |
 | Downloads, PiP, listen-only windows | yes | no, by design |
 | Search | on submit | as you type |
 | Hearts, channel hold menu, Surprise, home rows, pins, page size, show-age | yes | yes |
+
+The television adapts the same pages under three rules of its own. Nothing a
+child reads or the remote lands on is drawn inside the safe band, five per
+cent of the panel each way (`TV_SAFE_H` / `TV_SAFE_V` in `FormFactor.kt`,
+guard 103): a surface such as the rail may run to the edge, its mark and stops
+may not. A page settles a whole shelf - rule, heading and row - at the lead
+line on every vertical step (`TvShelfSnap` in `TvScroll.kt`), so the row above
+the focus is whole or gone. And a page opened from content puts the remote on
+its first thing once (`TvOpeningFocus`): the home's first tile, Surprise me on
+the Channels grid, a channel page's first action card.
 
 Which kid faces obey each parent control is declared on the control
 (`SettingsSurface.honouredBy`, required), and the gate prints what the browser
