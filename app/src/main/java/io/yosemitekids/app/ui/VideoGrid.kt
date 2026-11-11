@@ -95,13 +95,12 @@ internal fun QueueList(
     ) {
         items(videos.size, key = { videos[it].video.url }) { i ->
             val item = videos[i]
-            var focused by remember { mutableStateOf(false) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = (if (grabFocus && i == 0) Modifier.focusRequester(firstRowFocus)
                     else Modifier)
                     .fillMaxWidth()
-                    .tvFocusHighlight { focused = it }
+                    .tvFocusHighlight()
                     .clickable { onPlayFrom(i) }
             ) {
                 // The Box itself must carry the size: WatchedProgressBar fills
@@ -118,7 +117,7 @@ internal fun QueueList(
                         ?.let { fraction -> WatchedProgressBar(fraction) }
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    CardTitle(item.video.title, focused, feedCardTitleStyle())
+                    CardTitle(item.video.title, feedCardTitleStyle())
                     CardMetaRow(
                         meta = videoMeta(item.video.channelName, item.video.publishedAt),
                         watched = item.isFinished()
@@ -500,7 +499,7 @@ private fun VideoTile(
                 item.progress?.takeIf { !finished }?.let { fraction -> WatchedProgressBar(fraction) }
             }
             Column(Modifier.padding(8.dp)) {
-                CardTitle(item.video.title, focused, feedCardTitleStyle(formFactor))
+                CardTitle(item.video.title, feedCardTitleStyle(formFactor))
                 CardMetaRow(
                     meta = videoMeta(item.video.channelName, item.video.publishedAt),
                     watched = finished,
@@ -553,7 +552,7 @@ internal fun KidDialog(
                         )
                     )
                 }
-                MarqueeTitle(title, focused = false, style = MaterialTheme.typography.titleSmall)
+                TileName(title, MaterialTheme.typography.titleSmall, lines = 2, keepHeight = false)
             }
         },
         text = {

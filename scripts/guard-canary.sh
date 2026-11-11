@@ -1179,7 +1179,16 @@ canary 108 "$BACKUPKT" \
 
 # A ten-foot page edge spelled as a bare number again: the way a 40 dp edge
 # and 20 dp top and bottom sat inside the overscan band with nobody deciding.
-canary 103 "$SCREEN"   "a ten-foot page edge spelled as a bare number"   "spelled as a number"   'sed -i "s/end = if (phone) 12.dp else TV_PAGE_GUTTER/end = if (phone) 12.dp else 40.dp/" "$SCREEN"'
+canary 103 "$SCREEN" \
+  "a ten-foot page edge spelled as a bare number" \
+  "spelled as a number" \
+  'sed -i "s/end = if (phone) 12.dp else TV_PAGE_GUTTER/end = if (phone) 12.dp else 40.dp/" "$SCREEN"'
+
+# A focused title that scrolls on its own again: a child cannot pause it.
+canary 104 "$TILES" \
+  "a focused title that scrolls on its own" \
+  "scrolls on its own" \
+  'sed -i "\$a private val canaryMarquee = androidx.compose.ui.Modifier.basicMarquee()" "$TILES"'
 
 echo
 if [ "$failed" -gt 0 ]; then

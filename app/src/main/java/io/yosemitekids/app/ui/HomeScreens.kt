@@ -130,7 +130,7 @@ internal fun KeepWatchingRow(
                     // is two lines tall whether the title needs them or not,
                     // so every card in the row ends at the same height.
                     Column(Modifier.padding(8.dp)) {
-                        CardTitle(item.video.title, focused, railCardTitleStyle())
+                        CardTitle(item.video.title, railCardTitleStyle())
                         // The same meta line the grid tiles carry. These rows
                         // showed the title alone, so a parent who turned on
                         // "show when a video came out" saw no dates anywhere
@@ -269,14 +269,13 @@ private fun ChannelTile(
     modifier: Modifier = Modifier,
     rounded: Boolean = false
 ) {
-    var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     Card(
         shape = if (rounded) androidx.compose.foundation.shape.RoundedCornerShape(KidGeometry.CHANNEL_TILE_RADIUS.dp)
         else androidx.compose.ui.graphics.RectangleShape,
         modifier = modifier
             .pressScale(interaction)
-            .tvFocusHighlight { focused = it }
+            .tvFocusHighlight()
             .clickable(interactionSource = interaction, indication = LocalIndication.current) {
                 onOpen(channel)
             }
@@ -326,11 +325,10 @@ private fun ChannelTile(
             Box(Modifier.padding(8.dp)) {
                 // A step up from body text: channel names are the things a
                 // kid reads on this screen, at arm's length or from the couch.
-                MarqueeTitle(
-                    text = channel.name +
+                TileName(
+                    channel.name +
                         if (channel.kind == SourceKind.PLAYLIST) "  ·  playlist" else "",
-                    focused = focused,
-                    style = MaterialTheme.typography.titleSmall
+                    MaterialTheme.typography.titleSmall
                 )
             }
         }

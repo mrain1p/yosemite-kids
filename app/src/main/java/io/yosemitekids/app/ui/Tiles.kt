@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -43,29 +42,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import io.yosemitekids.app.ui.KidWords
-
-/**
- * One line, always the same tile height; scrolls sideways while focused.
- *
- * The single-line shape survives for text that is *not* a card title — a
- * dialog heading, a channel name under a logo. Video titles use [CardTitle],
- * which is two lines.
- */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-internal fun MarqueeTitle(
-    text: String,
-    focused: Boolean,
-    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium
-) {
-    Text(
-        text,
-        maxLines = 1,
-        overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
-        style = style,
-        modifier = if (focused) Modifier.basicMarquee() else Modifier
-    )
-}
 
 // ---------------------------------------------------------------------------
 // Card geometry: the one type scale and the one title box every tile inherits.
@@ -125,45 +101,64 @@ internal fun titleLinesIn(box: Dp, lineHeight: Dp, max: Int = CARD_TITLE_LINES):
 }
 
 /**
- * A video title on a card: two lines, a fixed box, and the marquee kept for
- * the ones that still do not fit.
+ * The one way a tile names its subject: a fixed box of [lines] lines that
+ * ends in an ellipsis and never moves.
  *
- * The marquee is why this is not just a `Text` with `maxLines = 2`. On a TV a
- * kid cannot tap a title to see the rest of it, so a focused tile whose title
- * overflows collapses to a single scrolling line — the old [MarqueeTitle]
- * behaviour, now reached only when it earns its keep. Titles that fit in two
- * lines never move, which is most of them.
+ * Nothing a child reads scrolls on its own: a five-year-old cannot pause a
+ * marquee, and mid-scroll the television's read "ckiest Animals | SciSho"
+ * (tv-03). Two lines with an ellipsis is what the browser and the home rail
+ * already did, and the whole title is one OK away on the player's title line.
+ * Guard 104 holds it.
+ *
+ * With [keepHeight] the box is always [lines] lines tall at the default font
+ * scale, so every card in a rail keeps its meta line on one baseline; a large
+ * font gets fewer lines ([titleLinesIn]) rather than a half-line. Without it
+ * the text takes only the room it needs (a dialog's heading).
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun CardTitle(
+internal fun TileName(
     text: String,
-    focused: Boolean,
-    style: TextStyle,
-    modifier: Modifier = Modifier
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    modifier: Modifier = Modifier,
+    lines: Int = CARD_TITLE_LINES,
+    keepHeight: Boolean = true,
+    textAlign: TextAlign? = null
 ) {
-    val box = cardTitleHeight(style.lineHeightSp)
+    if (!keepHeight) {
+        Text(
+            text,
+            maxLines = lines,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = textAlign,
+            style = style,
+            modifier = modifier
+        )
+        return
+    }
+    val box = cardTitleHeight(style.lineHeightSp, lines)
     val lineHeight = with(LocalDensity.current) { style.lineHeightSp.sp.toDp() }
-    val lines = titleLinesIn(box, lineHeight)
-    // Whether the wrapped form spills out of the box. Measured rather than
-    // guessed: it depends on the width the card was actually given.
-    var overflows by remember(text, lines) { mutableStateOf(false) }
-    val scroll = focused && overflows
     Box(modifier.height(box)) {
         Text(
             text,
-            maxLines = if (scroll) 1 else lines,
-            softWrap = !scroll,
-            overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
-            style = style,
-            // Only the wrapped pass reports: the scrolling one overflows by
-            // construction, and letting it answer would latch the card into
-            // marquee for good.
-            onTextLayout = { if (!scroll) overflows = it.hasVisualOverflow },
-            modifier = if (scroll) Modifier.basicMarquee() else Modifier
+            maxLines = titleLinesIn(box, lineHeight, lines),
+            overflow = TextOverflow.Ellipsis,
+            textAlign = textAlign,
+            style = style
         )
     }
 }
+
+/**
+ * A video title on a card: two lines in a fixed box, ending in an ellipsis
+ * ([TileName]). It used to collapse a focused title that overflowed to one
+ * scrolling line; that marquee is gone.
+ */
+@Composable
+internal fun CardTitle(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier
+) = TileName(text, style, modifier)
 
 /** The feed card's title — the full-width phone item, the TV grid tile. */
 @Composable
@@ -612,7 +607,7 @@ internal fun VideoCard(
             }
             Spacer(Modifier.width(8.dp))
             Column {
-                CardTitle(item.video.title, focused = focused, style = feedCardTitleStyle(formFactor))
+                CardTitle(item.video.title, style = feedCardTitleStyle(formFactor))
                 // "Channel · 3 days ago": the quiet line every video app has.
                 CardMetaRow(
                     meta = videoMeta(item.video.channelName, item.video.publishedAt),
@@ -703,20 +698,7 @@ internal fun ChannelChip(
         // Science" was ellipsising to "BBC Earth …" beside "Maddie Moate",
         // and the rail's chips have to sit on one baseline whether a name
         // takes one line or two.
-        val nameBox = cardTitleHeight(nameStyle.lineHeightSp)
-        val nameLines = titleLinesIn(
-            nameBox,
-            with(LocalDensity.current) { nameStyle.lineHeightSp.sp.toDp() }
-        )
-        Box(modifier = Modifier.height(nameBox)) {
-            Text(
-                name,
-                maxLines = nameLines,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                style = nameStyle
-            )
-        }
+        TileName(name, nameStyle, textAlign = TextAlign.Center)
     }
 }
 

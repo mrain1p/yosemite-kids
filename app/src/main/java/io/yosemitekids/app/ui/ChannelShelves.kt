@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -384,6 +385,14 @@ private fun TvChannelsGrid(
  *  from the couch, narrower and a fifty-channel whitelist is a long scroll. */
 internal const val TV_CHANNEL_COLUMNS = 4
 
+/** The label under a television channel tile and the Surprise cell. */
+@Composable
+private fun tvTileLabelStyle(): TextStyle =
+    MaterialTheme.typography.titleSmall.copy(fontSize = tvTypeUnits(20f), fontWeight = FontWeight.Bold)
+
+/** Inside the focus ring with air on every side: at the edge it was clipped (tv-06). */
+private val TvTileLabelPadding = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)
+
 /**
  * ONE channel, in whichever shape the page is.
  *
@@ -496,7 +505,6 @@ private fun ChannelListRow(
                         // whether a title takes one line or two.
                         CardTitle(
                             latest.video.title,
-                            focused = false,
                             style = railCardTitleStyle(formFactor)
                         )
                         // No channel name here: the line above already is the
@@ -592,15 +600,16 @@ private fun ChannelPictureTile(
     onHold: ((Source) -> Unit)? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
-    var focused by remember { mutableStateOf(false) }
     // No rounded clip on the column itself, only on the art inside it: a
     // corner radius here is a mask over the NAME as well, and an 18 dp arc
     // takes the first letter's left edge off every tile whose label sits near
-    // the bottom. The focus ring is already drawn rounded.
+    // the bottom. The focus ring is already drawn rounded. The label is also
+    // inset from the tile's edge (TileName's padding), so it sits inside the
+    // ring with air around it rather than on it.
     Column(
         modifier
             .pressScale(interaction)
-            .tvFocusHighlight(cornerRadius = 18.dp) { focused = it }
+            .tvFocusHighlight(cornerRadius = 18.dp)
             .combinedClickable(
                 interactionSource = interaction, indication = LocalIndication.current,
                 onClick = { onOpen(channel) },
@@ -635,14 +644,11 @@ private fun ChannelPictureTile(
                     .background(kidTokens.action, CircleShape)
             )
         }
-        Spacer(Modifier.height(8.dp))
-        MarqueeTitle(
+        // Two lines in a fixed box, so every grid row is the same height.
+        TileName(
             channel.name + if (channel.kind == SourceKind.PLAYLIST) "  ·  playlist" else "",
-            focused = focused,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = tvTypeUnits(20f),
-                fontWeight = FontWeight.Bold
-            )
+            tvTileLabelStyle(),
+            TvTileLabelPadding
         )
     }
 }
@@ -739,16 +745,8 @@ private fun SurpriseCell(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Surprise me",
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = tvTypeUnits(20f),
-                fontWeight = FontWeight.Bold
-            )
-        )
+        // The same label box as a channel's, so the first row lines up.
+        TileName("Surprise me", tvTileLabelStyle(), TvTileLabelPadding)
     }
 }
 
@@ -794,13 +792,12 @@ private fun PinnedSourceTile(
 ) {
     val tokens = kidTokens
     val interaction = remember { MutableInteractionSource() }
-    var focused by remember { mutableStateOf(false) }
     // No rounded clip on the column — see [ChannelPictureTile].
     Column(
         Modifier
             .width(metrics.pinnedWidth)
             .pressScale(interaction)
-            .tvFocusHighlight(cornerRadius = 14.dp) { focused = it }
+            .tvFocusHighlight(cornerRadius = 14.dp)
             .clickable(interactionSource = interaction, indication = LocalIndication.current) {
                 onOpen(item.source)
             }
@@ -830,11 +827,10 @@ private fun PinnedSourceTile(
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             )
         }
-        Spacer(Modifier.height(6.dp))
-        MarqueeTitle(
+        TileName(
             item.source.name,
-            focused = focused,
-            style = channelNameStyle(formFactor).copy(fontWeight = FontWeight.Bold)
+            channelNameStyle(formFactor).copy(fontWeight = FontWeight.Bold),
+            Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 8.dp)
         )
     }
 }

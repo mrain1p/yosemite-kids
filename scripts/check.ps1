@@ -4658,6 +4658,27 @@ $tvPicker = "app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt"
 $tvPickerText = Get-Content $tvPicker -Raw
 if (($tvPickerText -cnotmatch "end = if \(formFactor\.isTv\) TV_SAFE_H") -or ($tvPickerText -cnotmatch "top = if \(formFactor\.isTv\) TV_SAFE_V")) { Fail-Guard "the picker's door to parent settings no longer sits inside the safe band on a television ($tvPicker)." }
 
+# 104. Nothing a child reads moves on its own.
+#     A focused title on the television scrolled sideways (basicMarquee), and
+#     a five-year-old cannot pause a marquee: mid-scroll it read "ckiest
+#     Animals | SciSho" (build/shots/tv-03). A name or a title that does not
+#     fit ends in an ellipsis on every face, and the whole of it is on the
+#     player's title line. Comment lines are skipped, so a comment may say why.
+$marq = @(Get-ChildItem -Path app/src/main -Recurse -File -Filter *.kt | Select-String -CaseSensitive -Pattern 'basicMarquee|\.marquee\(' | Where-Object { $_.Line.Trim() -notmatch '^(//|\*|/\*)' })
+if ($marq.Count -gt 0) {
+    Fail-Guard "text that scrolls on its own. A child cannot pause a marquee, and mid-scroll it reads as half a word; end the line in an ellipsis through TileName in Tiles.kt. Found:`n$(($marq | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }) -join "`n")"
+}
+$stillPage = "hub/src/main/resources/web/kid.html"
+$stillCode = [regex]::Replace((Get-Content $stillPage -Raw), '(?s)/\*.*?\*/', '')
+$stillCode = [regex]::Replace($stillCode, '(?s)<!--.*?-->', '')
+$stillCode = (($stillCode -split "`n") | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
+if (-not $stillCode.Trim()) { Fail-Guard "guard 104 read nothing out of $stillPage once its comments were taken out; it is blind." }
+if ($stillCode -match '(?i)marquee') { Fail-Guard "kid.html scrolls text on its own (a marquee). The browser ends a long title in an ellipsis; keep it that way." }
+$stillTiles = "app/src/main/java/io/yosemitekids/app/ui/Tiles.kt"
+$tileName = [regex]::Match((Get-Content $stillTiles -Raw), '(?s)fun TileName\(.*?\r?\n\}\r?\n').Value
+if (-not $tileName) { Fail-Guard "$stillTiles no longer declares TileName; guard 104 is blind. It is the one way a tile names its subject." }
+if (-not $tileName.Contains("TextOverflow.Ellipsis")) { Fail-Guard "TileName in $stillTiles no longer ends a line that does not fit in an ellipsis." }
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

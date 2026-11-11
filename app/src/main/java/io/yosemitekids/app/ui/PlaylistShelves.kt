@@ -457,7 +457,7 @@ internal fun ShelfVideoTile(
                 ChannelArt(avatarUrl, item.video.channelName, size = 28.dp)
                 Spacer(Modifier.width(9.dp))
                 Column {
-                    CardTitle(item.video.title, focused, railCardTitleStyle(formFactor))
+                    CardTitle(item.video.title, railCardTitleStyle(formFactor))
                     CardMetaRow(
                         meta = metaOverride
                             ?: videoMeta(item.video.channelName, item.video.publishedAt),

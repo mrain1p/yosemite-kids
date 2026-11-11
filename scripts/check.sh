@@ -4243,6 +4243,33 @@ tvpicker=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
 { grep -qE "end = if \(formFactor\.isTv\) TV_SAFE_H" "$tvpicker" && grep -qE "top = if \(formFactor\.isTv\) TV_SAFE_V" "$tvpicker"; } ||
   guard_fail "the picker's door to parent settings no longer sits inside the safe band on a television ($tvpicker)."
 
+# 104. Nothing a child reads moves on its own.
+#     A focused title on the television scrolled sideways (basicMarquee), and
+#     a five-year-old cannot pause a marquee: mid-scroll it read "ckiest
+#     Animals | SciSho" (build/shots/tv-03). A name or a title that does not
+#     fit ends in an ellipsis on every face - the browser always did - and the
+#     whole of it is on the player's title line, one press away. Comment lines
+#     are skipped, so a comment may say why.
+marq=$(grep -rnE "basicMarquee|\.marquee\(" --include=*.kt app/src/main | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+[ -z "$marq" ] ||
+  guard_fail "text that scrolls on its own. A child cannot pause a marquee, and mid-scroll it reads as half a word; end the line in an ellipsis through TileName in Tiles.kt. Found:
+$marq"
+stillpage=hub/src/main/resources/web/kid.html
+still_code=$(sed -zE 's#/\*([^*]|\*+[^*/])*\*+/##g; s#<!--([^-]|-[^-]|--[^>])*-->##g' "$stillpage" | grep -vE '^[[:space:]]*//' || true)
+if [ -z "$still_code" ]; then
+  guard_fail "guard 104 read nothing out of $stillpage once its comments were taken out; it is blind."
+fi
+if grep -qi "marquee" <<<"$still_code"; then
+  guard_fail "kid.html scrolls text on its own (a marquee). The browser ends a long title in an ellipsis; keep it that way."
+fi
+stilltiles=app/src/main/java/io/yosemitekids/app/ui/Tiles.kt
+tilename=$(awk '/fun TileName\(/ { f = 1 } f { print } f && /^}/ { exit }' "$stilltiles")
+if [ -z "$tilename" ]; then
+  guard_fail "$stilltiles no longer declares TileName; guard 104 is blind. It is the one way a tile names its subject."
+fi
+grep -q "TextOverflow.Ellipsis" <<<"$tilename" ||
+  guard_fail "TileName in $stilltiles no longer ends a line that does not fit in an ellipsis."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 
