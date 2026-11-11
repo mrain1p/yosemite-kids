@@ -1080,13 +1080,16 @@ class HubKidServer(
         if (last != null && at - last < REFUSAL_QUIET_MS) return
         refusalsSaid[key] = at
         if (refusalsSaid.size > REFUSALS_REMEMBERED) refusalsSaid.clear()
+        // The parent reads this line: the kid's name, not "ada00001". Read
+        // only past the quiet window above, so at most once per refusal.
+        val who = runCatching { store.load().profile(kidId)?.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: kidId
         reports.record(
             from = "hub", who = "hub", kind = "hub", version = null,
             entries = org.json.JSONArray().put(
                 JSONObject()
                     .put("at", at)
                     .put("level", "info")
-                    .put("msg", "refused " + verdict.reason + " for " + kidId + ": " + verdict.detail)
+                    .put("msg", "refused " + verdict.reason + " for " + who + ": " + verdict.detail)
             )
         )
     }

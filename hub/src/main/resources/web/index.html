@@ -152,7 +152,10 @@
     width: var(--yk-day-bar-bonus-mark);
     background: var(--card);
   }
-  .daybar-legend { display: flex; justify-content: space-between; margin-top: 6px; }
+  .daybar-legend { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; }
+  /* "0 of 30 min used" is one figure: it never breaks before "used". */
+  .daybar-legend > :first-child { white-space: nowrap; }
+  label.row .unit { min-width: 28px; }
   /* The floor under anything a thumb has to hit.
      44 is Android's minimum tap target, and iOS's 44pt agrees with it by
      coincidence rather than by sharing - KidGeometry's own KDoc says why the
@@ -1335,7 +1338,9 @@
         .then(function () { i.disabled = false; });
     };
     l.appendChild(i);
-    if (c.unit) l.appendChild(el("span", "sub", c.unit));
+    // Always the slot, empty or not, so a count ("Number of sessions") lines
+    // its box up with the minutes above it instead of sitting further right.
+    l.appendChild(el("span", "sub unit", c.unit || ""));
     return l;
   }
 
@@ -3748,8 +3753,18 @@
     if (!claimed.length) {
       bul.appendChild(emptyLi("No browser is watching yet."));
     }
+    // Two claims that read the same (a kid's one PC claimed twice) are told
+    // apart by when each was claimed, to the minute, and each says which
+    // one it is; otherwise a parent had two identical rows and two Removes.
+    var labelOf = function (b) { return [b.kid, b.device, b.browser].join("|"); };
+    var seen = {};
+    claimed.forEach(function (b) { seen[labelOf(b)] = (seen[labelOf(b)] || 0) + 1; });
+    var nth = {};
     claimed.forEach(function (b) {
       var kid = kidById(b.kid);
+      var twin = seen[labelOf(b)] > 1;
+      if (twin) nth[labelOf(b)] = (nth[labelOf(b)] || 0) + 1;
+      var claimedWhen = new Date(b.claimedAt);
       var li = el("li");
       var line = el("div", "line");
       var box = el("div", "grow");
@@ -3757,10 +3772,13 @@
       // so two of one kid's screens are two names and a parent removes the
       // right one; a row claimed before that is still "browser".
       var what = b.device || "browser";
-      box.appendChild(el("div", "name", kid ? kid.name + "'s " + what : "A " + what));
+      box.appendChild(el("div", "name",
+        (kid ? kid.name + "'s " + what : "A " + what) + (twin ? " (" + nth[labelOf(b)] + ")" : "")));
       box.appendChild(el("div", "sub", [
         b.browser,
-        "since " + new Date(b.claimedAt).toLocaleDateString(),
+        "since " + (twin
+          ? claimedWhen.toLocaleString([], { dateStyle: "short", timeStyle: "short" })
+          : claimedWhen.toLocaleDateString()),
         b.lastSeenAt ? "last watched " + changeAge(b.lastSeenAt) : "has not watched yet"
       ].filter(Boolean).join(" · ")));
       line.appendChild(box);
