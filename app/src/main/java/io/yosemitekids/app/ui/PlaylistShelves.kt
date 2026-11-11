@@ -50,7 +50,7 @@ internal fun LazyGridScope.playlistRow(
     // there is the drift a kid notices without being able to name it.
     // Heading and strip are one item, so a television settles them as one.
     item(key = "pl:row", span = { GridItemSpan(maxLineSpan) }) {
-        TvShelfUnit {
+        TvShelfUnit(spacing = channelShelfGap(isTv)) {
             ShelfHeader(
                 "Playlists",
                 count = playlists.size,
@@ -173,7 +173,7 @@ internal fun LazyGridScope.playlistShelves(
     shelves.forEach { shelf ->
         if (shelf.items.isEmpty()) return@forEach
         item(key = "pls:row:${shelf.playlist.id}", span = { GridItemSpan(maxLineSpan) }) {
-            TvShelfUnit {
+            TvShelfUnit(spacing = channelShelfGap(isTv)) {
                 ShelfHeader(
                     cleanPlaylistName(shelf.playlist.name, channelName),
                     count = shelf.items.size,
@@ -207,7 +207,7 @@ internal fun LazyGridScope.newForYouRow(
     // "New for you" and not the handoff's "New videos": the words in this app
     // are its own, the same call [FeedControlRow] makes about its chips.
     item(key = "nfy:row", span = { GridItemSpan(maxLineSpan) }) {
-        TvShelfUnit {
+        TvShelfUnit(spacing = channelShelfGap(isTv)) {
             ShelfHeader("New for you", count = items.size)
             when {
                 loading -> RowSkeleton(count = 3, width = if (isTv) 236.dp else 200.dp, isTv = isTv)
@@ -226,7 +226,7 @@ internal fun LazyGridScope.newForYouRow(
  */
 internal fun LazyGridScope.playlistRowPending(isTv: Boolean) {
     item(key = "pl:row", span = { GridItemSpan(maxLineSpan) }) {
-        TvShelfUnit {
+        TvShelfUnit(spacing = channelShelfGap(isTv)) {
             ShelfHeader("Playlists")
             RowSkeleton(count = 4, width = if (isTv) 200.dp else 132.dp, isTv = isTv)
         }
@@ -474,3 +474,11 @@ internal fun ShelfVideoTile(
         }
     }
 }
+
+/**
+ * Heading to row inside one of the channel page's shelves. A television packs
+ * them at 2 dp; the phone keeps the grid's own gap (KidGeometry.GRID_GAP_Y, the
+ * browser's grid-gap-y), which these parts had as separate grid items.
+ */
+internal fun channelShelfGap(isTv: Boolean): androidx.compose.ui.unit.Dp =
+    if (isTv) 2.dp else KidGeometry.GRID_GAP_Y.dp
