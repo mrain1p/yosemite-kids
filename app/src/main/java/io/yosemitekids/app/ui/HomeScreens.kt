@@ -328,9 +328,9 @@ private fun ChannelTile(
                 // A step up from body text: channel names are the things a
                 // kid reads on this screen, at arm's length or from the couch.
                 TileName(
-                    channel.name +
-                        if (channel.kind == SourceKind.PLAYLIST) "  ·  playlist" else "",
-                    MaterialTheme.typography.titleSmall
+                    channel.name,
+                    MaterialTheme.typography.titleSmall,
+                    marker = if (channel.kind == SourceKind.PLAYLIST) "playlist" else null
                 )
             }
         }

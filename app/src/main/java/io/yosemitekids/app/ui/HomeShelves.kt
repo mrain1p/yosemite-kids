@@ -795,7 +795,8 @@ private fun ChannelRail(
             items(channels.size, key = { channels[it].id }) { i ->
                 val channel = channels[i]
                 ChannelChip(
-                    name = channel.name + if (channel.kind == SourceKind.PLAYLIST) "  ·  playlist" else "",
+                    name = channel.name,
+                    marker = if (channel.kind == SourceKind.PLAYLIST) "playlist" else null,
                     avatarUrl = channel.avatarUrl,
                     isNew = channel.id in newBadges,
                     art = metrics.channelArt,

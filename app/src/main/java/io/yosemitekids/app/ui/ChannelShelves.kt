@@ -493,8 +493,7 @@ private fun ChannelListRow(
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            channel.name +
-                                if (channel.kind == SourceKind.PLAYLIST) "  ·  playlist" else "",
+                            channel.name,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall.copy(
@@ -503,6 +502,17 @@ private fun ChannelListRow(
                             ),
                             modifier = Modifier.weight(1f, fill = false)
                         )
+                        // Its own word, after the name rather than inside its
+                        // ellipsis, so a long name cannot cut it off.
+                        if (channel.kind == SourceKind.PLAYLIST) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "playlist",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                style = monoLabelStyle(formFactor)
+                            )
+                        }
                         if (newLabel.isNotEmpty()) {
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -660,9 +670,10 @@ private fun ChannelPictureTile(
         }
         // Two lines in a fixed box, so every grid row is the same height.
         TileName(
-            channel.name + if (channel.kind == SourceKind.PLAYLIST) "  ·  playlist" else "",
+            channel.name,
             tvTileLabelStyle(),
-            TvTileLabelPadding
+            TvTileLabelPadding,
+            marker = if (channel.kind == SourceKind.PLAYLIST) "playlist" else null
         )
     }
 }
