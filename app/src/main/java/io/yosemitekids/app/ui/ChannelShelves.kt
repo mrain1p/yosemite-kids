@@ -48,6 +48,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -330,33 +334,41 @@ private fun TvChannelsGrid(
     // whitelist holds. TvOpeningFocus says why it retries.
     val firstCell = remember { FocusRequester() }
     TvOpeningFocus(firstCell)
+    val gridState = rememberLazyGridState()
+    // The head (sort chips, the Pinned row) rides with the grid's first row:
+    // a focused first-row cell asks for itself and the head above it, so the
+    // opening focus on Surprise me keeps the chips and the pins on screen.
+    var headPx by remember { mutableIntStateOf(0) }
+    val gapPx = with(LocalDensity.current) { metrics.gap.roundToPx() }
+    TvSnapContainer(gridState, Modifier.fillMaxSize()) { runway ->
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Fixed(TV_CHANNEL_COLUMNS),
         horizontalArrangement = Arrangement.spacedBy(metrics.gap),
         verticalArrangement = Arrangement.spacedBy(metrics.gap),
         // Room for the focus ring and lift, which reach tvFocusOverflow() past
         // a tile and would otherwise be clipped by the grid's own bounds: at
         // 4 dp the first column lost the "S" of "Surprise me" (tv-06).
-        contentPadding = PaddingValues(horizontal = TV_FOCUS_EDGE, vertical = 8.dp),
+        contentPadding = PaddingValues(start = TV_FOCUS_EDGE, end = TV_FOCUS_EDGE, top = 8.dp, bottom = 8.dp + runway),
         modifier = Modifier.fillMaxSize().dpadHeldScrollThrottle()
     ) {
         // Sort chips above everything, not sticky: a d-pad has no "scroll back
         // to the top" problem, and a band pinned over the grid would eat a
-        // row of a ten-foot layout for the whole visit.
-        if (onSort != null) item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
-            ChannelSortChips(state.channelSort, onSort, extras = shelfChips)
-        }
-        if (state.pinned.isNotEmpty()) {
-            item(key = "pinned-head", span = { GridItemSpan(maxLineSpan) }) {
-                ShelfHeader("Pinned", state.pinned.size)
+        // row of a ten-foot layout for the whole visit. One item with the
+        // Pinned row, so the page moves them as one.
+        if (onSort != null || state.pinned.isNotEmpty()) item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+            TvShelfUnit(Modifier.onSizeChanged { headPx = it.height }) {
+                if (onSort != null) ChannelSortChips(state.channelSort, onSort, extras = shelfChips)
+                if (state.pinned.isNotEmpty()) {
+                    ShelfHeader("Pinned", state.pinned.size)
+                    PinnedSourceRail(state.pinned, metrics, onOpen, edge = TV_FOCUS_EDGE)
+                    ShelfRule()
+                }
             }
-            item(key = "pinned", span = { GridItemSpan(maxLineSpan) }) {
-                PinnedSourceRail(state.pinned, metrics, onOpen, edge = TV_FOCUS_EDGE)
-            }
-            item(key = "pinned-rule", span = { GridItemSpan(maxLineSpan) }) { ShelfRule() }
         }
+        val withHead: () -> Int = { if (headPx > 0) headPx + gapPx else 0 }
         item(key = "surprise") {
-            SurpriseCell(metrics, onSurprise, Modifier.focusRequester(firstCell))
+            SurpriseCell(metrics, onSurprise, Modifier.focusRequester(firstCell).tvShelf(withHead))
         }
         val listed = state.channels.filterNot { it.id in state.waitingIds }
         items(listed.size, key = { listed[it].id }) { i ->
@@ -368,6 +380,7 @@ private fun TvChannelsGrid(
                 metrics = metrics,
                 onOpen = onOpen,
                 onPlay = {},
+                modifier = if (i < TV_CHANNEL_COLUMNS - 1) Modifier.tvShelf(withHead) else Modifier,
                 isFavourite = channel.url in state.favouriteChannels,
                 onHold = onHold
             )
@@ -378,6 +391,7 @@ private fun TvChannelsGrid(
                 MoreLoadingChip(KidWords.moreLoading(state.channelTally.waiting), metrics.art, metrics.art * 1.6f)
             }
         }
+    }
     }
 }
 
@@ -877,7 +891,7 @@ internal fun LazyGridScope.channelBlock(
     firstFocus: FocusRequester? = null
 ) {
     item(key = "ch:block", span = { GridItemSpan(maxLineSpan) }) {
-        ChannelHeadBlock(source, meta, onNewest, onFavorite, onSurprise, firstFocus)
+        TvShelfUnit { ChannelHeadBlock(source, meta, onNewest, onFavorite, onSurprise, firstFocus) }
     }
 }
 
@@ -1165,15 +1179,17 @@ internal fun LazyGridScope.channelVideosHeader(
     onFilter: ((String) -> Unit)?,
     title: String = "Videos"
 ) {
-    item(key = "all:divider", span = { GridItemSpan(maxLineSpan) }) { ShelfRule() }
-    item(key = "all:title", span = { GridItemSpan(maxLineSpan) }) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.weight(1f)) { ShelfHeader(title, count) }
-            if (watched > 0 && onWatched != null) WatchedPill(watched, onWatched)
+    // One item: the rule, the heading and the chips are one shelf's head, and
+    // a television settles them as one (TvShelfUnit).
+    item(key = "all:head", span = { GridItemSpan(maxLineSpan) }) {
+        TvShelfUnit(spacing = 2.dp) {
+            ShelfRule()
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.weight(1f)) { ShelfHeader(title, count) }
+                if (watched > 0 && onWatched != null) WatchedPill(watched, onWatched)
+            }
+            if (onFilter != null) Box(Modifier.padding(bottom = 6.dp)) { VideoFilterChips(filter, onFilter) }
         }
-    }
-    if (onFilter != null) item(key = "all:chips", span = { GridItemSpan(maxLineSpan) }) {
-        Box(Modifier.padding(bottom = 6.dp)) { VideoFilterChips(filter, onFilter) }
     }
 }
 

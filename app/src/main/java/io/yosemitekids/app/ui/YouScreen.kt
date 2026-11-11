@@ -107,25 +107,18 @@ internal fun YouScreen(
 ) {
     var expanded by remember { mutableStateOf<Screen?>(null) }
     val grid = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
     val shelves = state.youShelves
-    // Where each shelf's title sits in the grid, for the chip strip to scroll
-    // to. Counted rather than guessed: the blocked-windows card and the
-    // offline banner come and go, and a hard-coded offset silently jumped to
-    // the wrong row the first time one of them appeared.
-    val leading = 1 + // the header
-        (if (state.timeWindows.isNotEmpty()) 1 else 0) +
-        (if (state.offline) 1 else 0) +
-        1 // the chip strip
-    fun indexOf(screen: Screen): Int =
-        leading + 3 * shelves.indexOfFirst { it.screen == screen }.coerceAtLeast(0)
 
+    // On a television each shelf — rule, heading, row — is one item, and the
+    // page settles the focused shelf at the lead line (TvScroll.kt), so the
+    // gap between items is the lead itself.
+    TvSnapContainer(grid, Modifier.fillMaxSize()) { runway ->
     LazyVerticalGrid(
         columns = GridCells.Fixed(if (isTv) 4 else 2),
         state = grid,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isTv) TV_SNAP_LEAD else 8.dp),
+        contentPadding = PaddingValues(bottom = 24.dp + runway),
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "you-header", span = { GridItemSpan(maxLineSpan) }) {
@@ -148,7 +141,7 @@ internal fun YouScreen(
                 }
                 return@item
             }
-            Column(Modifier.padding(horizontal = shelfGutter())) {
+            TvShelfUnit(Modifier.padding(horizontal = shelfGutter())) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     // The kid's name is the page title, and the avatar lives in
                     // the top right exactly where it does on every other page.
@@ -186,7 +179,7 @@ internal fun YouScreen(
         }
         if (state.timeWindows.isNotEmpty()) {
             item(key = "you-windows", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(horizontal = shelfGutter(), vertical = 2.dp)) {
+                TvShelfUnit(Modifier.padding(horizontal = shelfGutter(), vertical = 2.dp)) {
                     BlockedWindowsCard(
                         windows = state.timeWindows,
                         watchedMin = state.watchedTodayMin,
@@ -197,7 +190,7 @@ internal fun YouScreen(
         }
         if (state.offline) {
             item(key = "you-offline", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(horizontal = shelfGutter(), vertical = 2.dp)) {
+                TvShelfUnit(Modifier.padding(horizontal = shelfGutter(), vertical = 2.dp)) {
                     OfflineBanner(state.downloaded.size)
                 }
             }
@@ -226,69 +219,41 @@ internal fun YouScreen(
             // the stronger one wins and the shelf rule applies to the rest.
             fun alphaFor(item: VideoItem): Float =
                 if (shelf.screen == Screen.History && !item.isFinished()) 0.7f else 1f
-            item(key = "you-divider-${shelf.title}", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.padding(horizontal = shelfGutter())) { ShelfRule() }
-            }
-            item(key = "you-title-${shelf.title}", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.padding(horizontal = shelfGutter())) {
-                    ShelfHeader(
-                        title = shelf.title,
-                        count = shelf.items.size,
-                        action = when {
-                            shelf.items.isEmpty() -> null
-                            open -> "Show less"
-                            // "Manage", not "See all": with no network this row
-                            // IS the library, so the link has to read as the way
-                            // into it rather than as a peek at more of it.
-                            downloads -> "Manage"
-                            else -> "See all"
-                        },
-                        onAction = { expanded = if (open) null else shelf.screen }
-                    )
-                }
-            }
-            if (shelf.items.isEmpty()) {
-                item(key = "you-empty-${shelf.title}", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        when (shelf.screen) {
-                            Screen.Watchlist -> "Nothing here yet. Hold a video and pick Add to Favorites."
-                            Screen.WatchLater -> "Nothing saved for later. Hold a video and pick Add to Watch later."
-                            Screen.Queue -> "Nothing lined up. Hold a video and pick Add to Up next."
-                            else -> "Nothing watched yet. Whatever you watch shows up here."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = shelfGutter(), vertical = 6.dp)
-                    )
-                }
-            } else if (open) {
-                // Unfolded: the whole shelf as cards, in place.
-                items(shelf.items.size, key = { "you-card-${shelf.title}-${shelf.items[it].video.url}" }) { i ->
-                    val item = shelf.items[i]
-                    if (isTv || downloads) {
-                        ShelfVideoTile(
-                            item, state.channelAvatars[item.video.channelName], onPlay, onOpenMenu,
-                            width = if (isTv) 236.dp else 200.dp,
-                            metaOverride = if (downloads) downloadMeta(item, state) else null,
-                            posterOverlay = if (downloads) downloadOverlay(item, state) else null,
-                            modifier = Modifier.graphicsLayer { alpha = alphaFor(item) }
-                        )
-                    } else {
-                        VideoCard(
-                            item = item,
-                            avatarUrl = state.channelAvatars[item.video.channelName],
-                            onPlay = onPlay,
-                            onOpenMenu = onOpenMenu,
-                            modifier = Modifier.padding(horizontal = shelfGutter())
-                                .graphicsLayer { alpha = alphaFor(item) }
+            // Rule, heading and what is under it are ONE item, so a television
+            // settles the shelf whole (TvShelfUnit); an unfolded shelf's cards
+            // follow as the grid's own cells.
+            item(key = "you-shelf-${shelf.title}", span = { GridItemSpan(maxLineSpan) }) {
+                TvShelfUnit(spacing = if (isTv) 2.dp else 8.dp) {
+                    Column(Modifier.padding(horizontal = shelfGutter())) { ShelfRule() }
+                    Column(Modifier.padding(horizontal = shelfGutter())) {
+                        ShelfHeader(
+                            title = shelf.title,
+                            count = shelf.items.size,
+                            action = when {
+                                shelf.items.isEmpty() -> null
+                                open -> "Show less"
+                                // "Manage", not "See all": with no network this row
+                                // IS the library, so the link has to read as the way
+                                // into it rather than as a peek at more of it.
+                                downloads -> "Manage"
+                                else -> "See all"
+                            },
+                            onAction = { expanded = if (open) null else shelf.screen }
                         )
                     }
-                }
-            } else {
-                item(key = "you-row-${shelf.title}", span = { GridItemSpan(maxLineSpan) }) {
-                    CompositionLocalProvider(
-                        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides TvRowPivot
-                    ) {
+                    if (shelf.items.isEmpty()) {
+                        Text(
+                            when (shelf.screen) {
+                                Screen.Watchlist -> "Nothing here yet. Hold a video and pick Add to Favorites."
+                                Screen.WatchLater -> "Nothing saved for later. Hold a video and pick Add to Watch later."
+                                Screen.Queue -> "Nothing lined up. Hold a video and pick Add to Up next."
+                                else -> "Nothing watched yet. Whatever you watch shows up here."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = shelfGutter(), vertical = 6.dp)
+                        )
+                    } else if (!open) {
                         val preview = shelf.items.take(ROW_PREVIEW)
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
@@ -312,10 +277,35 @@ internal fun YouScreen(
                     }
                 }
             }
+            if (open) {
+                // Unfolded: the whole shelf as cards, in place.
+                items(shelf.items.size, key = { "you-card-${shelf.title}-${shelf.items[it].video.url}" }) { i ->
+                    val item = shelf.items[i]
+                    if (isTv || downloads) {
+                        ShelfVideoTile(
+                            item, state.channelAvatars[item.video.channelName], onPlay, onOpenMenu,
+                            width = if (isTv) 236.dp else 200.dp,
+                            metaOverride = if (downloads) downloadMeta(item, state) else null,
+                            posterOverlay = if (downloads) downloadOverlay(item, state) else null,
+                            modifier = Modifier.graphicsLayer { alpha = alphaFor(item) }
+                        )
+                    } else {
+                        VideoCard(
+                            item = item,
+                            avatarUrl = state.channelAvatars[item.video.channelName],
+                            onPlay = onPlay,
+                            onOpenMenu = onOpenMenu,
+                            modifier = Modifier.padding(horizontal = shelfGutter())
+                                .graphicsLayer { alpha = alphaFor(item) }
+                        )
+                    }
+                }
+            }
         }
         item(key = "you-request", span = { GridItemSpan(maxLineSpan) }) {
-            Box(Modifier.padding(horizontal = shelfGutter(), vertical = 6.dp)) { RequestTile() }
+            TvShelfUnit(Modifier.padding(horizontal = shelfGutter(), vertical = 6.dp)) { RequestTile() }
         }
+    }
     }
 }
 

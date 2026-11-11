@@ -170,6 +170,9 @@ app/src/main/java/io/yosemitekids/app/
     │                         the handoff's TV frames
     ├── YosemiteScreen.kt     Screen container: transitions, titles, back, errors
     ├── TvNavRail.kt          The television's chrome: the rail, its two widths
+    ├── TvScroll.kt           How a television page moves vertically: a whole shelf
+    │                         settles at the lead line (TvShelfSnap, TvShelfUnit,
+    │                         TvSnapContainer; guard 103)
     ├── HomeShelfCounts.kt    What each shelf has to show. All that stayed when
     │                         the shelf model moved to :core — it reads UiState
     ├── HomeShelves.kt        One home, both shapes: the shelf walk, the hero
@@ -180,7 +183,8 @@ app/src/main/java/io/yosemitekids/app/
     ├── TimeLeft.kt           rememberTimeLeft (the binding rule, aged between
     │                         reads), and the pill that draws it
     ├── Tiles.kt              Shared tile pieces: PosterImage, pressScale, chips
-    ├── FocusHighlight.kt     TV focus ring + D-pad helpers (hold, throttle)
+    ├── FocusHighlight.kt     TV focus ring + D-pad helpers (hold, throttle), the
+    │                         focus edge, the opening focus (TvOpeningFocus)
     ├── ProfilePicker.kt      "Who's watching?" + direction-PIN entry, and the kid's
     │                         browser password as a typed way past it (pickerGate);
     │                         both counted per kid in one lock (DeviceLocks)
@@ -731,6 +735,7 @@ The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 | Change how the hub's catalogue is screened | `CatalogueQueue` in `:crawl` (what still waits for a verdict, through `KidFilter.awaits`, and the `/index-unscreened` wire), `HubCatalogue` (the leases, `answers` — the adoption `POST /verdicts` asks — and the console's count), `KidFilter.familyNotes` (one note per uploader, memoised by `HubPolicy.notes` for the browser's shelves too), `CatalogueSweep` (a parent's phone's turn: the opt-in, the gap, the call and the push, after the sweep's claim is released) and `HubCatalogueToggle` in `SettingsAi.kt`, `CatalogueWords` (every sentence the console card and the AI page say; guard 91) |
 | Change what happens when a kid is deleted | `KidRefs` in `:core` `Whitelist.kt` (the rule: a list that loses its last kid becomes `PROFILE_NONE`, Reserved, never everyone) and `Whitelist.withKidRefsTo`; its two callers are `ConfigStamp.stamped` (every write, every face) and `ConfigMerge.scrubReferences` (every merge), held to one answer by `DeletedKidTest` and to the rule by guard 85. The phone's Reserved tab is `SourceFilter.Reserved` in `SettingsChannels.kt`, the chips' arithmetic `kidChipsOn`/`kidChipsToggle` in `KidsSettings.kt`; the console reads `state.reserved` from `HubWeb.state`; the words are `SettingsSurface.RESERVED_*` and `KID_REMOVAL_NOTE` |
 | Change the You tab | `YouScreen.kt`, `MainViewModel.youShelves` / `openYou` |
+| Change how a television page scrolls, or where the remote lands when it opens | `TvScroll.kt` (`TvShelfSnap`, `TvShelfUnit`, `TvSnapContainer`; `TvScrollTest`) and `TvOpeningFocus` in `FocusHighlight.kt`. The safe band is `TV_SAFE_H` / `TV_SAFE_V` in `FormFactor.kt` (guard 103) |
 | Change the television's rail (a stop, its widths, the time card) | `TvNavRail.kt` (`RailStop`, `railStopFor`, the two widths — `TvNavRailTest` pins what still fits beside them), wired in `YosemiteScreen.kt` (`railShown`, the asymmetric gutter, the page's focus group). Guard 35 holds the focus-modifier order the collapse depends on |
 | Change what "More like what you watch" suggests | `HomeState.suggestionsFor` / `titleKeywords` (pure — `SuggestionsTest` covers it), fed by `MainViewModel.suggestionsRow`, switched by `Whitelist.suggestSimilar`, which `MainViewModel.suggestionsRow`, `PlayerActivity.loadSimilar` and `HubKidHome.home` each read as an empty row when off |
 | Change the profile hub or the look editor | `ProfileHub.kt`; the sync-back is `data/ProfileLooks.kt` + `GET /looks` + `MainViewModel.syncConfigState` (`mergeLooks`) + `MainActivity.onChangeLook` |

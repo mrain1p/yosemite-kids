@@ -51,10 +51,7 @@ internal class TvPivotBringIntoView(
     // stop-start feel). A no-bounce spring carries its velocity into the new
     // target, so held-key scrolling glides at a steady rate — the Netflix feel.
     override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
-        androidx.compose.animation.core.spring(
-            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
-        )
+        TV_SCROLL_SPRING
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val target = pivot * containerSize
@@ -65,7 +62,11 @@ internal class TvPivotBringIntoView(
     }
 }
 
-/** Vertical browsing: the focused row settles a quarter down the screen. */
+/**
+ * Vertical browsing where a page does not snap by the shelf (TvScroll.kt): the
+ * focused row settles a quarter down the screen. The root default, for the
+ * Search page and anything outside a TvSnapContainer.
+ */
 private val TvColumnPivot = TvPivotBringIntoView(0.25f)
 
 /**

@@ -46,6 +46,13 @@ channels, 15-minute session) or `seed --real` (the family's whitelist).
 - Focus lives on tiles; the ring is `tvFocusHighlight`. Anything new that is
   tappable on the phone needs a focusable on TV or a key in `onKeyDown`.
 - Rows scroll with `TvRowPivot`; grids use `dpadHeldScrollThrottle`.
+- A page settles a whole shelf (rule, heading, row) at the lead line
+  (`TvScroll.kt`), so the row above the focus is whole or gone.
+- A page opened from content puts the remote on its first thing
+  (`TvOpeningFocus`): a channel page on its first action card.
+- Nothing a child reads or the remote lands on is drawn inside the safe
+  band, `TV_SAFE_H` / `TV_SAFE_V` (guard 103).
+- Titles and names end in an ellipsis and never scroll (`TileName`, guard 104).
 - The player has no focusables at all — every key is handled in
   `PlayerActivity.onKeyDown` (two-button cards use a cursor).
 - Drive it: `dpad right 3`, `dpad ok`, `hold-ok` for the menu, `dpad down`

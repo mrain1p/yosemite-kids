@@ -2605,8 +2605,10 @@ rails=app/src/main/java/io/yosemitekids/app/ui/PlaylistShelves.kt
 railpage=app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt
 [ -f "$rails" ] && [ -f "$railpage" ] ||
   guard_fail "PlaylistShelves.kt or YosemiteScreen.kt is gone; guard 71 is blind."
-#     (a) The pending strip uses the real strip's keys, both of them.
-for k in "pl:title" "pl:row"; do
+#     (a) The pending strip uses the real strip's key. Heading and row are one
+#         item since a television settles a shelf whole (guard 103), so one key
+#         carries both.
+for k in "pl:row"; do
   n=$(grep -cF "key = \"$k\"" "$rails" || true)
   [ "$n" = 2 ] ||
     guard_fail "guard 71 wanted key \"$k\" twice in $rails (the real playlist strip and its pending placeholder) and found $n. A placeholder in different keys pushes the grid down when the real row lands."
@@ -4191,7 +4193,7 @@ $cf_row"
   guard_fail "config.json is reached past its one core:$cf_miss
 Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
 
-# 103. Nothing on a television is drawn inside the overscan band.
+# 103. A television draws inside its safe band, and a row arrives whole or not at all.
 #     Five per cent of a panel on every side may be off the glass on a set
 #     that overscans, and the family that owns it has no way to say so: on a
 #     960 x 540 dp panel that is 48 dp across and 27 dp down - TV_SAFE_H and
@@ -4242,6 +4244,22 @@ grep -qE "val edge = if \(isTv\) TV_SAFE_H" "$tvplayer" ||
 tvpicker=app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt
 { grep -qE "end = if \(formFactor\.isTv\) TV_SAFE_H" "$tvpicker" && grep -qE "top = if \(formFactor\.isTv\) TV_SAFE_V" "$tvpicker"; } ||
   guard_fail "the picker's door to parent settings no longer sits inside the safe band on a television ($tvpicker)."
+#     (e) A ROW ARRIVES WHOLE. The column used to settle the focused TILE a
+#         quarter of the way down, so whatever sat above it was cut through
+#         its art (build/shots/tv-03, tv-06). Every page a child browses on a
+#         television settles a whole shelf at the lead line (TvScroll.kt).
+tvscroll=app/src/main/java/io/yosemitekids/app/ui/TvScroll.kt
+[ -f "$tvscroll" ] ||
+  guard_fail "$tvscroll is gone; guard 103 is blind. How a television page settles a row lives there."
+for decl in "fun shelfSnapDistance(" "class TvShelfSnap" "provides TvRowPivot"; do
+  grep -qF "$decl" "$tvscroll" ||
+    guard_fail "$tvscroll no longer has '$decl'. The snap, its pure arithmetic and the row glide inside a shelf are one design."
+done
+for f in HomeShelves ChannelShelves VideoGrid YouScreen PlaylistShelves; do
+  p=app/src/main/java/io/yosemitekids/app/ui/$f.kt
+  grep -vE '^[[:space:]]*(//|\*|/\*)' "$p" | grep -qF "TvSnapContainer(" ||
+    guard_fail "$f.kt draws a television page that does not settle a row whole (no TvSnapContainer). Without it the row above the focus is left cut through its art (build/shots/tv-03)."
+done
 
 # 104. Nothing a child reads moves on its own.
 #     A focused title on the television scrolled sideways (basicMarquee), and

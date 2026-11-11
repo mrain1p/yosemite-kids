@@ -48,16 +48,17 @@ internal fun LazyGridScope.playlistRow(
     // home are the same kind of page one level apart, and a heading that is
     // bold-17 with a mono count here and a Material title with a teal button
     // there is the drift a kid notices without being able to name it.
-    item(key = "pl:title", span = { GridItemSpan(maxLineSpan) }) {
-        ShelfHeader(
-            "Playlists",
-            count = playlists.size,
-            action = if (onSeeAll != null) "See all" else null,
-            onAction = onSeeAll
-        )
-    }
+    // Heading and strip are one item, so a television settles them as one.
     item(key = "pl:row", span = { GridItemSpan(maxLineSpan) }) {
-        PlaylistsRow(playlists.map { it.copy(name = cleanPlaylistName(it.name, channelName)) }, isTv, onOpenPlaylist)
+        TvShelfUnit {
+            ShelfHeader(
+                "Playlists",
+                count = playlists.size,
+                action = if (onSeeAll != null) "See all" else null,
+                onAction = onSeeAll
+            )
+            PlaylistsRow(playlists.map { it.copy(name = cleanPlaylistName(it.name, channelName)) }, isTv, onOpenPlaylist)
+        }
     }
 }
 
@@ -82,9 +83,12 @@ internal fun PlaylistsPage(
         }
         return
     }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    TvSnapContainer(listState, Modifier.fillMaxSize(), if (isTv) FormFactor.Tv else FormFactor.Phone) { runway ->
     androidx.compose.foundation.lazy.LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp),
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 4.dp),
+        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp + runway),
         modifier = Modifier.fillMaxSize()
     ) {
         items(playlists.size, key = { playlists[it].id }) { i ->
@@ -133,6 +137,7 @@ internal fun PlaylistsPage(
             }
         }
     }
+    }
 }
 
 /**
@@ -167,15 +172,15 @@ internal fun LazyGridScope.playlistShelves(
 ) {
     shelves.forEach { shelf ->
         if (shelf.items.isEmpty()) return@forEach
-        item(key = "pls:title:${shelf.playlist.id}", span = { GridItemSpan(maxLineSpan) }) {
-            ShelfHeader(
-                cleanPlaylistName(shelf.playlist.name, channelName),
-                count = shelf.items.size,
-                action = "See all", onAction = { onOpenPlaylist(shelf.playlist) }
-            )
-        }
         item(key = "pls:row:${shelf.playlist.id}", span = { GridItemSpan(maxLineSpan) }) {
-            VideoShelfRow(shelf.items, isTv, avatarFor, onPlay, onOpenMenu)
+            TvShelfUnit {
+                ShelfHeader(
+                    cleanPlaylistName(shelf.playlist.name, channelName),
+                    count = shelf.items.size,
+                    action = "See all", onAction = { onOpenPlaylist(shelf.playlist) }
+                )
+                VideoShelfRow(shelf.items, isTv, avatarFor, onPlay, onOpenMenu)
+            }
         }
     }
 }
@@ -188,8 +193,8 @@ internal fun LazyGridScope.playlistShelves(
  * videos, so a channel with two rendered as block-then-Videos and looked
  * half-built - a rail that is sometimes there reads as breakage (roadmap
  * 8C.2). Now two new videos are a short row, none is a line saying so, and
- * "still loading" is a skeleton - all in the same two keys, so nothing below
- * moves when the real row lands. Guard 71 holds the keys.
+ * "still loading" is a skeleton - all in the same key, heading and row
+ * together, so nothing below moves when the real row lands. Guard 71 holds the keys.
  */
 internal fun LazyGridScope.newForYouRow(
     items: List<VideoItem>,
@@ -201,30 +206,30 @@ internal fun LazyGridScope.newForYouRow(
 ) {
     // "New for you" and not the handoff's "New videos": the words in this app
     // are its own, the same call [FeedControlRow] makes about its chips.
-    item(key = "nfy:title", span = { GridItemSpan(maxLineSpan) }) {
-        ShelfHeader("New for you", count = items.size)
-    }
     item(key = "nfy:row", span = { GridItemSpan(maxLineSpan) }) {
-        when {
-            loading -> RowSkeleton(count = 3, width = if (isTv) 236.dp else 200.dp, isTv = isTv)
-            items.isEmpty() -> QuietRowNote("Nothing new here yet — you've seen them all ✓")
-            else -> VideoShelfRow(items, isTv, avatarFor, onPlay, onOpenMenu)
+        TvShelfUnit {
+            ShelfHeader("New for you", count = items.size)
+            when {
+                loading -> RowSkeleton(count = 3, width = if (isTv) 236.dp else 200.dp, isTv = isTv)
+                items.isEmpty() -> QuietRowNote("Nothing new here yet — you've seen them all ✓")
+                else -> VideoShelfRow(items, isTv, avatarFor, onPlay, onOpenMenu)
+            }
         }
     }
 }
 
 /**
  * The playlist strip's slot while the listing is still on its way: the same
- * heading and the same two keys as [playlistRow], with grey chips where the
+ * heading and the same key as [playlistRow], with grey chips where the
  * real ones will sit. The strip arrives a second after the page paints, and
  * before this it pushed the grid down under a child who had started reading.
  */
 internal fun LazyGridScope.playlistRowPending(isTv: Boolean) {
-    item(key = "pl:title", span = { GridItemSpan(maxLineSpan) }) {
-        ShelfHeader("Playlists")
-    }
     item(key = "pl:row", span = { GridItemSpan(maxLineSpan) }) {
-        RowSkeleton(count = 4, width = if (isTv) 200.dp else 132.dp, isTv = isTv)
+        TvShelfUnit {
+            ShelfHeader("Playlists")
+            RowSkeleton(count = 4, width = if (isTv) 200.dp else 132.dp, isTv = isTv)
+        }
     }
 }
 

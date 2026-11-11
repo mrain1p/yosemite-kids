@@ -1184,6 +1184,13 @@ canary 103 "$SCREEN" \
   "spelled as a number" \
   'sed -i "s/end = if (phone) 12.dp else TV_PAGE_GUTTER/end = if (phone) 12.dp else 40.dp/" "$SCREEN"'
 
+# A television grid that settles the tile, not the shelf, again: the row
+# above the focus is left cut through its art.
+canary 103 "$CHANSHELF" \
+  "a television grid that leaves the row above the focus cut through its art" \
+  "does not settle a row whole" \
+  'sed -i "s/TvSnapContainer(/Column(/" "$CHANSHELF"'
+
 # A focused title that scrolls on its own again: a child cannot pause it.
 canary 104 "$TILES" \
   "a focused title that scrolls on its own" \

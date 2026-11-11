@@ -455,30 +455,53 @@ private class GridPage(
 private class ColumnPage(
     private val scope: LazyListScope,
     override val metrics: HomeMetrics,
-    private val feedColumns: Int
+    private val feedColumns: Int,
+    header: @Composable () -> Unit
 ) : HomePage {
+    // On a television a shelf's furniture — its rule, its heading, its
+    // controls — waits for the row it names, and the two are emitted as ONE
+    // lazy item (TvShelfUnit), so the remote moves them as one and the page
+    // settles the whole shelf at the lead line (TvScroll.kt). The header rides
+    // with the first shelf, so the top of the page is never a header alone.
+    //
     // The page host already stands inside the panel's safe band; a block pays
     // only shelfGutter(), the focus edge, so headings line up with the first
     // card of the rail under them, as GridPage's do on the phone.
-    override fun block(key: String, content: @Composable () -> Unit) =
-        scope.item(key = key) { Box(Modifier.padding(horizontal = shelfGutter())) { content() } }
+    private val pending = mutableListOf<@Composable () -> Unit>(
+        { Box(Modifier.padding(horizontal = shelfGutter())) { header() } }
+    )
 
-    override fun bleed(key: String, content: @Composable () -> Unit) =
-        scope.item(key = key) { content() }
+    private fun unit(key: String, row: @Composable () -> Unit) {
+        val parts = pending.toList()
+        pending.clear()
+        scope.item(key = key) {
+            TvShelfUnit {
+                parts.forEach { it() }
+                row()
+            }
+        }
+    }
+
+    override fun block(key: String, content: @Composable () -> Unit) {
+        pending += { Box(Modifier.padding(horizontal = shelfGutter())) { content() } }
+    }
+
+    override fun bleed(key: String, content: @Composable () -> Unit) = unit(key, content)
 
     override fun hero(
         items: List<PinnedItem<Source>>,
         firstFocus: FocusRequester?,
         actions: HomeActions,
         newest: Map<String, VideoItem>
-    ) = block("hero") { PinnedHeroRow(items, metrics, firstFocus, actions, newest) }
+    ) = unit("hero") { PinnedHeroRow(items, metrics, firstFocus, actions, newest) }
 
     // A column has no cells, so the grid is built: chunks of three, each chunk
-    // one lazy row. Partial rows are padded with empty weights, otherwise the
-    // last two cards would stretch to fill the line.
+    // one lazy row, the first taking the Videos heading and controls along.
+    // Partial rows are padded with empty weights, otherwise the last two cards
+    // would stretch to fill the line.
     private fun cells(count: Int, key: (Int) -> Any, cell: @Composable (Int) -> Unit) {
         (0 until count).chunked(feedColumns).forEach { chunk ->
-            scope.item(key = "cells-${key(chunk.first())}") {
+            unit("cells-${key(chunk.first())}") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = shelfGutter(), vertical = 7.dp)
@@ -494,6 +517,11 @@ private class ColumnPage(
         cells(items.size, { items[it].video.url }) { card(items[it]) }
 
     override fun skeleton(count: Int) = cells(count, { "skeleton-$it" }) { SkeletonCard() }
+
+    /** Whatever furniture no row came to take (a heading over nothing yet). */
+    fun flush() {
+        if (pending.isNotEmpty()) unit("tail") {}
+    }
 }
 
 @Composable
@@ -541,17 +569,23 @@ private fun TvHomeColumn(
     // Not while loading: the skeleton has nothing to focus, and the retries
     // must run when the shelves arrive, not expire on the placeholders.
     TvOpeningFocus(firstTileFocus, enabled = !state.loading)
-    LazyColumn(
-        // The page's own rhythm, and it was loose: 8 above the header, 4
-        // between every block, 10 over each heading and 8 over each rule
-        // compounded into a screenful of gaps between four shelves.
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        contentPadding = PaddingValues(top = 0.dp, bottom = 8.dp)
-    ) {
-        item(key = "header") { Box(Modifier.padding(horizontal = shelfGutter())) { header() } }
-        val page = ColumnPage(this, metrics, feedColumns = 3)
-        if (state.loading) page.drawSkeleton(state)
-        else page.drawShelves(state, actions, firstTileFocus, focusShelf)
+    val listState = rememberLazyListState()
+    TvSnapContainer(listState) { runway ->
+        LazyColumn(
+            state = listState,
+            // Inside a shelf the rhythm is TvShelfUnit's 2 dp; between shelves
+            // it is the lead line, so the shelf above a settled one is gone.
+            verticalArrangement = Arrangement.spacedBy(TV_SNAP_LEAD),
+            contentPadding = PaddingValues(top = 0.dp, bottom = 8.dp + runway)
+        ) {
+            // The skeleton goes through the same units, under the same header,
+            // so the real shelves land where their shapes already were.
+            ColumnPage(this, metrics, feedColumns = 3, header).apply {
+                if (state.loading) drawSkeleton(state)
+                else drawShelves(state, actions, firstTileFocus, focusShelf)
+                flush()
+            }
+        }
     }
 }
 

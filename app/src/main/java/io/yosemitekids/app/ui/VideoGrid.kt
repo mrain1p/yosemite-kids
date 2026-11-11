@@ -75,7 +75,8 @@ internal fun QueueList(
     onPlayFrom: (Int) -> Unit,
     onMove: (VideoItem, Int) -> Unit,
     onRemove: (VideoItem) -> Unit,
-    grabFocus: Boolean = false
+    grabFocus: Boolean = false,
+    formFactor: FormFactor = LocalFormFactor.current
 ) {
     if (videos.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -89,16 +90,20 @@ internal fun QueueList(
     }
     val firstRowFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     if (grabFocus) TvOpeningFocus(firstRowFocus, enabled = videos.isNotEmpty())
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    TvSnapContainer(listState, formFactor = formFactor) { runway ->
     androidx.compose.foundation.lazy.LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(8.dp)
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(if (formFactor.isTv) 14.dp else 8.dp),
+        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp + runway)
     ) {
         items(videos.size, key = { videos[it].video.url }) { i ->
             val item = videos[i]
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = (if (grabFocus && i == 0) Modifier.focusRequester(firstRowFocus)
-                    else Modifier)
+                // On a television a focused ▲▼✕ asks for its whole row.
+                modifier = (if (formFactor.isTv) Modifier.tvShelf() else Modifier)
+                    .then(if (grabFocus && i == 0) Modifier.focusRequester(firstRowFocus) else Modifier)
                     .fillMaxWidth()
                     .tvFocusHighlight()
                     .clickable { onPlayFrom(i) }
@@ -140,7 +145,14 @@ internal fun QueueList(
             }
         }
     }
+    }
 }
+
+/**
+ * The gap between a television video grid's tiles, both ways: wider than the
+ * lead line (TvScroll.kt), so a row settled there leaves no sliver above it.
+ */
+internal val TV_VIDEO_GRID_GAP = 20.dp
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -189,6 +201,7 @@ internal fun VideoGrid(
      * stuck above a grid.
      */
     header: (androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit)? = null,
+    formFactor: FormFactor = LocalFormFactor.current,
     /**
      * The header's opening target on a television, e.g. a channel's first
      * action card; null means the first tile. A first tile below a header is
@@ -328,14 +341,16 @@ internal fun VideoGrid(
     // Phone: two columns portrait, more on a tablet; the card's own padding
     // sets the gutters. TV: the 240 dp adaptive tiles as before.
     val columns = if (cards) GridCells.Adaptive(minSize = KidGeometry.GRID_MIN_WIDTH.dp) else GridCells.Adaptive(minSize = 240.dp)
+    TvSnapContainer(gridState, Modifier.fillMaxSize(), formFactor) { runway ->
     LazyVerticalGrid(
         state = gridState,
         columns = columns,
-        horizontalArrangement = Arrangement.spacedBy(if (cards) KidGeometry.GRID_GAP_X.dp else 20.dp),
-        verticalArrangement = Arrangement.spacedBy(if (cards) KidGeometry.GRID_GAP_Y.dp else 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (cards) KidGeometry.GRID_GAP_X.dp else TV_VIDEO_GRID_GAP),
+        verticalArrangement = Arrangement.spacedBy(if (cards) KidGeometry.GRID_GAP_Y.dp else TV_VIDEO_GRID_GAP),
         // Room for the focus glow on edge tiles — more of it on a TV, where
         // the ring is thicker and the tiles sit closer to the panel edge.
-        contentPadding = PaddingValues(if (cards) 8.dp else 12.dp),
+        contentPadding = if (cards) PaddingValues(8.dp)
+        else PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + runway),
         // Held D-pad browsing (any direction) advances at a readable, steady
         // pace instead of one step per ~50ms key repeat, which outruns both the
         // reader and tile composition (worst going up/left — nothing behind the
@@ -386,6 +401,7 @@ internal fun VideoGrid(
                 ) { CircularProgressIndicator(Modifier.size(28.dp)) }
             }
         }
+    }
     }
 }
 

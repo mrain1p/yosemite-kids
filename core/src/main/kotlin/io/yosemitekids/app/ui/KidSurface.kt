@@ -313,7 +313,10 @@ object KidSurface {
                 "inside a card is the wrong shape for a D-pad; holding OK opens the channel's hold " +
                 "menu led by \"See all of <name>\", so hold means \"menu\" on every television tile. " +
                 "The hero takes first focus, so one OK on arrival plays the parent's first pick, " +
-                "which is deliberate."
+                "which is deliberate. The column settles a whole shelf - its rule, heading and row - " +
+                "at the top of the page on every Down (TvShelfSnap, TvScroll.kt), so a shelf above " +
+                "the focus is whole or gone, never cut through its art; the header rides with the " +
+                "first shelf."
         ),
         KidSurfaceDef(
             id = "channel",
@@ -510,7 +513,9 @@ object KidSurface {
                 "grid fills it. The Surprise card leads the tab on every face.",
             tvWhy = "A rail stop rather than a bottom tab, and a grid of large tiles for ten feet " +
                 "(TvChannelsGrid) where the phone lists rounded tiles with shelves " +
-                "(PhoneChannelsList). Same channels, same orderChannels."
+                "(PhoneChannelsList). Same channels, same orderChannels. The sort chips and the " +
+                "Pinned row ride with the grid's first row, so the opening focus on Surprise me " +
+                "keeps them on screen."
         ),
         KidSurfaceDef(
             id = "search-page",

@@ -2918,8 +2918,10 @@ if (-not (Test-Path $rails) -or -not (Test-Path $railpage)) {
     Fail-Guard "PlaylistShelves.kt or YosemiteScreen.kt is gone; guard 71 is blind."
 }
 $railsText = Get-Content $rails -Raw
-#     (a) The pending strip uses the real strip's keys, both of them.
-foreach ($k in @("pl:title", "pl:row")) {
+#     (a) The pending strip uses the real strip's key. Heading and row are one
+#         item since a television settles a shelf whole (guard 103), so one key
+#         carries both.
+foreach ($k in @("pl:row")) {
     $n = ([regex]::Matches($railsText, [regex]::Escape("key = `"$k`""))).Count
     if ($n -ne 2) {
         Fail-Guard "guard 71 wanted key `"$k`" twice in $rails (the real playlist strip and its pending placeholder) and found $n. A placeholder in different keys pushes the grid down when the real row lands."
@@ -4618,7 +4620,7 @@ if ($cfMiss.Count -gt 0) {
     Fail-Guard "config.json is reached past its one core: $($cfMiss -join '; '). Every write goes through ConfigFile.commit: one strip, one atomic write, damaged bytes kept as config.json.unreadable."
 }
 
-# 103. Nothing on a television is drawn inside the overscan band.
+# 103. A television draws inside its safe band, and a row arrives whole or not at all.
 #     Five per cent of a panel on every side may be off the glass on a set
 #     that overscans, and the family that owns it has no way to say so: on a
 #     960 x 540 dp panel that is 48 dp across and 27 dp down - TV_SAFE_H and
@@ -4657,6 +4659,19 @@ if (($tvPlayerText -cnotmatch "end = if \(isTv\) TV_SAFE_H") -or ($tvPlayerText 
 $tvPicker = "app/src/main/java/io/yosemitekids/app/ui/ProfilePicker.kt"
 $tvPickerText = Get-Content $tvPicker -Raw
 if (($tvPickerText -cnotmatch "end = if \(formFactor\.isTv\) TV_SAFE_H") -or ($tvPickerText -cnotmatch "top = if \(formFactor\.isTv\) TV_SAFE_V")) { Fail-Guard "the picker's door to parent settings no longer sits inside the safe band on a television ($tvPicker)." }
+#     (e) A ROW ARRIVES WHOLE: every page a child browses on a television
+#         settles a whole shelf at the lead line (TvScroll.kt).
+$tvScroll = "app/src/main/java/io/yosemitekids/app/ui/TvScroll.kt"
+if (-not (Test-Path $tvScroll)) { Fail-Guard "$tvScroll is gone; guard 103 is blind. How a television page settles a row lives there." }
+$tvScrollText = Get-Content $tvScroll -Raw
+foreach ($decl in @("fun shelfSnapDistance(", "class TvShelfSnap", "provides TvRowPivot")) {
+    if (-not $tvScrollText.Contains($decl)) { Fail-Guard "$tvScroll no longer has '$decl'. The snap, its pure arithmetic and the row glide inside a shelf are one design." }
+}
+foreach ($f in @("HomeShelves", "ChannelShelves", "VideoGrid", "YouScreen", "PlaylistShelves")) {
+    $p = "app/src/main/java/io/yosemitekids/app/ui/$f.kt"
+    $code = @(Get-Content $p | Where-Object { $_.Trim() -notmatch '^(//|\*|/\*)' }) -join "`n"
+    if (-not $code.Contains("TvSnapContainer(")) { Fail-Guard "$f.kt draws a television page that does not settle a row whole (no TvSnapContainer). Without it the row above the focus is left cut through its art (build/shots/tv-03)." }
+}
 
 # 104. Nothing a child reads moves on its own.
 #     A focused title on the television scrolled sideways (basicMarquee), and
