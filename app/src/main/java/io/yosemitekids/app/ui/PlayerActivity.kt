@@ -181,6 +181,25 @@ class PlayerActivity : ComponentActivity() {
          * the picker would end the window (YieldPip) a child just shrank.
          */
         fun isFloating(): Boolean = live?.get()?.isFinishing == false
+
+        /**
+         * True while a player in its picture-in-picture window is actually
+         * playing. The home's time pill reads it (rememberTimeLeft): a video
+         * floating over the home is the sitting being spent, and with no
+         * return from the player to re-read on, the pill held "3 min this
+         * sitting" for four minutes of corner-window watching. Main thread.
+         */
+        val floatingPlayback: androidx.compose.runtime.State<Boolean> get() = floatingState
+        private val floatingState = mutableStateOf(false)
+    }
+
+    /** Whether ExoPlayer is producing frames now (onIsPlayingChanged). */
+    private var playingNow = false
+
+    /** [floatingPlayback] from this activity's own state, if it is the live one. */
+    private fun publishFloating() {
+        if (live?.get() !== this) return
+        floatingState.value = inPip.value && playingNow && !isFinishing
     }
 
     private var player: ExoPlayer? = null
@@ -743,6 +762,8 @@ class PlayerActivity : ComponentActivity() {
                         // isPlaying, not playWhenReady: a buffering stall spends
                         // no budget, and the countdown must not say it did.
                         playClock.setPlaying(isPlaying)
+                        playingNow = isPlaying
+                        publishFloating()
                         // Frames are what clears the breaker, not a resolve.
                         // A URL that resolves and then will not decode - an
                         // expired link, a throttled one, YouTube's bot wall -
@@ -2938,6 +2959,7 @@ class PlayerActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip.value = isInPictureInPictureMode
+        publishFloating()
         when {
             isInPictureInPictureMode -> {
                 hideControls()
@@ -2989,7 +3011,10 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (live?.get() === this) live = null
+        if (live?.get() === this) {
+            floatingState.value = false
+            live = null
+        }
         orientationListener?.disable()
         orientationListener = null
         pipReceiver?.let { runCatching { unregisterReceiver(it) } }

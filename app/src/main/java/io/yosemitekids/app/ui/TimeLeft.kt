@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,8 +70,13 @@ internal val NoTimeLeft: State<Remaining?> = mutableStateOf(null)
  * A container: it is called once, high up, and its value fans out.
  */
 @Composable
-internal fun rememberTimeLeft(reads: List<Remaining>, blocked: Boolean): State<Remaining?> {
+internal fun rememberTimeLeft(
+    reads: List<Remaining>,
+    blocked: Boolean,
+    playingBehind: Boolean = false
+): State<Remaining?> {
     val live = remember { mutableStateOf<Remaining?>(null) }
+    val playing by rememberUpdatedState(playingBehind)
     LaunchedEffect(reads, blocked) {
         if (blocked || reads.isEmpty()) {
             live.value = null
@@ -80,12 +87,19 @@ internal fun rememberTimeLeft(reads: List<Remaining>, blocked: Boolean): State<R
         // and it keeps running while the device dozes — both of which would
         // otherwise hand a kid minutes back.
         val readAt = SystemClock.elapsedRealtime()
+        var played = 0L
+        var last = readAt
         while (true) {
-            // playedMs stays 0: nothing plays behind the browse chrome — the
-            // player is its own activity with its own chip. So budget and
-            // sitting candidates hold, and only a closing window counts down,
-            // which is the truth on this screen.
-            live.value = interpolateRemaining(reads, SystemClock.elapsedRealtime() - readAt)
+            // Played time ages the budget and sitting candidates. Usually
+            // nothing plays behind the browse chrome, so they hold and only a
+            // closing window counts down - but a player floating in its
+            // picture-in-picture window over this page is the sitting being
+            // spent, and [playingBehind] says so. At full drain: the pill is
+            // the 100% figure, and a slower channel can only make it early.
+            val now = SystemClock.elapsedRealtime()
+            if (playing) played += now - last
+            last = now
+            live.value = interpolateRemaining(reads, now - readAt, played)
             delay(1_000)
         }
     }

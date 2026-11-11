@@ -181,7 +181,16 @@ fun YosemiteScreen(
     // television's rail card when that lands. Two tickers would drift by a
     // second and a kid would see two different numbers on one screen. See
     // TimeLeft.kt for why this is interpolated rather than polled.
-    val timeLeft = rememberTimeLeft(state.remaining, blocked = state.kidState.resting)
+    // A player floating in its corner window over this page is spending the
+    // sitting: the pill ages with it, and the moment it stops (paused, closed,
+    // expanded) the page re-reads, since no return from the player will.
+    val floating by PlayerActivity.floatingPlayback
+    val timeLeft = rememberTimeLeft(state.remaining, blocked = state.kidState.resting, playingBehind = floating)
+    var wasFloating by remember { mutableStateOf(false) }
+    LaunchedEffect(floating) {
+        if (wasFloating && !floating) vm.refreshProgress()
+        wasFloating = floating
+    }
 
     // The kid's corner behind the header avatar, and the look editor it (and
     // the You tab) opens. Both are dialogs, so they sit over any screen.
