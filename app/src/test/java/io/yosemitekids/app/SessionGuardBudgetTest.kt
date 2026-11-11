@@ -8,6 +8,7 @@ import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SessionGuard
 import io.yosemitekids.app.data.UsageSync
 import io.yosemitekids.app.data.Whitelist
+import io.yosemitekids.app.data.todayMinutes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -130,5 +131,19 @@ class SessionGuardBudgetTest {
         // the trade cost nothing for a household that has not asked for it.
         assertEquals(emptyList<String?>(), UsageSync.sharedKids(family.copy(profiles = listOf(noa))))
         assertEquals(emptyList<String?>(), UsageSync.sharedKids(Whitelist(emptyList(), emptySet())))
+    }
+
+    /** "59 min left today" beside "0 of 60 min used" was a part-minute dropped twice. */
+    @Test
+    fun todaysMinutesAlwaysAddUpToTheBudget() {
+        val m = todayMinutes(budgetMs = 60 * 60_000L, watchedMs = 30_000L, paused = false)
+        assertEquals(1, m.watched)
+        assertEquals(59, m.remaining)
+        val n = todayMinutes(budgetMs = 20 * 60_000L, watchedMs = 5 * 60_000L + 20_000L, paused = false)
+        assertEquals(20, n.watched + n.remaining!!)
+        assertEquals(0, todayMinutes(20 * 60_000L, 0L, paused = true).remaining)
+        assertEquals(0, todayMinutes(null, 0L, paused = false).watched)
+        assertNull(todayMinutes(null, 90_000L, paused = false).remaining)
+        assertEquals(0, todayMinutes(10 * 60_000L, 11 * 60_000L, paused = false).remaining)
     }
 }

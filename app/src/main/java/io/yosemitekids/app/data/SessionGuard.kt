@@ -22,6 +22,27 @@ import io.yosemitekids.app.ui.KidWords
 internal fun Whitelist.limitsHere(context: Context, profileId: String?): Limits =
     limitsFor(profileId, PairingStore(context).deviceToken())
 
+/** Today's three minute figures, as one screen shows them side by side. */
+internal data class TodayMinutes(val watched: Int, val budget: Int?, val remaining: Int?)
+
+/**
+ * Today's milliseconds as the minutes a parent reads: "14 min left today"
+ * beside "6 of 20 min used". Watched rounds UP (a part-minute is a minute
+ * spent) and left is the budget's minutes less those, so the two always add
+ * up to the budget; rounding each down on its own dropped the part-minute
+ * from both ("59 left" over "0 of 60 used"). Left can only come out lower
+ * than the enforcer's own figure, never higher. A pause leaves nothing.
+ */
+internal fun todayMinutes(budgetMs: Long?, watchedMs: Long, paused: Boolean): TodayMinutes {
+    val watched = ((watchedMs.coerceAtLeast(0L) + 59_999L) / 60_000L).toInt()
+    val budget = budgetMs?.let { (it / 60_000L).toInt() }
+    return TodayMinutes(
+        watched = watched,
+        budget = budget,
+        remaining = budget?.let { if (paused) 0 else (it - watched).coerceAtLeast(0) }
+    )
+}
+
 /**
  * A device's half of the parent's screen-time rules (see [Limits]): the
  * STATE, over this kid's preferences. The rules themselves are
@@ -833,9 +854,16 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
         val remainingTodayMin: Int?
     )
 
-    fun snapshot(): Snapshot {
+    /**
+     * [rules] are the limits to read the day under; null means this store's
+     * mirror, which is what the player enforces. The parent's card passes the
+     * config it just saved instead: the mirror is rewritten after the save, so
+     * a card that read it straight after "Turn off watching" showed "Paused
+     * until midnight" over "14 min left today".
+     */
+    fun snapshot(rules: Limits? = null): Snapshot {
         rolloverIfNewDay()
-        val l = limits()
+        val l = rules ?: limits()
         val now = System.currentTimeMillis()
         val raw = sitting()
         // Settled, so a lock left from before the break rule was switched off,
@@ -858,12 +886,11 @@ class SessionGuard(context: Context, private val profileSuffix: String = "") {
             ScreenTime.Kind.OUT_OF_TIME -> "Daily limit reached"
             else -> "Can watch"
         }
+        val minutes = todayMinutes(budget, watched, ScreenTime.paused(l, now))
         return Snapshot(
-            watchedTodayMin = (watched / 60_000).toInt(),
-            budgetTodayMin = budget?.let { (it / 60_000).toInt() },
-            remainingTodayMin = budget?.let {
-                if (ScreenTime.paused(l, now)) 0 else (((it - watched).coerceAtLeast(0L)) / 60_000L).toInt()
-            },
+            watchedTodayMin = minutes.watched,
+            budgetTodayMin = minutes.budget,
+            remainingTodayMin = minutes.remaining,
             // Through the one sum, or the stats screen would count the LAN
             // grants and not the config-carried ones (guard 16).
             bonusTodayMin = (bonusMs() / 60_000).toInt(),

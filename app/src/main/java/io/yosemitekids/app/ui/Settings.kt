@@ -2560,7 +2560,15 @@ private fun KidErrandCard(
     val today by produceState<io.yosemitekids.app.data.SessionGuard.Snapshot?>(
         null, kid.id, kid.limits, familyPausedUntil
     ) {
-        value = withContext(Dispatchers.IO) { runCatching { guard.snapshot() }.getOrNull() }
+        // Read under the rules this card was handed, both pauses folded in as
+        // Whitelist.limitsFor folds them: the store's mirror is rewritten only
+        // after the save lands, and a card that read it straight after "Turn
+        // off watching" said "Paused until midnight" over "14 min left today".
+        val rules = kid.limits.let { l ->
+            val latest = maxOf(l.pausedUntilMillis ?: 0L, familyPausedUntil ?: 0L)
+            if (latest <= 0L) l else l.copy(pausedUntilMillis = latest)
+        }
+        value = withContext(Dispatchers.IO) { runCatching { guard.snapshot(rules) }.getOrNull() }
     }
     val budget = today?.budgetTodayMin
     val watched = today?.watchedTodayMin ?: 0
