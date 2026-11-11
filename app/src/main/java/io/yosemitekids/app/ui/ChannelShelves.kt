@@ -326,22 +326,9 @@ private fun TvChannelsGrid(
     // home landed on a page where the remote appeared not to work at all,
     // because focus was nowhere. It goes on the Surprise cell — the first
     // cell of the grid, and the one cell that is always there whatever the
-    // whitelist holds. THE RETRY LOOP IS LOAD-BEARING, for the same reason it
-    // is in TvHomeColumn: the grid composes its cells during the next
-    // measure, so the first request can land before the requester is attached
-    // and an unattached requestFocus() throws.
+    // whitelist holds. TvOpeningFocus says why it retries.
     val firstCell = remember { FocusRequester() }
-    var focusedOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (focusedOnce) return@LaunchedEffect
-        repeat(20) {
-            if (runCatching { firstCell.requestFocus() }.isSuccess) {
-                focusedOnce = true
-                return@LaunchedEffect
-            }
-            kotlinx.coroutines.delay(150)
-        }
-    }
+    TvOpeningFocus(firstCell)
     LazyVerticalGrid(
         columns = GridCells.Fixed(TV_CHANNEL_COLUMNS),
         horizontalArrangement = Arrangement.spacedBy(metrics.gap),
@@ -889,10 +876,12 @@ internal fun LazyGridScope.channelBlock(
     meta: String,
     onNewest: (() -> Unit)?,
     onFavorite: (() -> Unit)?,
-    onSurprise: () -> Unit
+    onSurprise: () -> Unit,
+    /** Where the remote lands when the page opens: the first card drawn. */
+    firstFocus: FocusRequester? = null
 ) {
     item(key = "ch:block", span = { GridItemSpan(maxLineSpan) }) {
-        ChannelHeadBlock(source, meta, onNewest, onFavorite, onSurprise)
+        ChannelHeadBlock(source, meta, onNewest, onFavorite, onSurprise, firstFocus)
     }
 }
 
@@ -903,6 +892,7 @@ private fun ChannelHeadBlock(
     onNewest: (() -> Unit)?,
     onFavorite: (() -> Unit)?,
     onSurprise: () -> Unit,
+    firstFocus: FocusRequester?,
     formFactor: FormFactor = LocalFormFactor.current
 ) {
     val metrics = channelMetrics(formFactor)
@@ -925,7 +915,7 @@ private fun ChannelHeadBlock(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.width(metrics.actionCard * 3.4f)
             ) {
-                ChannelActionCards(metrics, onNewest, onFavorite, onSurprise)
+                ChannelActionCards(metrics, onNewest, onFavorite, onSurprise, firstFocus)
             }
         }
     } else {
@@ -934,7 +924,7 @@ private fun ChannelHeadBlock(
             ChannelAbout(source.about, formFactor)
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ChannelActionCards(metrics, onNewest, onFavorite, onSurprise)
+                ChannelActionCards(metrics, onNewest, onFavorite, onSurprise, firstFocus)
             }
         }
     }
@@ -1048,8 +1038,30 @@ private fun ChannelIdentity(
     }
 }
 
+/** The channel page's action cards, in the order they are drawn. */
+internal enum class ChannelAction(val label: String) {
+    NEWEST("Newest"),
+    FAVORITE("Favorite"),
+    SURPRISE("Surprise")
+}
+
+/** The row has room for three cards, each a third of it, whichever are drawn. */
+internal const val CHANNEL_ACTION_SLOTS = 3
+
 /**
- * The three square action cards.
+ * The cards a channel page draws, in order: Newest when the page holds a
+ * video, Favorite when the kid has hearted one here, and Surprise always.
+ * The same on every face that draws the row.
+ */
+internal fun channelActions(hasNewest: Boolean, hasFavorite: Boolean): List<ChannelAction> =
+    listOfNotNull(
+        ChannelAction.NEWEST.takeIf { hasNewest },
+        ChannelAction.FAVORITE.takeIf { hasFavorite },
+        ChannelAction.SURPRISE
+    )
+
+/**
+ * The three square action cards ([channelActions]).
  *
  * Equal width, by weight, so they stay equal on a panel that is not the one
  * this was drawn against. Favorite appears only when the kid actually has a
@@ -1057,38 +1069,45 @@ private fun ChannelIdentity(
  * everywhere else in this app, and a card that does nothing is worse than a
  * card that is not there, especially for a five-year-old who will press it.
  *
- * When one is missing its slot is left EMPTY rather than shared out, for the
- * same reason [PinnedHeroRow] holds its third place open: two cards stretched
- * across three slots are not the design at a smaller count, they are a
- * different and worse row.
+ * A missing card gives up its slot at the END of the row: the cards that are
+ * there sit together from the start, each still a third of the row, because
+ * two cards stretched across three slots are a different and worse row. The
+ * hole it used to leave between Newest and Surprise read as broken (ux-10).
+ * The first card drawn is where the remote lands when the page opens (tv-07),
+ * so OK on arrival plays the newest video.
  */
 @Composable
 private fun RowScope.ChannelActionCards(
     metrics: ChannelMetrics,
     onNewest: (() -> Unit)?,
     onFavorite: (() -> Unit)?,
-    onSurprise: () -> Unit
+    onSurprise: () -> Unit,
+    firstFocus: FocusRequester?
 ) {
     val tokens = kidTokens
-    if (onNewest != null) {
-        ChannelActionCard("Newest", metrics, Modifier.weight(1f), onNewest) {
-            PlayTriangle(metrics.actionCard * 0.34f, tokens.action)
+    val actions = channelActions(onNewest != null, onFavorite != null)
+    actions.forEachIndexed { i, action ->
+        val m = Modifier.weight(1f)
+            .then(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
+        when (action) {
+            ChannelAction.NEWEST -> ChannelActionCard(action.label, metrics, m, onNewest!!) {
+                PlayTriangle(metrics.actionCard * 0.34f, tokens.action)
+            }
+            ChannelAction.FAVORITE -> ChannelActionCard(action.label, metrics, m, onFavorite!!) {
+                Icon(
+                    YosemiteIcons.Favorite, contentDescription = null, tint = tokens.action,
+                    modifier = Modifier.size(metrics.actionCard * 0.26f)
+                )
+            }
+            ChannelAction.SURPRISE -> ChannelActionCard(action.label, metrics, m, onSurprise) {
+                Icon(
+                    YosemiteIcons.Dice, contentDescription = null, tint = tokens.action,
+                    modifier = Modifier.size(metrics.actionCard * 0.26f)
+                )
+            }
         }
-    } else Spacer(Modifier.weight(1f))
-    if (onFavorite != null) {
-        ChannelActionCard("Favorite", metrics, Modifier.weight(1f), onFavorite) {
-            Icon(
-                YosemiteIcons.Favorite, contentDescription = null, tint = tokens.action,
-                modifier = Modifier.size(metrics.actionCard * 0.26f)
-            )
-        }
-    } else Spacer(Modifier.weight(1f))
-    ChannelActionCard("Surprise", metrics, Modifier.weight(1f), onSurprise) {
-        Icon(
-            YosemiteIcons.Dice, contentDescription = null, tint = tokens.action,
-            modifier = Modifier.size(metrics.actionCard * 0.26f)
-        )
     }
+    repeat(CHANNEL_ACTION_SLOTS - actions.size) { Spacer(Modifier.weight(1f)) }
 }
 
 @Composable

@@ -625,6 +625,11 @@ fun YosemiteScreen(
                     // page has no such block, so it keeps the name up here.
                     val hasChannelBlock = s.screen is Screen.ChannelVideos &&
                         s.screen.source.kind == SourceKind.CHANNEL
+                    // A channel page opens with the remote on its first action
+                    // card, so OK on arrival plays the newest video and never
+                    // leaves the page (tv-07). Coming back from the player lands
+                    // at scroll 0 (watchedTileAt is 0), so the card is on screen.
+                    val channelOpening = remember(s.screen) { FocusRequester() }
                     val title = when (val sc = s.screen) {
                         is Screen.You -> ""
                         is Screen.Playlists -> "Playlists"
@@ -846,6 +851,7 @@ fun YosemiteScreen(
                         avatarFor = { s.channelAvatars[it] },
                         onOpenChannel = if (phone) vm::openChannelByName else null,
                         grabFocus = isTv,
+                        openingFocus = if (isTv && hasChannelBlock) channelOpening else null,
                         onNearEnd = when (s.screen) {
                             is Screen.ChannelVideos -> vm::loadMoreUploads
                             // Scrolling deep extends the screening window — the
@@ -888,7 +894,8 @@ fun YosemiteScreen(
                                     // Scoped to this channel: a Surprise inside
                                     // a channel that jumped the kid to another
                                     // one reads as the app being broken.
-                                    onSurprise = { vm.surpriseMe(source) }
+                                    onSurprise = { vm.surpriseMe(source) },
+                                    firstFocus = if (isTv) channelOpening else null
                                 )
                                 // What's new first — that is what a kid came for. The slot is
                                 // always there (roadmap 8C.2): two new videos are a short row,

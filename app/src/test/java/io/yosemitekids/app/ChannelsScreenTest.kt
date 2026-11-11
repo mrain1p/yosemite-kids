@@ -3,6 +3,8 @@ package io.yosemitekids.app
 import androidx.compose.ui.unit.dp
 import io.yosemitekids.app.data.Video
 import io.yosemitekids.app.data.VideoCache
+import io.yosemitekids.app.ui.CHANNEL_ACTION_SLOTS
+import io.yosemitekids.app.ui.ChannelAction
 import io.yosemitekids.app.ui.ChannelPreview
 import io.yosemitekids.app.ui.FormFactor
 import io.yosemitekids.app.ui.TV_CHANNEL_COLUMNS
@@ -10,6 +12,7 @@ import io.yosemitekids.app.ui.TV_PAGE_GUTTER
 import io.yosemitekids.app.ui.TV_SAFE_H
 import io.yosemitekids.app.ui.TV_SAFE_V
 import io.yosemitekids.app.ui.VideoItem
+import io.yosemitekids.app.ui.channelActions
 import io.yosemitekids.app.ui.channelMetrics
 import io.yosemitekids.app.ui.channelPageMeta
 import io.yosemitekids.app.ui.favoriteOf
@@ -201,5 +204,39 @@ class ChannelsScreenTest {
         // that is not there.
         assertNull(favoriteOf(listOf(item("a")), setOf("https://youtu.be/zzz")))
         assertNull(favoriteOf(emptyList(), setOf("https://youtu.be/a")))
+    }
+
+    // --- the action cards --------------------------------------------------
+
+    @Test
+    fun `the opening focus is the first card the page draws`() {
+        assertEquals(
+            listOf(ChannelAction.NEWEST, ChannelAction.FAVORITE, ChannelAction.SURPRISE),
+            channelActions(hasNewest = true, hasFavorite = true)
+        )
+        assertEquals(ChannelAction.NEWEST, channelActions(true, true).first())
+    }
+
+    @Test
+    fun `with no favourite the two cards sit together and Newest leads`() {
+        // The hole between Newest and Surprise read as broken (ux-10).
+        assertEquals(
+            listOf(ChannelAction.NEWEST, ChannelAction.SURPRISE),
+            channelActions(hasNewest = true, hasFavorite = false)
+        )
+    }
+
+    @Test
+    fun `a channel with nothing cached still opens on a card that works`() {
+        assertEquals(listOf(ChannelAction.SURPRISE), channelActions(false, false))
+    }
+
+    @Test
+    fun `the row never holds more cards than slots`() {
+        for (a in listOf(true, false)) for (b in listOf(true, false)) {
+            val cards = channelActions(a, b)
+            assertTrue(cards.size <= CHANNEL_ACTION_SLOTS)
+            assertEquals(ChannelAction.SURPRISE, cards.last())
+        }
     }
 }

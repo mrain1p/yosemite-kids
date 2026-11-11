@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -108,6 +109,40 @@ internal fun Modifier.tvFocusHighlight(
             clip = false
         }
         .border(width = ring, color = if (focused) accent else Color.Transparent, shape = shape)
+}
+
+/** How many times [TvOpeningFocus] asks, and how long it waits between asks. */
+internal const val OPENING_FOCUS_TRIES = 20
+internal const val OPENING_FOCUS_RETRY_MS = 150L
+
+/**
+ * Where the remote lands when a television page opens: [target], once.
+ *
+ * IT RETRIES, AND THE RETRY IS LOAD-BEARING: a lazy container composes its
+ * cells during its next measure, so the first request can land before the
+ * requester is attached — and an unattached requestFocus() throws. Short
+ * retries cover it; a slow TV needs a couple of seconds. Without them focus
+ * resolves to the first focusable in the tree, the rail's Home, which
+ * compiles, passes every unit test, and is visible only on a device (tv-07).
+ *
+ * IT FIRES ONCE per composition: shelves appear and disappear as the kid
+ * watches, and a second request would yank focus away from wherever the
+ * remote had since put it. [enabled] holds it back until there is something
+ * to land on (a loading page's skeleton has nothing).
+ */
+@Composable
+internal fun TvOpeningFocus(target: FocusRequester, enabled: Boolean = true) {
+    var landed by remember(target) { mutableStateOf(false) }
+    LaunchedEffect(target, enabled) {
+        if (!enabled || landed) return@LaunchedEffect
+        repeat(OPENING_FOCUS_TRIES) {
+            if (runCatching { target.requestFocus() }.isSuccess) {
+                landed = true
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(OPENING_FOCUS_RETRY_MS)
+        }
+    }
 }
 
 /**

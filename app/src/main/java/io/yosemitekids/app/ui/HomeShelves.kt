@@ -535,30 +535,12 @@ private fun TvHomeColumn(
     metrics: HomeMetrics
 ) {
     // Initial focus lands on the first tile of the topmost populated shelf, so
-    // one OK press from a cold start does something. THIS RETRY LOOP IS LEAD:
-    // the lazy column composes that shelf's tiles during its next measure, so
-    // the first request can land before the requester is attached — and an
-    // unattached requestFocus() throws. Short retries cover it; a slow TV
-    // needs a couple of seconds. Move or reorder this and focus lands nowhere,
-    // which compiles, passes every unit test, and is visible only on a device.
+    // one OK press from a cold start does something (TvOpeningFocus).
     val firstTileFocus = remember { FocusRequester() }
-    // Once only: shelves appear and disappear as the kid watches (Keep
-    // watching fills after the first play), and a second request would yank
-    // focus away from wherever the remote had since put it.
-    var focusedOnce by remember { mutableStateOf(false) }
     val focusShelf = firstFocusableShelf(state.homeSections, homeShelfCounts(state))
-    // Keyed on loading: the skeleton has nothing to focus, and the retries
+    // Not while loading: the skeleton has nothing to focus, and the retries
     // must run when the shelves arrive, not expire on the placeholders.
-    LaunchedEffect(state.loading) {
-        if (focusedOnce || state.loading) return@LaunchedEffect
-        repeat(20) {
-            if (runCatching { firstTileFocus.requestFocus() }.isSuccess) {
-                focusedOnce = true
-                return@LaunchedEffect
-            }
-            kotlinx.coroutines.delay(150)
-        }
-    }
+    TvOpeningFocus(firstTileFocus, enabled = !state.loading)
     LazyColumn(
         // The page's own rhythm, and it was loose: 8 above the header, 4
         // between every block, 10 over each heading and 8 over each rule

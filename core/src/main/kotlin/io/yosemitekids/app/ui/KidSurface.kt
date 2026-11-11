@@ -322,7 +322,15 @@ object KidSurface {
             screen = "ChannelVideos",
             rules = listOf("SafeText.forKids", "KidFilter"),
             route = "/channel",
-            webReady = true
+            webReady = true,
+            why = "The phone and the television open a channel on its block: the art and name, then " +
+                "the action cards (channelActions: Newest, Favorite when the kid has hearted a video " +
+                "here, Surprise), the cards that are there together from the row's start and a missing " +
+                "one's slot at the end, never a hole between two. The browser's channel page has no " +
+                "action cards yet - a gap, not a design (ROADMAP 10.11).",
+            tvWhy = "The same block and the same action cards, beside the channel's name rather than " +
+                "under it because the television has the width. The opening focus is the first card " +
+                "(TvOpeningFocus), so OK on arrival plays the newest video and the rail is one Left away."
         ),
         KidSurfaceDef(
             id = "search-results",

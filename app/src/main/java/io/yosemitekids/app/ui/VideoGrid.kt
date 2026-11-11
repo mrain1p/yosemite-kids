@@ -88,9 +88,7 @@ internal fun QueueList(
         return
     }
     val firstRowFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    if (grabFocus) {
-        LaunchedEffect(videos.isNotEmpty()) { runCatching { firstRowFocus.requestFocus() } }
-    }
+    if (grabFocus) TvOpeningFocus(firstRowFocus, enabled = videos.isNotEmpty())
     androidx.compose.foundation.lazy.LazyColumn(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(8.dp)
@@ -191,7 +189,14 @@ internal fun VideoGrid(
      * into the same lazy grid so the page scrolls as one, not as a row of rows
      * stuck above a grid.
      */
-    header: (androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit)? = null
+    header: (androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit)? = null,
+    /**
+     * The header's opening target on a television, e.g. a channel's first
+     * action card; null means the first tile. A first tile below a header is
+     * not composed on arrival, which is how a channel page used to open with
+     * the remote on the rail's Home (tv-07).
+     */
+    openingFocus: androidx.compose.ui.focus.FocusRequester? = null
 ) {
     // A channel whose every video has been watched still needs its page: the
     // grid is empty, but the header carries the block, the rails and the
@@ -218,12 +223,14 @@ internal fun VideoGrid(
         }
         return
     }
-    // TV: land focus on the first tile when the grid gets content — never the cog.
+    // TV: land focus on the header's opening target, or on the first tile when
+    // the grid gets content — never the cog.
     val firstTileFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     if (grabFocus) {
-        LaunchedEffect(videos.isNotEmpty()) {
-            runCatching { firstTileFocus.requestFocus() }
-        }
+        TvOpeningFocus(
+            openingFocus ?: firstTileFocus,
+            enabled = openingFocus != null || videos.isNotEmpty()
+        )
     }
     // Which video's action menu is open (null = none). One gesture on every
     // form factor — touch long-press or held OK on the remote — and every
@@ -349,7 +356,7 @@ internal fun VideoGrid(
                 } else null
             ) else VideoTile(
                 item = item,
-                focusRequester = firstTileFocus.takeIf { grabFocus && item == paged.first() },
+                focusRequester = firstTileFocus.takeIf { grabFocus && openingFocus == null && item == paged.first() },
                 onPlay = onPlay,
                 onOpenMenu = menuOpener,
                 downloadPending = downloadPending,
