@@ -1781,37 +1781,36 @@ poster is §10.6's; the TV profile hub's "Parent settings" row still opens on a
 press, a candidate for the same hold; the browser's channel page has no action
 cards yet (10.11).
 
-### 10.13 Backup that covers what it says
+### 10.13 Backup that covers what it says — done except the pairing decision
 
-**Partly done** (17003c8, 8130ac3). A hub that cannot read its `config.json`
-hands out the newest version in its ring that still reads, marked
-`versionAt`, or a 503 with a reason, never a 500, and the console says how old
-the file is (`HubVersions.backupSource`). `DeviceStores.kt` in `:app` is the
-registry: forty-one rows, one per prefs file and path under `filesDir` (two of
-them WorkManager's), each with its three decisions (per kid, backed up,
-travels) and a why, and the only door to a store. Guard 9 holds the door, the
-row shape and the AI key's two rows, and compares `<device-transfer>` with the
-other two blocks now; `DeviceStoresTest` holds both XML files to the rows,
-store by store. No backup behaviour changed: the rows record today's
-include-mode rules.
+**Done** (17003c8, 8130ac3, ee1039a, 358035d). `DeviceStores.kt` is the
+registry and the only door to a store, and the backup rules are written
+from its rows: prefs ride whole
+(`path="."`, the one rule that reaches a sibling's `_<id>` file) with an
+exclude for each per-device prefs file that stays, the AI key's two among
+them; every kid's saved lists live in `files/lists/`, moved in from the root
+on a store's first read, merged through `SavedListStore.merge` when both
+copies exist, and the root `watchlist.tsv` pair stays in the rules so an
+older backup still restores. So every kid's limits, history, tile opens,
+chips, searches and lists ride, with `profile_ns`. Guard 9 holds all three
+rule blocks to the rows, a per-kid prefs row to riding and a per-kid root
+file to staying, and the manifest to the two files with no backup agent;
+the emulator's LocalTransport round trip proved the shape. A hub that
+cannot read its `config.json` hands out the newest readable version marked
+`versionAt`, or a 503 with a reason. The hub's file now carries every kid's
+lists and history on the devices' own wire (`watchState`, which
+`/api/restore` merges through `HubWatchState.merge`, so a phone's file
+restores there too) and the browser's searches, filled only where the hub
+has none; the console drops a phone file's `verdicts` before posting.
 
-Still open. The rules name ten paths, the first kid's only, so every
-sibling's suffixed stores, every kid's watch later and hearted channels, and
-`profile_ns` (so the first kid listed inherits the unsuffixed stores after a
-restore) stay behind; the rows say which. The planned next step is the
-prefs domain root with named excludes (the grammar's only rule that reaches
-a sibling's prefs file), the lists in a `files/lists/` folder adopted on
-first open, and the rules derived from the rows. `pairing.xml` keeps riding
-backup and transfer, as before: a restored phone keeps its TVs and its hub,
-and two live phones restored from one backup share one identity (two
-masters, one set of device rules and pause, peers' bearer tokens in a Google
-backup). The trade is written on the `DeviceStores.PAIRING` row, the
-PairingStore KDoc and HOW-IT-WORKS §2.3, and **the owner decides** whether to
-keep it. On the hub, `GET /api/backup` still carries the config only;
-`HUB.md` now says plainly that a browser's lists, history and searches have
-no second copy, and whether the file should carry them is the open half.
-Since 10.11 the lists and history travel to every paired device over
-`/watchstate`, so only the searches and Up next are left without one.
+Deliberately left: Up next (tonight, on this screen), the hub's enrolments,
+`browsers.json` and verdicts stay out of every backup, each for the reason
+`HUB.md` gives. **Still the owner's to decide:** `pairing.xml` keeps riding
+backup and transfer, so a restored phone keeps its TVs and hub, and two live
+phones restored from one backup share one identity (two masters, one set of
+device rules and pause, peers' bearer tokens in a Google backup). The trade
+is written on the `DeviceStores.PAIRING` row, the PairingStore KDoc and
+HOW-IT-WORKS §2.3; turning it off is one row and the rules follow (guard 9).
 
 ### 10.14 Small, sharp, profile and hub
 
