@@ -588,12 +588,14 @@ fun YosemiteScreen(
                         }
                         Text("Search", style = MaterialTheme.typography.titleLarge)
                     }
-                    // On a television the field takes focus on arrival so the
-                    // system keyboard — which carries the remote's mic — raises
-                    // itself. That is the whole TV voice path: the OS owns it.
-                    // The recogniser button stays a phone thing (see SearchField).
+                    // The field takes focus on arrival on every face: a kid
+                    // who pressed Search came to type, and the browser's page
+                    // opens focused too. On a television that also raises the
+                    // system keyboard, which carries the remote's mic - the
+                    // whole TV voice path; the recogniser button stays a phone
+                    // thing (see SearchField).
                     SearchField(
-                        onSearch = vm::search, voice = phone, autoFocus = isTv,
+                        onSearch = vm::search, voice = phone, autoFocus = true,
                         onVoiceUnavailable = { vm.showNoticeExternal("Voice search isn't on this device yet") }
                     )
                     Text(

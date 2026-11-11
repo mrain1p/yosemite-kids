@@ -2,6 +2,14 @@ package io.yosemitekids.app.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -32,9 +40,20 @@ internal fun SearchField(
      */
     autoFocus: Boolean = false
 ) {
-    var query by remember(initial) { mutableStateOf(initial) }
+    var field by remember(initial) { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    val query = field.text
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(autoFocus) { if (autoFocus) focus.requestFocus() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val isTv = LocalFormFactor.current.isTv
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    androidx.compose.runtime.LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            focus.requestFocus()
+            // A phone raises its keyboard with the focus, so the kid does not
+            // have to tap the field they were just sent to.
+            if (!isTv) keyboard?.show()
+        }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val speech = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -43,15 +62,34 @@ internal fun SearchField(
             ?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.trim().orEmpty()
         if (heard.isNotEmpty()) {
-            query = heard
+            field = TextFieldValue(heard, TextRange(heard.length))
             onSearch(heard)
         }
     }
 
     OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).focusRequester(focus),
+        value = field,
+        onValueChange = { field = it },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .focusRequester(focus)
+            // A text field takes every D-pad key, so on a television the
+            // field was a trap: Left moved the cursor, Up and Down did
+            // nothing, and only Back got out (all the way Home). Up and Down
+            // always leave it; Left leaves from the start of the text, to the
+            // rail. Right still walks the cursor, which is what it is for.
+            .onPreviewKeyEvent { e ->
+                if (!isTv || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                    Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                    Key.DirectionLeft ->
+                        field.selection.collapsed && field.selection.start == 0 &&
+                            focusManager.moveFocus(FocusDirection.Left)
+                    else -> false
+                }
+            },
         placeholder = { Text("Search your channels") },
         singleLine = true,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
@@ -61,7 +99,7 @@ internal fun SearchField(
         trailingIcon = {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
+                    IconButton(onClick = { field = TextFieldValue("") }) {
                         Icon(YosemiteIcons.Close, contentDescription = "Clear")
                     }
                 }

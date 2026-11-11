@@ -30,6 +30,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -152,6 +156,7 @@ internal fun TvNavRail(
         if (expanded) TV_RAIL_EXPANDED else TV_RAIL_COLLAPSED,
         tween(220), label = "railWidth"
     )
+    val requesters = remember { RailStop.entries.associateWith { FocusRequester() } }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -162,6 +167,13 @@ internal fun TvNavRail(
             // simply never collapses — which reads as a design deviation
             // rather than as the bug it is. Same order as FocusHighlight.kt.
             .onFocusChanged { onFocusChange(it.hasFocus) }
+            // Left from the page lands on the page the kid is on, not on
+            // whichever item happens to sit level with the focused row: from
+            // the Videos grid that was Search, and OK then opened it.
+            .focusProperties {
+                @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                enter = { current?.let { requesters[it] } ?: FocusRequester.Default }
+            }
             .focusGroup()
             .width(width)
             .fillMaxHeight()
@@ -183,6 +195,7 @@ internal fun TvNavRail(
                 stop = stop,
                 selected = stop == current,
                 expanded = expanded,
+                requester = requesters.getValue(stop),
                 onClick = { onStop(stop) }
             )
             Spacer(Modifier.height(tvUnits(6f)))
@@ -236,6 +249,7 @@ private fun RailItem(
     stop: RailStop,
     selected: Boolean,
     expanded: Boolean,
+    requester: FocusRequester,
     onClick: () -> Unit
 ) {
     val tokens = kidTokens
@@ -249,6 +263,7 @@ private fun RailItem(
                 if (expanded) Modifier.fillMaxWidth().height(tvUnits(48f))
                 else Modifier.size(tvUnits(60f))
             )
+            .focusRequester(requester)
             .tvFocusHighlight(cornerRadius = radius)
             .clip(RoundedCornerShape(radius))
             .background(
