@@ -1658,9 +1658,19 @@ left, the arms stay one exhaustive `when` in `serve()` rather than a function
 per route, which would re-indent every body and change nothing about the
 gate);
 `CHANNEL_LAYOUT_PLAYLISTS` retired; a guard for a KDoc detached from its
-declaration (10.15 moved the displaced ones; the fifteen comment-on-KDoc
-pairs left are file-level notes or same-declaration splits, and the guard
-would have to allow them).
+declaration — **done** (db8a7e7, ff7eb02 and the commit carrying this note:
+`CHANNEL_LAYOUTS` is newest and popular, so an old "playlists" config reads
+as newest through the fallback `fromJson` already had, and the format is
+unchanged; the 29 detached KDocs were merged, moved onto what they describe,
+deleted where it had gone, or written as `/* */` headers, and guard 112
+fails one stacked on another, before a closing brace, or at the end of a
+file; the browser's finished card says WATCHED beside its channel line as
+the app's does, guard 63(e) holds every stylesheet role to being drawn or
+named in `APP_ONLY_ROLES` with its reason, and 63(f) to one finished dim;
+deliberately left, a config still holding "playlists" fingerprints as
+`;CL:playlists` on an older build and as no layout on this one, which in a
+mixed fleet costs one LAN fetch and a no-op merge per sweep until any
+settings edit rewrites it, and no YouTube request).
 
 ### 10.9 Every silent state gets a sentence — done
 
@@ -1758,7 +1768,9 @@ them (eight unstamped strings have no merge that keeps a child's x real; Up
 next is "tonight, on this screen"), recorded in `KidSurface`. A kid with no
 web password stays off `/kid/kids`, the LAN privacy rule, and the page says
 "Not here? Ask a grown-up to let you in." rather than nothing. A browser
-heart nudges no device; a television picks it up on its next sweep.
+heart nudges no device; a television picks it up on its next sweep. The
+page's card draws no channel face beside its title yet, being one button
+that plays; `APP_ONLY_ROLES` records `avatar-size` until that is decided.
 
 ### 10.12 The television
 
@@ -1891,12 +1903,10 @@ is required, and guard 62(b)/(d) read only code.
 
 ### 10.17 Apple
 
-No native app. An iPad child uses the kid page as a PWA with Guided Access;
-the television is AirPlay; an Apple parent uses the console. 10.11 is the
-Apple strategy. A native client would be a thin shell over the kid routes and
-`/kid/media`, TestFlight-only (App Review would not pass a YouTube
-front-end), a Mac and a yearly account to keep it alive — not worth it while
-the PWA can be made good.
+**Decided** (the commit carrying this note): no native app. The decision,
+its reasons and what a native client would cost if it is ever revisited are
+written in `OPEN-QUESTIONS.md` §3; `HOW-IT-WORKS.md` §9 points at it from the
+Apple rows. 10.11 is the Apple strategy, and what is left is 10.11's.
 
 ### 10.18 Every face keeps what it does not model
 

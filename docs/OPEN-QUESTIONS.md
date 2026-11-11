@@ -1,7 +1,9 @@
 # Open questions — hub, web app, Apple
 
 Parked by the user on 2026-09-03 to revisit. Each entry records what was
-asked, what we found, and what is still undecided. Nothing here is built.
+asked, what we found, and what is still undecided. Since then §1 and §2
+have shipped (the hub, and the kid page it serves to a browser), §3 is
+decided, and §4 is answered; the entries keep what was found at the time.
 
 ## 1. A Docker "hub" on the home LAN
 
@@ -67,7 +69,27 @@ code into the device to pair. That changes the security model
 substantially and is the thing to think through first if this is revived:
 what is exposed, what authenticates, and whether anything leaves the house.
 
-## 3. Apple devices
+## 3. Apple devices - decided: no native app (2026-10)
+
+**Decision:** there is no native Apple app. An iPad child uses the kid page
+as a home-screen web app, with Guided Access as the lock. The television is
+AirPlay from that iPad. An Apple parent uses the console, which has a
+"Still on the phone" card for what only an Android phone can do yet.
+
+**Why not native:** App Review Guideline 5.2.3 would not pass a YouTube
+front-end, so the App Store is out. Every other route expires: Xcode
+installs after 7 days or a year, AltStore and Sideloadly the same,
+TestFlight builds after 90 days.
+
+**If it is ever revisited:** a thin TestFlight-only shell over the kid
+routes and `/kid/media`, talking only to the hub and never to YouTube. It
+would cost a Mac and a yearly developer account to keep alive, which is not
+worth it while the browser face can be made good.
+
+`HOW-IT-WORKS.md` §9 says what each Apple household gets and loses;
+`ROADMAP.md` 10.11 is where the browser face is brought level.
+
+### What we found (2026-09-03)
 
 **tvOS:** no sideloading at all, and the EU marketplace rules do not cover
 it. Xcode deployment expires in 7 days (free) or a year (paid);
