@@ -1202,13 +1202,24 @@ class PlayerActivity : ComponentActivity() {
                 listenOnly == null && card == null
             val index = indexState.intValue
             val posterThumb = queueThumbs.getOrNull(index)?.ifBlank { null }
+            // The controls sit at the stage's centre once a video has played,
+            // where the words would be drawn under the big pause button
+            // ("Getting  eady…"): while they are up, the spinner says it alone.
+            val chromeUntil = controlsVisibleUntil.value
+            val chromeUp by produceState(System.currentTimeMillis() < chromeUntil, chromeUntil) {
+                value = System.currentTimeMillis() < chromeUntil
+                if (value) {
+                    kotlinx.coroutines.delay(chromeUntil - System.currentTimeMillis())
+                    value = false
+                }
+            }
             if (stageFree && (!played || (awaitingFrame.value && posterThumb != null))) {
                 LoadingPoster(
                     thumb = posterThumb,
                     title = if (compact) null else queueTitles.getOrNull(index)?.ifBlank { null },
                     words = if (checking) "Checking this one…" else "Getting it ready…",
                     isTv = isTv,
-                    wordless = pip
+                    wordless = pip || (played && (chromeUp || !wantsPlay.value))
                 )
             } else if (stageFree && played && (playback == null || buffering.value)) {
                 CircularProgressIndicator()
