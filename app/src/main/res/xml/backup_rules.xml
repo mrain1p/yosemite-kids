@@ -1,21 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Auto Backup (API ≤ 30). Include-mode: only what's listed is backed up.
-     The precious, hand-curated state — config (channels, blocked videos,
-     parent safe-list, screen-time rules), AI verdicts, pairing, watch state.
-     Caches (video_cache, source_cache, thumbnails) rebuild themselves and
-     would blow the 25 MB quota, so they are deliberately absent.
+<!-- Auto Backup on API 30 and below, and on those versions a device-to-device
+     transfer too. Written from DeviceStores.kt, store by store: each row there
+     says whether its store is backed up and why, and guard 9 fails the gate
+     when this file says anything else. Change the row, then this file.
 
-     Include-mode means anything unlisted stays on the device — which is how the
-     AI API key in "secrets" is kept out of cloud backup. Don't add it. -->
+     Prefs ride by default. A kid's prefs file is named for the kid and cannot
+     live in a folder, so the one rule that reaches every kid's file is the
+     whole prefs domain, followed by an exclude for each per-device prefs file
+     a row keeps on this install. A prefs file with no row would ride, which is
+     why every prefs file the app or a library opens has one.
+
+     Files stay include-mode: each rule names one file or folder, and every
+     kid's saved lists live in one folder, lists. The old Favorites files at
+     the root are named so that a backup taken before that folder still
+     restores.
+
+     Never a credential's store: the AI API key (secrets, secrets_plain) is
+     excluded by name, and guard 9 fails the gate if a rule ever includes it.
+     The pairing store rides on purpose; its row says what that costs. -->
 <full-backup-content>
+    <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="secrets.xml" />
+    <exclude domain="sharedpref" path="secrets_plain.xml" />
+    <exclude domain="sharedpref" path="guess_lock.xml" />
+    <exclude domain="sharedpref" path="hub_catalogue.xml" />
+    <exclude domain="sharedpref" path="active_profile.xml" />
+    <exclude domain="sharedpref" path="profile_looks.xml" />
+    <exclude domain="sharedpref" path="source_cache.xml" />
+    <exclude domain="sharedpref" path="source_first_seen.xml" />
+    <exclude domain="sharedpref" path="sync_notices.xml" />
+    <exclude domain="sharedpref" path="updater.xml" />
+    <exclude domain="sharedpref" path="diag.xml" />
+    <exclude domain="sharedpref" path="backup.xml" />
+    <exclude domain="sharedpref" path="androidx.work.util.preferences.xml" />
+    <exclude domain="sharedpref" path="androidx.work.util.id.xml" />
     <include domain="file" path="config.json" />
     <include domain="file" path="screening.json" />
     <include domain="file" path="watchlist.tsv" />
     <include domain="file" path="watchlist_removed.tsv" />
-    <include domain="sharedpref" path="pairing.xml" />
-    <include domain="sharedpref" path="settings.xml" />
-    <include domain="sharedpref" path="watch_history.xml" />
-    <include domain="sharedpref" path="usage.xml" />
-    <include domain="sharedpref" path="channel_usage.xml" />
-    <include domain="sharedpref" path="limits.xml" />
+    <include domain="file" path="lists" />
 </full-backup-content>

@@ -291,6 +291,8 @@ EXTRACT=app/src/main/res/xml/data_extraction_rules.xml
 # ordinary store, for guard 9's door.
 STORES=app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt
 SECRETSTORE=app/src/main/java/io/yosemitekids/app/data/SecretStore.kt
+# The app's manifest, which names the two rule files (guard 9(h)).
+APPMANIFEST=app/src/main/AndroidManifest.xml
 # A device-side file with no business opening config.json, for guard 108(c).
 BACKUPKT=app/src/main/java/io/yosemitekids/app/data/Backup.kt
 NOTICES=app/src/main/java/io/yosemitekids/app/data/SyncNotices.kt
@@ -410,11 +412,42 @@ canary 9 "$NOTICES" \
   "is opened outside DeviceStores" \
   'sed -i "s/DeviceStores.SYNC_NOTICES.prefs(context)/context.applicationContext.getSharedPreferences(\"sync_notices\", Context.MODE_PRIVATE)/" "$NOTICES"'
 
-# 9(f): the transfer block drifting from the backup one.
+# 9(g): the transfer block drifting from its rows: a store a row keeps home
+# carried by a device-to-device transfer, once its exclude is gone.
 canary 9 "$EXTRACT" \
-  "a store carried by a backup and dropped from a device-to-device transfer" \
-  "<device-transfer> lists different files from <cloud-backup>" \
-  'sed -i "/<device-transfer>/,/<\/device-transfer>/{/path=\"usage.xml\"/d}" "$EXTRACT"'
+  "a store kept home by its row carried by a device-to-device transfer" \
+  "<device-transfer> does not say what DeviceStores decides" \
+  'sed -i "/<device-transfer>/,/<\/device-transfer>/{/path=\"source_cache.xml\"/d}" "$EXTRACT"'
+
+# 9(g): a row's decision changed and the rule files left as they were.
+canary 9 "$STORES" \
+  "the kid-to-store map decided as staying home while the rules still carry it" \
+  "backup_rules.xml does not say what DeviceStores decides" \
+  'sed -i "/val PROFILE_NS = store(/s/backedUp = true, travels = true/backedUp = false, travels = false/" "$STORES"'
+
+# 9(g): a rule wrapped across two lines, which the set comparison would read past.
+canary 9 "$BACKUP" \
+  "a rule written across two lines" \
+  "holds a rule that is not written in the one shape" \
+  'sed -i "s|<include domain=\"file\" path=\"lists\" />|<include domain=\"file\"\n        path=\"lists\" />|" "$BACKUP"'
+
+# 9(f): a per-kid prefs store decided as staying home, which the grammar cannot do.
+canary 9 "$STORES" \
+  "a kid's recent searches decided as never riding" \
+  "cannot be left out" \
+  'sed -i "/val SEARCH_HISTORY = store(/s/backedUp = true, travels = true/backedUp = false, travels = false/" "$STORES"'
+
+# 9(f), the other half: a per-kid file at the files root decided as riding.
+canary 9 "$STORES" \
+  "Up next, at the files root, decided as riding" \
+  "sits at the files root" \
+  'sed -i "/val QUEUE = store(/s/backedUp = false, travels = false/backedUp = true, travels = true/" "$STORES"'
+
+# 9(h): a custom backup agent, under which the rule files stop being the decision.
+canary 9 "$APPMANIFEST" \
+  "a custom backup agent named in the manifest" \
+  "names a custom backup agent" \
+  'sed -i "s|android:allowBackup=\"true\"|android:allowBackup=\"true\" android:backupAgent=\".Agent\"|" "$APPMANIFEST"'
 
 # A device route the LAN-API table does not have. Proves guard 14 reads
 # LanServer.kt's routes at all: its bash loop passed over nothing, silently,

@@ -273,9 +273,18 @@ What still does not unmake:
   TV needing a reinstall. The amber line is the warning; nothing on the TV
   can hand the slot on, by design (§2.1).
 
-Also worth knowing: `pairing.xml` and `settings.xml` ride Google cloud backup
-and device-to-device transfer (`backup_rules.xml`). The AI key is excluded
-three times over; the pairing tokens are not. A restored phone keeps its device
+Also worth knowing: what Google cloud backup and a device-to-device transfer
+carry is decided store by store in `DeviceStores.kt`, and guard 9 holds
+`backup_rules.xml` and both blocks of `data_extraction_rules.xml` to the rows.
+The curation, the AI verdicts, the parent PIN and every kid's stores ride: each
+kid's limits mirror, history, tile opens, chips and searches (the prefs domain
+rides whole, the one rule that reaches a sibling's file, with an exclude for
+each per-device file that stays), each kid's Favorites, Watch later and
+hearted channels (`files/lists/`, one folder one rule carries), and
+`profile_ns`, so each kid's stores are still theirs after a restore. Up next
+stays on the screen it was made for. The AI key is excluded by name and never
+rides (guard 9); the pairing tokens do: `pairing.xml` rides, and a restored
+phone keeps its device
 token and every peer's bearer token, so it keeps its TVs and its hub without
 pairing again; a transfer to a new phone produces two
 phones with one identity, which the hub shows as `idConflict` and a hubless
@@ -1004,8 +1013,10 @@ a device registered and `_<profileId>` after — `ProfileNamespace`;
 `config.json` (and `config.json.unreadable`, only after a write displaced
 bytes that would not parse) · `screening.json` · `usage.json` +
 `usage-day.txt` (the ledger — not curation, guard 44) ·
-`watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
-`channels{sfx}.tsv` and their `_removed` twins · `queue{sfx}.tsv` ·
+`lists/` (`watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`,
+`channels{sfx}.tsv` and their `_removed` twins, moved in from the files root
+on first open; a root `watchlist.tsv` is only ever an old backup's, adopted the
+same way) · `queue{sfx}.tsv` ·
 `video_cache/` · `search-index/` · `playlist_cache/` · `stats_cache/` and
 `digest` (parent's phone) · `local/` and downloads · prefs `pairing` (with
 `hub_leave_owed`, devices still to be told to leave a hub),
@@ -1021,10 +1032,11 @@ key; excluded from backup, guard 9) · WorkManager's own
 `androidx.work.util.*` prefs. Three different things are called "usage".
 Every one of these is a row in `DeviceStores.kt` with its three decisions
 (per kid, backed up, travels) and why, and nothing else in the app opens a
-prefs file or a path under `filesDir` (guard 9). Cloud backup includes ten
-paths: it misses every sibling's suffixed stores and the watch-later and
-channels lists for everyone, and the rows now say so store by store
-(`DeviceStoresTest` holds both XML files to them).
+prefs file or a path under `filesDir` (guard 9). The backup rules are written
+from the rows and guard 9 compares them: every kid's prefs and `lists/` ride,
+and so do `config.json`, `screening.json`, `settings`, `pairing`,
+`profile_ns`, `player` and `downloads`; the caches, counters, locks, the
+ledger, Up next and the AI key stay.
 
 **The hub's `/data`:** `config.json` · `devices.json` (self token, recovery
 token, password record, every enrolment — four credentials in one file, the
@@ -1038,8 +1050,15 @@ wrote over a copy it could not parse, a hand edit with a typo say: those
 bytes, read by nothing, for the parent to fix and move back).
 Lose the volume and `config.json` refills from the first device that syncs;
 `devices.json` does not — everyone re-enrols, the password is gone, a new self
-token re-elects the master; the browser's state has no second copy anywhere.
-`GET /api/backup` carries the config only; on a hub that cannot read its
+token re-elects the master. A browser's lists and history have copies on every
+device that trades `/watchstate`, and `GET /api/backup` carries them too:
+the config, every kid's lists and history as `watchState` (the wire the
+devices trade, `HubWatchState.exportJson`), and each kid's recent searches as
+`searches`, the one hub-only field. A restore merges the lists and history
+through `HubWatchState.mergeJson`, so nothing removed since comes back, and
+fills searches only for a kid that has none on that hub (they carry no
+stamps). Up next, enrolments, `browsers.json` and AI verdicts stay out. On a
+hub that cannot read its
 `config.json` it carries the newest version in `versions/` that still reads,
 marked `versionAt`, and with none it answers 503 with a reason, never a 500.
 A restore on either face dates such a file by `versionAt`, so "made today"

@@ -153,10 +153,11 @@ app/src/main/java/io/yosemitekids/app/
 │   ├── Updater.kt            Self-update from version.json + GitHub releases
 │   ├── Directory.kt / DirectorySubmitter.kt   Community channel directory
 │   ├── SecretStore.kt        Keystore-encrypted AI API key, in DeviceStores.SECRETS:
-│   │                         never backed up, never carried by a transfer (guard 9)
+│   │                         excluded from backup and transfer by name (guard 9)
 │   ├── DeviceStores.kt       Every store this device keeps and three decisions about
 │   │                         each (per kid, backed up, travels). The only door to a
-│   │                         prefs file or filesDir (guard 9)
+│   │                         prefs file or filesDir; the backup rules are written
+│   │                         from its rows (guard 9)
 │   └── TimeWindows.kt / Tsv.kt   Pure helpers
 └── ui/
     ├── MainActivity.kt       Host: config preload, LanServer start, profile
@@ -673,7 +674,7 @@ The sync has four triggers, and the in-app one is not role-gated:
 | `files/config.json.unreadable` | Only after a write displaced a `config.json` that would not parse (a save on the last good copy, a push adopted whole): those bytes, read by nothing and not backed up (`ConfigFile.commit`) | no |
 | `files/screening.json` | AI verdict cache | no (per-kid verdicts inside) |
 | `files/usage.json` (+ `usage-day.txt`) | The watch ledger: `(kid, day, device) → minutes`, this device's own cells and what it has learned from peers. Its own file and its own lock — a counter is **not** curation and never enters `config.json` (guard 44) | no (kids inside) |
-| `files/watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`, `channels{sfx}.tsv`, each with a `<name>_removed{sfx}.tsv` twin | Favorites, Watch later and hearted channels, with their tombstones (`SavedListStore`) | yes |
+| `files/lists/watchlist{sfx}.tsv`, `watchlater{sfx}.tsv`, `channels{sfx}.tsv`, each with a `<name>_removed{sfx}.tsv` twin | Favorites, Watch later and hearted channels, with their tombstones (`SavedListStore`); a copy at the files root (an older build's, or an old backup's `watchlist.tsv`) is moved in on first open | yes |
 | `files/queue{sfx}.tsv` | Up next (`QueueStore`) | yes, device-local |
 | `files/video_cache/<source>.tsv` | Feed pages per source (`VideoCache`); page 1 is only ever merged in | no |
 | `files/search-index/` | The search index (`ChannelIndex`): built by the elected master, pulled from a hub, its playlists in `playlists/` | no |
@@ -710,12 +711,14 @@ pre-profile stores) and `"_<profileId>"` for the rest — see `ProfileNamespace`
 Which of these ride Google backup and device-to-device transfer is decided
 once, store by store, in `DeviceStores.kt`: every row above is a row there
 with its decisions and why, and nothing else in the app opens a prefs file or
-a path under `filesDir` (guard 9). `DeviceStoresTest` holds
-`backup_rules.xml` and both blocks of `data_extraction_rules.xml` to the
-rows. The rules are include-mode and today name ten paths, the first kid's
-only: `config.json`, `screening.json`, `watchlist.tsv` and its
-`_removed` twin, and the `pairing`, `settings`, `watch_history`, `usage`,
-`channel_usage` and `limits` prefs; never `secrets`. `cacheDir` holds only what can
+a path under `filesDir` (guard 9). Guard 9 holds `backup_rules.xml` and both
+blocks of `data_extraction_rules.xml` to the rows (`DeviceStores.rules`,
+and `DeviceStoresTest` again). Prefs ride whole, the one rule that reaches a
+sibling's `_<profileId>` file, with an exclude for each per-device prefs file
+that stays (`secrets` and `secrets_plain` among them), so every per-kid prefs
+store rides for every kid; files are include-mode: `config.json`,
+`screening.json`, `lists/` and the old root `watchlist.tsv` pair, which only
+an old backup restores. `cacheDir` holds only what can
 be thrown away: Coil's thumbnails and `updates/`, the APK being downloaded.
 The hub's volume, and what each loss costs, are `docs/HOW-IT-WORKS.md` §10.
 

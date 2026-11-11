@@ -23,10 +23,7 @@ fun SavedListStore(
     context: Context,
     profileSuffix: String = "",
     listName: String = SavedListStore.FAVORITES
-): SavedListStore {
-    val (file, removed) = SavedListStore.filesIn(DeviceStores.savedList(listName).folder(context), listName, profileSuffix)
-    return SavedListStore(file, removed)
-}
+): SavedListStore = DeviceStores.savedList(context, listName, profileSuffix)
 
 @Suppress("FunctionName")
 fun QueueStore(context: Context, profileSuffix: String = ""): QueueStore =

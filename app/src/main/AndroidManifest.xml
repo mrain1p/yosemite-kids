@@ -36,9 +36,13 @@
         android:hasFragileUserData="true"
         android:usesCleartextTraffic="true"><!-- phone→TV pairing runs plain HTTP on the home LAN -->
         <!-- The three backup attributes protect the parents' curation (blocks,
-             safe-list, channels, screen-time rules) across reinstalls:
-             cloud/device-transfer backup where the platform offers it, and
-             hasFragileUserData adds a "Keep app data" choice on uninstall. -->
+             safe-list, channels, screen-time rules) and every kid's lists,
+             history and choices across reinstalls: cloud/device-transfer
+             backup where the platform offers it, and hasFragileUserData adds
+             a "Keep app data" choice on uninstall. Which stores ride is
+             DeviceStores' decision, row by row, and the two rule files are
+             written from it (guard 9). No custom backup agent: the rule files
+             would stop being the decision. The AI key never rides. -->
 
         <!-- configChanges like PlayerActivity: rotation must not tear down a
              pairing flow mid-approval (its dialog + polling live in activity

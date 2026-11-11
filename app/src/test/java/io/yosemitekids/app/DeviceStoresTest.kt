@@ -1,27 +1,31 @@
 package io.yosemitekids.app
 
 import io.yosemitekids.app.data.DeviceStores
+import io.yosemitekids.app.data.DeviceStores.Block
 import io.yosemitekids.app.data.DeviceStores.Domain
-import io.yosemitekids.app.data.QueueStore
 import io.yosemitekids.app.data.SavedListStore
+import io.yosemitekids.app.data.Video
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
  * The registry of every store a device keeps, and what a backup does with
  * each.
  *
- * Guard 9 holds the shape of the rows and the door (nothing opens a store
- * except through a row). These hold what the rows mean, and the one thing a
- * guard cannot easily say: that the backup XML, store by store, names exactly
- * what the rows say rides. That is how a registry stays true rather than
- * becoming a second list that drifts from the first.
+ * Guard 9 holds the shape of the rows, the door (nothing opens a store
+ * except through a row) and the XML against the rows. These hold what the
+ * rows mean, the XML once more from the rows' own code rather than a text
+ * reading of them, and the move of every kid's lists into their folder.
  */
 class DeviceStoresTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
 
     @Test
     fun everyRowSaysWhy() {
@@ -61,59 +65,136 @@ class DeviceStoresTest {
         }
         assertEquals("secrets", DeviceStores.SECRETS.name)
         assertEquals("secrets_plain", DeviceStores.SECRETS_PLAIN.name)
+        // Excluded by name, now that prefs ride by default.
+        listOf(Block.CLOUD, Block.TRANSFER).forEach { block ->
+            assertTrue(DeviceStores.rules(block).contains("exclude|sharedpref|secrets.xml"))
+            assertTrue(DeviceStores.rules(block).contains("exclude|sharedpref|secrets_plain.xml"))
+        }
     }
 
     @Test
-    fun aSavedListOpensThroughItsOwnRow() {
-        assertSame(DeviceStores.FAVORITES, DeviceStores.savedList(SavedListStore.FAVORITES))
-        assertSame(DeviceStores.WATCH_LATER, DeviceStores.savedList(SavedListStore.WATCH_LATER))
-        assertSame(DeviceStores.HEARTED_CHANNELS, DeviceStores.savedList(SavedListStore.CHANNELS))
-        // The rows spell the names out (guard 9 reads them from the line), so
-        // they must still be the names the lists are written under.
-        assertEquals(SavedListStore.FAVORITES, DeviceStores.FAVORITES.name)
-        assertEquals(SavedListStore.WATCH_LATER, DeviceStores.WATCH_LATER.name)
-        assertEquals(SavedListStore.CHANNELS, DeviceStores.HEARTED_CHANNELS.name)
-        assertTrue(
-            "a list with no row must be refused, not opened",
-            runCatching { DeviceStores.savedList("scrapbook") }.isFailure
+    fun aPerKidPrefsStoreCannotBeLeftOut() {
+        // The only rule that reaches a sibling's prefs file is the whole prefs
+        // domain, so a per-kid prefs row that said "stays" would be a row the
+        // XML cannot honour.
+        val left = DeviceStores.ALL.filter { it.domain == Domain.PREFS && it.perKid && !(it.backedUp && it.travels) }
+        assertTrue("per-kid prefs left out: ${left.map { it.name }}", left.isEmpty())
+    }
+
+    @Test
+    fun aPerKidFileAtTheRootCannotBeIncluded() {
+        // A rule names one path, and a kid's file is named for the kid: only a
+        // folder can carry it. Up next stays at the root on purpose.
+        val riding = DeviceStores.ALL.filter { it.domain == Domain.FILE && it.perKid && (it.backedUp || it.travels) }
+        assertTrue("per-kid files at the root that claim to ride: ${riding.map { it.name }}", riding.isEmpty())
+        assertFalse(DeviceStores.QUEUE.backedUp)
+    }
+
+    @Test
+    fun everythingThe1150RulesCarriedStillRides() {
+        val then = listOf(
+            DeviceStores.CONFIG, DeviceStores.SCREENING, DeviceStores.LEGACY_FAVORITES,
+            DeviceStores.LEGACY_FAVORITES_REMOVED, DeviceStores.PAIRING, DeviceStores.SETTINGS,
+            DeviceStores.WATCH_HISTORY, DeviceStores.USAGE, DeviceStores.CHANNEL_USAGE, DeviceStores.LIMITS,
+        )
+        val dropped = then.filterNot { it.backedUp && it.travels }.map { it.name }
+        assertTrue("stores 1.15.0 backed up that no longer ride: $dropped", dropped.isEmpty())
+        assertEquals("watchlist.tsv", SavedListStore.filesIn(File(""), SavedListStore.FAVORITES).first.name)
+        assertEquals("watchlist_removed.tsv", SavedListStore.filesIn(File(""), SavedListStore.FAVORITES).second.name)
+        assertEquals(DeviceStores.LEGACY_FAVORITES.name, SavedListStore.filesIn(File(""), SavedListStore.FAVORITES).first.name)
+        assertEquals(DeviceStores.LEGACY_FAVORITES_REMOVED.name, SavedListStore.filesIn(File(""), SavedListStore.FAVORITES).second.name)
+    }
+
+    @Test
+    fun theBackupRulesSayWhatTheRowsSay() {
+        val backup = xml("backup_rules.xml")
+        val extract = xml("data_extraction_rules.xml")
+        assertEquals("backup_rules.xml", DeviceStores.rules(Block.CLOUD), rulesIn(backup))
+        assertEquals("data_extraction_rules.xml <cloud-backup>", DeviceStores.rules(Block.CLOUD), rulesIn(block(extract, "cloud-backup")))
+        assertEquals("data_extraction_rules.xml <device-transfer>", DeviceStores.rules(Block.TRANSFER), rulesIn(block(extract, "device-transfer")))
+    }
+
+    @Test
+    fun theRegistryNamesEveryList() {
+        assertEquals(
+            listOf(SavedListStore.FAVORITES, SavedListStore.WATCH_LATER, SavedListStore.CHANNELS),
+            DeviceStores.SAVED_LISTS
         )
     }
 
     @Test
-    fun theBackupRulesNameExactlyWhatTheRowsSayRides() {
-        val backup = xml("backup_rules.xml")
-        val extract = xml("data_extraction_rules.xml")
-        val cloud = block(extract, "cloud-backup")
-        val transfer = block(extract, "device-transfer")
+    fun listsMoveIntoTheirFolder() {
+        val root = tmp.newFolder("files")
+        val dir = File(root, DeviceStores.LISTS.name)
+        val names = listOf(
+            "watchlist.tsv", "watchlist_removed.tsv", "watchlater_b2c3d4e5.tsv", "channels_removed_b2c3d4e5.tsv"
+        )
+        names.forEachIndexed { i, n -> File(root, n).writeText("row $i") }
+        File(root, "queue.tsv").writeText("tonight")
 
-        assertEquals("backup_rules.xml", expected { it.backedUp }, includes(backup))
-        assertEquals("data_extraction_rules.xml <cloud-backup>", expected { it.backedUp }, includes(cloud))
-        assertEquals("data_extraction_rules.xml <device-transfer>", expected { it.travels }, includes(transfer))
+        assertTrue(DeviceStores.adoptLegacyList(root, dir, SavedListStore.FAVORITES, ""))
+        assertTrue(DeviceStores.adoptLegacyList(root, dir, SavedListStore.WATCH_LATER, "_b2c3d4e5"))
+        assertTrue(DeviceStores.adoptLegacyList(root, dir, SavedListStore.CHANNELS, "_b2c3d4e5"))
+
+        names.forEachIndexed { i, n ->
+            assertFalse("$n is still at the root", File(root, n).exists())
+            assertEquals("$n moved whole", "row $i", File(dir, n).readText())
+        }
+        assertEquals("Up next stays where it is", "tonight", File(root, "queue.tsv").readText())
+        // Again: nothing left to move, nothing changed.
+        assertTrue(DeviceStores.adoptLegacyList(root, dir, SavedListStore.FAVORITES, ""))
+        assertEquals("row 0", File(dir, "watchlist.tsv").readText())
+    }
+
+    @Test
+    fun aListInBothPlacesIsMergedNotLost() {
+        val root = tmp.newFolder("files")
+        val dir = File(root, DeviceStores.LISTS.name)
+        val (oldFile, oldRemoved) = SavedListStore.filesIn(root, SavedListStore.FAVORITES)
+        val (newFile, newRemoved) = SavedListStore.filesIn(dir, SavedListStore.FAVORITES)
+        var at = 0L
+        val old = SavedListStore(oldFile, oldRemoved, { at })
+        val now = SavedListStore(newFile, newRemoved, { at })
+        at = 3; old.add(video("A"))
+        at = 4; now.add(video("B"))
+        at = 5; now.add(video("C"))
+        at = 1; old.add(video("C"))
+        at = 9; old.remove(video("C").url)
+
+        assertTrue(DeviceStores.adoptLegacyList(root, dir, SavedListStore.FAVORITES, ""))
+
+        val merged = SavedListStore(newFile, newRemoved).load().map { it.url }.toSet()
+        assertEquals(setOf(video("A").url, video("B").url), merged)
+        assertFalse(oldFile.exists())
+        assertFalse(oldRemoved.exists())
+    }
+
+    @Test
+    fun aStoreMovesItsOldCopyInOnItsFirstReadNotWhenItIsMade() {
+        val root = tmp.newFolder("files")
+        val dir = File(root, DeviceStores.LISTS.name)
+        val (oldFile, oldRemoved) = SavedListStore.filesIn(root, SavedListStore.WATCH_LATER, "_b2c3d4e5")
+        SavedListStore(oldFile, oldRemoved).add(video("A"))
+        val (file, removed) = SavedListStore.filesIn(dir, SavedListStore.WATCH_LATER, "_b2c3d4e5")
+        var runs = 0
+        val store = SavedListStore(file, removed, prepare = {
+            runs++
+            DeviceStores.adoptLegacyList(root, dir, SavedListStore.WATCH_LATER, "_b2c3d4e5")
+        })
+        assertTrue("made, and nothing moved yet", oldFile.exists())
+        assertEquals(listOf(video("A").url), store.load().map { it.url })
+        store.urls()
+        assertEquals(1, runs)
+        assertFalse(oldFile.exists())
     }
 
     // --- plumbing ---------------------------------------------------------
 
-    /**
-     * What the include-mode rules must name for the rows a decision lets
-     * ride. A rule names one file, so a per-kid row reaches only the kid
-     * holding the unsuffixed name, and its file names come from the store's
-     * own naming rule rather than a copy of it.
-     */
-    private fun expected(rides: (DeviceStores.Store) -> Boolean): Set<String> =
-        DeviceStores.ALL.filter(rides).flatMap { row ->
-            when (row.domain) {
-                Domain.PREFS -> listOf("sharedpref|${row.name}.xml")
-                Domain.FILE, Domain.DIR -> when {
-                    !row.perKid -> listOf("file|${row.name}")
-                    row === DeviceStores.QUEUE -> listOf("file|${QueueStore.fileIn(File(""), "").name}")
-                    else -> SavedListStore.filesIn(File(""), row.name, "").toList().map { "file|${it.name}" }
-                }
-            }
-        }.toSet()
+    private fun video(id: String) = Video("https://www.youtube.com/watch?v=$id", "Video $id", "Nature", null, 60)
 
-    private fun includes(text: String): Set<String> =
-        Regex("""<include\s+domain="([^"]+)"\s+path="([^"]+)"""").findAll(text)
-            .map { "${it.groupValues[1]}|${it.groupValues[2]}" }.toSet()
+    private fun rulesIn(text: String): Set<String> =
+        Regex("""<(include|exclude)\s+domain="([^"]+)"\s+path="([^"]+)"""").findAll(text)
+            .map { "${it.groupValues[1]}|${it.groupValues[2]}|${it.groupValues[3]}" }.toSet()
 
     private fun block(text: String, tag: String): String =
         Regex("<$tag[^>]*>(.*?)</$tag>", RegexOption.DOT_MATCHES_ALL).find(text)?.groupValues?.get(1)

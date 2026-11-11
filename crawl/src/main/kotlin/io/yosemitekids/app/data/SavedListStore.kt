@@ -38,12 +38,30 @@ class SavedListStore(
      * idempotent and associative rather than accidentally so, and it is the
      * same rule guard 44 holds ConfigMerge to.
      */
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    /**
+     * Run once, under the lock, before this store first touches its files.
+     *
+     * The phone's lists moved into a folder, and a copy an older build or an
+     * older backup left at the old path is moved in here, on the first read,
+     * rather than when the store is made: stores are made on the main thread,
+     * and reads are already off it. The hub passes nothing.
+     */
+    prepare: (() -> Unit)? = null
 ) {
+    @Volatile private var prepare: (() -> Unit)? = prepare
+
+    /** Called under [LOCK] by the two reads every operation starts with. */
+    private fun prepared() {
+        val p = prepare ?: return
+        prepare = null
+        p()
+    }
 
     data class Entry(val video: Video, val addedAt: Long)
 
     fun loadEntries(): List<Entry> = synchronized(LOCK) {
+        prepared()
         if (!file.exists()) return emptyList()
         return runCatching {
             file.readLines().mapNotNull { line ->
@@ -73,6 +91,7 @@ class SavedListStore(
      * one television is three versions behind.
      */
     fun removedMap(): Map<String, Long> = synchronized(LOCK) {
+        prepared()
         if (!removedFile.exists()) return emptyMap()
         return runCatching {
             removedFile.readLines().mapNotNull { line ->

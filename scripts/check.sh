@@ -404,34 +404,41 @@ if [ -f "$roadmap" ]; then
     esac
   done < <(grep -E "^\| §" "$roadmap" || true)
 fi
-# 9. Every store the app opens is a DeviceStores row, and the AI API key never reaches a backup.
-#    Both XMLs are include-mode, so the key stays on the device only because
-#    no rule names its store. Three comments said "Don't add it" and nothing
-#    enforced it; the failure is a real credential with a balance riding to
-#    Google from one plausible-looking line. secrets_plain is the
-#    Keystore-failure fallback and is NOT encrypted, the worse of the two to
-#    ship. And the rules were the only record of what a backup carries: ten
-#    paths, while the app opened about forty stores, with nothing to say
-#    whether one left out was left out on purpose.
+# 9. Backup carries exactly what DeviceStores decides, and the AI API key never rides.
+#    The rules were the only record of what a backup carries: ten paths,
+#    while the app opened about forty stores, with nothing to say whether one
+#    left out was left out on purpose, and the AI key stayed home only
+#    because no line named it. DeviceStores.kt is the record now, one row per
+#    store with its three decisions, the only door to a store, and the XML is
+#    written from it. Prefs ride by default (the whole prefs domain is the only
+#    rule that reaches a sibling's prefs file), so the key is kept home by an
+#    exclude, and an unlisted prefs file would ride: which is why the door
+#    matters. secrets_plain is the Keystore-failure fallback and is NOT
+#    encrypted, the worse of the two to ship.
 #
-#    DeviceStores.kt is that record now, one row per store with its three
-#    decisions, and it is the only door. (a) Every row is written in one shape
-#    so its decisions can be read from its first line, no store is named
-#    twice (a file and a folder share filesDir, so they share names too), and
+#    The clauses run in this order. (a) Every row is written in one shape so
+#    its decisions can be read from its first line, no store is named twice
+#    (a file and a folder share filesDir, so they share names too), and
 #    there are enough rows for this to be the registry rather than a blind
 #    read. (b) secrets and secrets_plain are rows that are never backed up
 #    and never travel. (c) SecretStore opens exactly those two rows and no
 #    other, or (b) guards names nobody uses. (d) No rule includes either
-#    file, with or without the .xml the sharedpref domain actually needs, and
-#    however the element is wrapped: the XML is read joined. (e) Nothing
-#    outside DeviceStores.kt opens a prefs file or a path under filesDir: a
-#    store opened anywhere else is one nobody decided about. (f) The three
-#    rule blocks list the same files; DeviceStoresTest holds them to the
-#    rows, store by store.
+#    file, with or without .xml, however the element is wrapped: the XML is
+#    read joined. (e) Nothing outside DeviceStores.kt opens a prefs file or a
+#    path under filesDir. (f) Every per-kid prefs row rides, since the grammar
+#    cannot leave one kid's file out, and every per-kid file at the files root
+#    does not, since no rule can name it. (g) backup_rules.xml and
+#    <cloud-backup> hold exactly the rules the rows' backedUp derives, and
+#    <device-transfer> exactly what travels derives, each element in the one
+#    shape so none is read past. (h) The manifest points at both files and
+#    names no backup agent, under which the files would stop being the
+#    decision while still gating what a restore keeps.
 stores=app/src/main/java/io/yosemitekids/app/data/DeviceStores.kt
 backup_xml=app/src/main/res/xml/backup_rules.xml
 extract_xml=app/src/main/res/xml/data_extraction_rules.xml
 secretstore=app/src/main/java/io/yosemitekids/app/data/SecretStore.kt
+app_manifest=app/src/main/AndroidManifest.xml
+# (a)
 [ -f "$stores" ] ||
   guard_fail "$stores is gone. It is the registry of every store this device keeps and what a backup does with each; guard 9 reads its rows."
 row_re="^ *val [A-Z_]+ = store[(]${q}([^${q}]+)${q}, Domain[.](PREFS|FILE|DIR), perKid = (true|false), backedUp = (true|false), travels = (true|false),"
@@ -448,12 +455,13 @@ n_calls=$(tr -d '\r' < "$stores" | grep -cE "= store[(]" || true)
 dup=$(awk -F'|' '{ print $1 "|" ($2 == "PREFS" ? "prefs" : "path") }' <<<"$rows" | LC_ALL=C sort | uniq -d || true)
 [ -z "$dup" ] ||
   guard_fail "DeviceStores names a store twice: $dup. Two rows for one file are two backup decisions for one file."
+# (b)
 for c in secrets secrets_plain; do
   grep -qx "$c|PREFS|false|false|false" <<<"$rows" ||
     guard_fail "DeviceStores must hold $q$c$q as a prefs store, one per device, that is neither backed up nor carried by a transfer. It holds the AI API key, a credential with a balance, and it stays on the install it was typed into."
 done
-# Code lines only: the KDoc names both rows, and would keep this green after
-# the code stopped opening them.
+# (c) Code lines only: the KDoc names both rows, and would keep this green
+# after the code stopped opening them.
 secret_code=$(grep -vE '^[[:space:]]*(//|[*]|/[*])' "$secretstore" || true)
 if ! grep -q 'DeviceStores[.]SECRETS[^_]' <<<"$secret_code" || ! grep -q 'DeviceStores[.]SECRETS_PLAIN' <<<"$secret_code"; then
   guard_fail "SecretStore no longer opens DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN, so guard 9's credential rows guard names the AI key is not kept under. Open the key's store through those rows."
@@ -461,30 +469,59 @@ fi
 other_rows=$(grep -oE 'DeviceStores[.][A-Z][A-Z0-9_]*\b' <<<"$secret_code" | grep -vxE 'DeviceStores[.]SECRETS(_PLAIN)?' | LC_ALL=C sort -u | tr '\n' ' ' || true)
 [ -z "$other_rows" ] ||
   guard_fail "SecretStore opens ${other_rows}besides DeviceStores.SECRETS and DeviceStores.SECRETS_PLAIN. The AI key is kept in those two rows and no other: they are the two that no backup and no transfer carries."
+# (d) Joined, as the PowerShell mirror reads it: an include wrapped across
+# two lines is still an include.
 for f in "$backup_xml" "$extract_xml"; do
-  # Joined, as the PowerShell mirror reads it: an include wrapped across two
-  # lines is still an include.
   if tr '\n' ' ' < "$f" | grep -qE "<include[^>]*path=${q}secrets(_plain)?([.]xml)?${q}"; then
-    guard_fail "$f backs up the AI API key store. Include-mode is the only thing keeping that credential on the device — remove the line."
+    guard_fail "$f backs up the AI API key store. Only its exclude keeps that credential on the device - remove the line."
   fi
 done
+# (e)
 door_all=$(grep -rnE "getSharedPreferences[(]|EncryptedSharedPreferences[.]create[(]|\bfilesDir\b|openFileOutput[(]" app/src/main --include='*.kt' || true)
 door=$(grep -v '/DeviceStores.kt:' <<<"$door_all" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
 [ -z "$door" ] ||
   guard_fail "a store is opened outside DeviceStores. Every prefs file and every path under filesDir is a row there, with its backup decision; open it through the row (or add one): $door"
 grep -q 'getSharedPreferences(' "$stores" ||
   guard_fail "DeviceStores.kt no longer calls getSharedPreferences itself, so guard 9's door check is blind: it cannot tell the one door from no door."
-# The two files say "keep the two files in lockstep" and nothing checked that
-# either, and <device-transfer> was compared with nothing at all. A rule added
-# to one block and not another is backed up on some Android versions and not
-# others, which is the hardest kind of bug to notice.
-b_set=$(grep -oE "path=${q}[^${q}]+${q}" "$backup_xml" | LC_ALL=C sort | tr "\n" " " || true)
-c_set=$(sed -n "/<cloud-backup>/,/<\/cloud-backup>/p" "$extract_xml" | grep -oE "path=${q}[^${q}]+${q}" | LC_ALL=C sort | tr "\n" " " || true)
-t_set=$(sed -n "/<device-transfer>/,/<\/device-transfer>/p" "$extract_xml" | grep -oE "path=${q}[^${q}]+${q}" | LC_ALL=C sort | tr "\n" " " || true)
-[ "$b_set" = "$c_set" ] ||
-  guard_fail "backup_rules.xml and data_extraction_rules.xml <cloud-backup> list different files. They are the API<=30 and API31+ twins of one rule and must match."
-[ "$c_set" = "$t_set" ] ||
-  guard_fail "data_extraction_rules.xml <device-transfer> lists different files from <cloud-backup>. No DeviceStores row decides a transfer differently from a backup today; change the row first, and DeviceStoresTest says which block must follow."
+# (f)
+bad=$(awk -F'|' '$2 == "PREFS" && $3 == "true" && ($4 != "true" || $5 != "true") { printf "%s ", $1 }' <<<"$rows")
+[ -z "$bad" ] ||
+  guard_fail "per-kid prefs store ${bad}cannot be left out: the backup grammar reaches a sibling's prefs file only through the whole prefs domain, so every kid's prefs ride. Make the row backedUp = true, travels = true, or keep the data somewhere else."
+bad=$(awk -F'|' '$2 == "FILE" && $3 == "true" && ($4 != "false" || $5 != "false") { printf "%s ", $1 }' <<<"$rows")
+[ -z "$bad" ] ||
+  guard_fail "per-kid file ${bad}sits at the files root, where no rule can name a kid's file, so it cannot ride. Give it a folder row (as lists) to carry it."
+# (g) The derived set and the read set, each sorted bytewise and joined by
+# spaces, so both mirrors print the same strings.
+derive9() {
+  awk -F'|' -v c="$1" 'BEGIN { print "include|sharedpref|." }
+    $2 == "PREFS" && $3 == "false" && $c == "false" { print "exclude|sharedpref|" $1 ".xml" }
+    ($2 == "FILE" || $2 == "DIR") && $c == "true" { print "include|file|" $1 }' <<<"$rows" | LC_ALL=C sort -u | tr '\n' ' '
+}
+shape9="<(include|exclude) domain=${q}([^${q}]+)${q} path=${q}([^${q}]+)${q} />"
+b_txt=$(tr -d '\r' < "$backup_xml")
+c_txt=$(tr -d '\r' < "$extract_xml" | sed -n '/<cloud-backup>/,/<\/cloud-backup>/p')
+t_txt=$(tr -d '\r' < "$extract_xml" | sed -n '/<device-transfer>/,/<\/device-transfer>/p')
+check_block9() {
+  local label="$1" text="$2" col="$3" n_el n_shaped found want
+  n_el=$(grep -oE '<(include|exclude)\b' <<<"$text" | grep -c . || true)
+  n_shaped=$(grep -oE "$shape9" <<<"$text" | grep -c . || true)
+  [ "$n_el" -eq "$n_shaped" ] ||
+    guard_fail "$label holds a rule that is not written in the one shape (<include domain=${q}..${q} path=${q}..${q} />, on one line), so guard 9 cannot read it: $n_el elements, $n_shaped read."
+  found=$(grep -oE "$shape9" <<<"$text" | sed -E "s#${shape9}#\1|\2|\3#" | LC_ALL=C sort -u | tr '\n' ' ')
+  want=$(derive9 "$col")
+  [ "$found" = "$want" ] ||
+    guard_fail "$label does not say what DeviceStores decides. Write it from the rows (DeviceStores.rules). Expected: $want Found: $found"
+}
+check_block9 "backup_rules.xml" "$b_txt" 4
+check_block9 "data_extraction_rules.xml <cloud-backup>" "$c_txt" 4
+check_block9 "data_extraction_rules.xml <device-transfer>" "$t_txt" 5
+# (h)
+if ! grep -qF 'android:fullBackupContent="@xml/backup_rules"' "$app_manifest" ||
+   ! grep -qF 'android:dataExtractionRules="@xml/data_extraction_rules"' "$app_manifest"; then
+  guard_fail "AndroidManifest.xml no longer points android:fullBackupContent at @xml/backup_rules and android:dataExtractionRules at @xml/data_extraction_rules, so the rules guard 9 holds to DeviceStores are not the rules Android reads."
+fi
+! grep -qF 'android:backupAgent' "$app_manifest" ||
+  guard_fail "AndroidManifest.xml names a custom backup agent. Under one the rule files stop being the decision while they still gate what a restore keeps; DeviceStores and the two rule files are the backup."
 # 10. The two gate scripts must declare the same guards.
 #     They are mirrors by convention and nothing checked it, so they had
 #     already drifted once. CI runs only the bash one — which makes the

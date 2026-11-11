@@ -1,32 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- API 31+ twin of backup_rules.xml — same include set for cloud backup and
-     device-to-device transfer. Keep the two files in lockstep.
+<!-- API 31 and above: the cloud backup, and a device-to-device transfer, each
+     its own block. Written from DeviceStores.kt, store by store: a row's
+     backedUp is the cloud block and its travels is the transfer block, and
+     guard 9 fails the gate when either block says anything else. Change the
+     row, then this file. No row decides the two differently today.
 
-     Include-mode: the AI API key in "secrets" is unlisted on purpose and so
-     never leaves the device. Don't add it. -->
+     The shape is backup_rules.xml's, for the same reasons: the whole prefs
+     domain with an exclude for each per-device prefs file that stays, since
+     that is the only rule that reaches a kid's prefs file; files include-mode,
+     with every kid's lists in one folder.
+
+     Never a credential's store: the AI API key (secrets, secrets_plain) is
+     excluded by name, and guard 9 fails the gate if a rule ever includes it.
+     The pairing store rides on purpose; its row says what that costs. -->
 <data-extraction-rules>
     <cloud-backup>
+        <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="secrets.xml" />
+        <exclude domain="sharedpref" path="secrets_plain.xml" />
+        <exclude domain="sharedpref" path="guess_lock.xml" />
+        <exclude domain="sharedpref" path="hub_catalogue.xml" />
+        <exclude domain="sharedpref" path="active_profile.xml" />
+        <exclude domain="sharedpref" path="profile_looks.xml" />
+        <exclude domain="sharedpref" path="source_cache.xml" />
+        <exclude domain="sharedpref" path="source_first_seen.xml" />
+        <exclude domain="sharedpref" path="sync_notices.xml" />
+        <exclude domain="sharedpref" path="updater.xml" />
+        <exclude domain="sharedpref" path="diag.xml" />
+        <exclude domain="sharedpref" path="backup.xml" />
+        <exclude domain="sharedpref" path="androidx.work.util.preferences.xml" />
+        <exclude domain="sharedpref" path="androidx.work.util.id.xml" />
         <include domain="file" path="config.json" />
         <include domain="file" path="screening.json" />
         <include domain="file" path="watchlist.tsv" />
         <include domain="file" path="watchlist_removed.tsv" />
-        <include domain="sharedpref" path="pairing.xml" />
-        <include domain="sharedpref" path="settings.xml" />
-        <include domain="sharedpref" path="watch_history.xml" />
-        <include domain="sharedpref" path="usage.xml" />
-        <include domain="sharedpref" path="channel_usage.xml" />
-        <include domain="sharedpref" path="limits.xml" />
+        <include domain="file" path="lists" />
     </cloud-backup>
     <device-transfer>
+        <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="secrets.xml" />
+        <exclude domain="sharedpref" path="secrets_plain.xml" />
+        <exclude domain="sharedpref" path="guess_lock.xml" />
+        <exclude domain="sharedpref" path="hub_catalogue.xml" />
+        <exclude domain="sharedpref" path="active_profile.xml" />
+        <exclude domain="sharedpref" path="profile_looks.xml" />
+        <exclude domain="sharedpref" path="source_cache.xml" />
+        <exclude domain="sharedpref" path="source_first_seen.xml" />
+        <exclude domain="sharedpref" path="sync_notices.xml" />
+        <exclude domain="sharedpref" path="updater.xml" />
+        <exclude domain="sharedpref" path="diag.xml" />
+        <exclude domain="sharedpref" path="backup.xml" />
+        <exclude domain="sharedpref" path="androidx.work.util.preferences.xml" />
+        <exclude domain="sharedpref" path="androidx.work.util.id.xml" />
         <include domain="file" path="config.json" />
         <include domain="file" path="screening.json" />
         <include domain="file" path="watchlist.tsv" />
         <include domain="file" path="watchlist_removed.tsv" />
-        <include domain="sharedpref" path="pairing.xml" />
-        <include domain="sharedpref" path="settings.xml" />
-        <include domain="sharedpref" path="watch_history.xml" />
-        <include domain="sharedpref" path="usage.xml" />
-        <include domain="sharedpref" path="channel_usage.xml" />
-        <include domain="sharedpref" path="limits.xml" />
+        <include domain="file" path="lists" />
     </device-transfer>
 </data-extraction-rules>
