@@ -1056,7 +1056,6 @@ class HubKidServer(
         }
     }
 
-    /** A refusal a page can read — the code, and the sentence behind it. */
     /**
      * When this hub last said each thing to each child, so a rule that
      * refuses every tap does not fill the ring with one sentence.
@@ -1094,6 +1093,7 @@ class HubKidServer(
         )
     }
 
+    /** A refusal a page can read — the code, and the sentence behind it. */
     private fun refused(ex: HttpExchange, verdict: HubPolicy.Decision) = respond(
         ex, 403,
         JSONObject()
@@ -1148,7 +1148,6 @@ class HubKidServer(
         ex.responseBody.use { it.write(html) }
     }
 
-    /** The generated stylesheet, straight from the jar. */
     /**
      * `GET /kid-manifest.webmanifest` — what makes this installable.
      *

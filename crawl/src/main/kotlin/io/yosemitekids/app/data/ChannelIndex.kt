@@ -519,8 +519,11 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
         return head.toString() + "\n" + videos
     }
 
-    /** Receiver side of [exportSourceWithState]. */
-    /** False when the body isn't the state-line + array shape (the server answers 400). */
+    /**
+     * Receiver side of [exportSourceWithState].
+     *
+     * False when the body isn't the state-line + array shape (the server answers 400).
+     */
     fun importSourceWithState(sourceId: String, body: String): Boolean {
         val nl = body.indexOf('\n')
         if (nl <= 0) return false

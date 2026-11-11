@@ -1,6 +1,6 @@
 package io.yosemitekids.app.ui
 
-/**
+/*
  * Every kid-facing surface: which faces draw it, what decides its contents, and
  * where a child reaches it.
  *

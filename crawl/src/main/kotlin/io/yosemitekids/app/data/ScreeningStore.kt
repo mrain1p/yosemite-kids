@@ -194,8 +194,9 @@ class ScreeningStore(private val file: File, private val keep: Int = DEVICE_KEEP
      * out its whole file, tens of thousands of lean ALLOWs, and adopting them
      * trims this device's own feed verdicts away, which it then pays to
      * screen again.
+     *
+     * Number of verdicts adopted; -1 when [json] isn't a verdict map at all.
      */
-    /** Number of verdicts adopted; -1 when [json] isn't a verdict map at all. */
     fun importJson(
         json: String,
         rulesVersion: Int,

@@ -80,7 +80,6 @@ class HubStore(
         dataDir.mkdirs()
     }
 
-    /** The stored config, or an empty one before anything has ever been written. */
     /**
      * The last parse, and the stamp of the file it came from.
      *
@@ -121,6 +120,7 @@ class HubStore(
 
     private fun stamp(): Pair<Long, Long> = doc.file.lastModified() to doc.file.length()
 
+    /** The stored config, or an empty one before anything has ever been written. */
     fun load(): Whitelist = synchronized(lock) {
         val stamp = stamp()
         cachedConfig?.let { if (cachedStamp == stamp) return it }

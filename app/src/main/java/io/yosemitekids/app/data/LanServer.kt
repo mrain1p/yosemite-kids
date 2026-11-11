@@ -888,7 +888,6 @@ class LanServer(
         var boundPort: Int = 0
             private set
 
-        /** Generous for a request line or header, far below anything harmful. */
         /** One read's worth of silence before the socket gives up. */
         private const val READ_TIMEOUT_MS = 10_000L
 
@@ -958,6 +957,7 @@ class LanServer(
             return maxOf(1L, minOf(READ_TIMEOUT_MS, leftMs)).toInt()
         }
 
+        /** Generous for a request line or header, far below anything harmful. */
         private const val MAX_LINE_BYTES = 8 * 1024
         private const val MAX_HEADERS = 50
 

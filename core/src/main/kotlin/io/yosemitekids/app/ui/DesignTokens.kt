@@ -3,7 +3,7 @@ package io.yosemitekids.app.ui
 import kotlin.math.pow
 import kotlin.math.sign
 
-/**
+/*
  * The kid-facing palette and type scale, stated once, as plain numbers.
  *
  * **Why here and not in Theme.kt.** A browser is about to draw the same

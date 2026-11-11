@@ -732,7 +732,6 @@ object ConfigStamp {
         return out.mapValues { it.value.toSet() }
     }
 
-    /** Which kid a device is dedicated to, one unit per device token. */
     /**
      * One unit per key of a device-keyed map: a stamp where the value moved, a
      * tombstone where the key went, and anything the editor never saw carried

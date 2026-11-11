@@ -1,6 +1,6 @@
 package io.yosemitekids.app.ui
 
-/**
+/*
  * The quiet line under a video's title, in words every face agrees on.
  *
  * Both halves lived in `:app` until 1.9.0, which was fine while only the

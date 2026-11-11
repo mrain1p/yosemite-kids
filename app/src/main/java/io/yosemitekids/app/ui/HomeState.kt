@@ -73,8 +73,6 @@ internal fun surfaceOf(screen: Screen): KidSurfaceDef? = when (screen) {
 internal fun emptyLineFor(screen: Screen): String =
     surfaceOf(screen)?.emptyText?.takeIf { it.isNotBlank() } ?: NOTHING_HERE_YET
 
-/** A video plus its local watch progress (0..1), null if never watched. */
-
 /** One row of the You tab: which shelf it previews, and its first few videos. */
 data class YouShelf(val screen: Screen, val icon: String, val title: String, val items: List<VideoItem>)
 

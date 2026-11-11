@@ -4457,6 +4457,52 @@ rm -f "$corp111"
   guard_fail "a manifest is declared and not read:$m111
 Read KidSurface's caps as KidSurface.NAME.value, its empty lines through emptyLineFor or .emptyText, and delete a helper nothing calls."
 
+# 112. A KDoc sits on the declaration it describes.
+#     Dokka and the IDE attach a KDoc to the next declaration, so one stacked
+#     on another KDoc, left before a closing brace, or left at the end of a
+#     file describes nothing, and the next reader takes it for the doc of
+#     whatever follows. Moves left 29 of them behind: two KDocs on one
+#     function, file headers written as KDocs, and a doc whose function had
+#     gone. In app/src/main, core/src/main, crawl/src/main and
+#     hub/src/main/kotlin, a KDoc whose closing */ ends its line must be
+#     followed, across blank and // lines only, by something other than
+#     another /** (not /**/), a line starting with } or ), or the end of the
+#     file. A KDoc with code after its */ on the same line is attached. A file
+#     or section header is a /* */ comment.
+kdoc112=$(find app/src/main core/src/main crawl/src/main hub/src/main/kotlin -name '*.kt' | sort | xargs awk '
+  function hit() { print where ":" start }
+  FNR == 1 { if (pending) hit(); pending = 0; inkdoc = 0 }
+  { where = FILENAME }
+  inkdoc {
+    i = index($0, "*/")
+    if (i) { inkdoc = 0; if (substr($0, i + 2) ~ /^[ \t]*$/) pending = 1 }
+    next
+  }
+  pending {
+    if ($0 ~ /^[ \t]*$/ || $0 ~ /^[ \t]*\/\//) next
+    pending = 0
+    if ($0 ~ /^[ \t]*\/\*\*/ && $0 !~ /^[ \t]*\/\*\*\//) hit()
+    else if ($0 ~ /^[ \t]*[})]/) { hit(); next }
+    else next
+  }
+  $0 ~ /^[ \t]*\/\*\*/ && $0 !~ /^[ \t]*\/\*\*\// {
+    kdocs++; start = FNR; where = FILENAME
+    body = $0; sub(/^[ \t]*\/\*\*/, "", body)
+    i = index(body, "*/")
+    if (i) { if (substr(body, i + 2) ~ /^[ \t]*$/) pending = 1 }
+    else inkdoc = 1
+  }
+  END { if (pending) hit(); print "kdocs " kdocs + 0 }
+')
+read112=$(printf "%s\n" "$kdoc112" | awk '/^kdocs / { n += $2 } END { print n + 0 }')
+[ "$read112" -gt 0 ] ||
+  guard_fail "guard 112 read no KDoc in app, core, crawl or hub; it is blind."
+hits112=$(printf "%s\n" "$kdoc112" | grep -v "^kdocs " || true)
+[ -z "$hits112" ] ||
+  guard_fail "these KDocs sit on no declaration:
+$hits112
+A KDoc is followed by another KDoc, a closing brace, or the end of the file. Merge two on one declaration, move an orphan onto what it describes (or delete it when that is gone), and write a file or section header as /* */."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

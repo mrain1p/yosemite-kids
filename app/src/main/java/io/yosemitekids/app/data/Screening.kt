@@ -18,8 +18,9 @@ import kotlinx.coroutines.sync.withPermit
  * that agrees until it doesn't. What is left here is the Android-facing half:
  * the mutable state the UI writes, the coroutine scope, the batching and the
  * retries. Guard 46 keeps the predicate from growing back.
+ *
+ * [store] is public for the gates that share its verdicts (DownloadChecker).
  */
-/** [store] is public for the gates that share its verdicts (DownloadChecker). */
 class Screener(val store: ScreeningStore) {
 
     /**

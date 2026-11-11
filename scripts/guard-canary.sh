@@ -1228,6 +1228,13 @@ canary 111 "$RAIL" \
   "and nothing calls it" \
   'sed -i "s/KidSurface.forTv()/KidSurface.surfaces/" "$RAIL"'
 
+# A KDoc left behind when the declaration it described went, stacked on the
+# next one's: guard 112 must name it.
+canary 112 "$KIDSURF" \
+  "a KDoc stacked on another" \
+  "sit on no declaration" \
+  'sed -i "/^    \/\*\* Rows a shelf previews before/i\    /** canary: the declaration this described has gone. */" "$KIDSURF"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

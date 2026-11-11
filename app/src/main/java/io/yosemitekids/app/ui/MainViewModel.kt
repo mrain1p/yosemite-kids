@@ -913,7 +913,6 @@ class MainViewModel(
         }
     }
 
-    /** Update home-screen tiles without ever disturbing the screen the kid is on. */
     /** Playlist rows whose first page this session already asked YouTube for, so a row never fetches twice. */
     private val requestedPlaylistRows = HashSet<String>()
 
@@ -2754,10 +2753,10 @@ class MainViewModel(
         // with the app closed, so no in-app loop here.
     }
 
-    /** Shows the kid one transient line, replacing any previous one. */
     /** A screen's own transient line (voice search unavailable, and the like). */
     fun showNoticeExternal(text: String) = showNotice(text)
 
+    /** Shows the kid one transient line, replacing any previous one. */
     private fun showNotice(text: String) {
         noticeJob?.cancel()
         _state.value = _state.value.copy(notice = text)

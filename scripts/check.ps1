@@ -4872,6 +4872,40 @@ if ($m111) {
     Fail-Guard "a manifest is declared and not read:$m111`nRead KidSurface's caps as KidSurface.NAME.value, its empty lines through emptyLineFor or .emptyText, and delete a helper nothing calls."
 }
 
+# 112. A KDoc sits on the declaration it describes.
+#     Dokka and the IDE attach a KDoc to the next declaration, so one stacked
+#     on another KDoc, left before a closing brace, or left at the end of a
+#     file describes nothing, and the next reader takes it for the doc of
+#     whatever follows. Moves left 29 of them behind: two KDocs on one
+#     function, file headers written as KDocs, and a doc whose function had
+#     gone. In app/src/main, core/src/main, crawl/src/main and
+#     hub/src/main/kotlin, a KDoc whose closing */ ends its line must be
+#     followed, across blank and // lines only, by something other than
+#     another /** (not /**/), a line starting with } or ), or the end of the
+#     file. A KDoc with code after its */ on the same line is attached. A file
+#     or section header is a /* */ comment.
+$kdocRe112 = [regex]'(?ms)^[ \t]*/\*\*(?!/)(?:(?!\*/).)*\*/[ \t]*\n(?=(?:[ \t]*(?://[^\n]*)?\n)*[ \t]*(?:/\*\*(?!/)|[})]|\z))'
+$kdocOpen112 = [regex]'(?m)^[ \t]*/\*\*(?!/)'
+$read112 = 0
+$hits112 = @()
+foreach ($f in (Get-ChildItem -Recurse -File -Filter *.kt -Path app/src/main, core/src/main, crawl/src/main, hub/src/main/kotlin | Sort-Object FullName)) {
+    $text = ([System.IO.File]::ReadAllText($f.FullName) -replace "`r", '') + "`n"
+    $read112 += $kdocOpen112.Matches($text).Count
+    foreach ($m in $kdocRe112.Matches($text)) {
+        $line = ($text.Substring(0, $m.Index).Split("`n")).Count
+        $rel = (Resolve-Path -Relative $f.FullName).Replace([char]92, [char]47) -replace '^\./', ''
+        $hits112 += "${rel}:$line"
+    }
+}
+if ($read112 -eq 0) {
+    Fail-Guard "guard 112 read no KDoc in app, core, crawl or hub; it is blind."
+}
+if ($hits112.Count -gt 0) {
+    Fail-Guard "these KDocs sit on no declaration:
+$($hits112 -join "`n")
+A KDoc is followed by another KDoc, a closing brace, or the end of the file. Merge two on one declaration, move an orphan onto what it describes (or delete it when that is gone), and write a file or section header as /* */."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 
