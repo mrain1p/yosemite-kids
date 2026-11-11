@@ -507,7 +507,7 @@ check_block9() {
   n_shaped=$(grep -oE "$shape9" <<<"$text" | grep -c . || true)
   [ "$n_el" -eq "$n_shaped" ] ||
     guard_fail "$label holds a rule that is not written in the one shape (<include domain=${q}..${q} path=${q}..${q} />, on one line), so guard 9 cannot read it: $n_el elements, $n_shaped read."
-  found=$(grep -oE "$shape9" <<<"$text" | sed -E "s#${shape9}#\1|\2|\3#" | LC_ALL=C sort -u | tr '\n' ' ')
+  found=$(grep -oE "$shape9" <<<"$text" | sed -E "s#${shape9}#\1|\2|\3#" | LC_ALL=C sort -u | tr '\n' ' ' || true)
   want=$(derive9 "$col")
   [ "$found" = "$want" ] ||
     guard_fail "$label does not say what DeviceStores decides. Write it from the rows (DeviceStores.rules). Expected: $want Found: $found"
