@@ -398,29 +398,61 @@ object ConfigStamp {
         val baseRow = base.homeRows.associateBy { row(it) }
         val nextRow = edited.homeRows.associateBy { row(it) }
         val homeRows = ArrayList<HomeRow>()
+        // The feed names a row as the parent reads it ("Watched lately", not
+        // "history"). A home's first arrangement writes every row of the
+        // default list; a row still at its default place and switched on was
+        // not touched, so it is not what the line names.
+        fun shelf(r: HomeRow) = "the " + io.yosemitekids.app.ui.homeShelfLabel(r.id) + " shelf"
+        fun atDefault(r: HomeRow): Boolean =
+            r.enabled && HomeRows.rowsOf(edited.homeRows, r.kidId).indexOf(r) ==
+                io.yosemitekids.app.ui.HOME_SHELVES.indexOf(r.id)
+        // One save is one line per code (a second erases the first), so a
+        // home where several rows moved at once - a swap moves two, and a
+        // first arrangement writes them all - is named as the home, and a
+        // single row by its own name.
+        val arrangedRows = ArrayList<HomeRow>()
+        val movedRows = ArrayList<HomeRow>()
         nextRow.forEach { (key, r) ->
             homeRows += r
             val b = baseRow[key]
             when {
                 b == null -> {
                     readd(key)
-                    changes += line("home.row.add", "arranged the ${r.id} shelf${forWhom(r.kidId)}", who, by, mint)
+                    if (!atDefault(r)) arrangedRows += r
                 }
                 b.rank != r.rank || b.enabled != r.enabled -> {
                     touch(key)
-                    changes += line(
-                        "home.row.move",
-                        (if (b.enabled != r.enabled) (if (r.enabled) "turned on the " else "turned off the ") else "moved the ") +
-                            "${r.id} shelf${forWhom(r.kidId)}",
-                        who, by, mint
-                    )
+                    if (b.enabled != r.enabled) {
+                        changes += line(
+                            "home.row.move",
+                            (if (r.enabled) "turned on " else "turned off ") + "${shelf(r)}${forWhom(r.kidId)}",
+                            who, by, mint
+                        )
+                    } else movedRows += r
                 }
             }
         }
-        (baseRow.keys - nextRow.keys).forEach { key ->
-            remove(key)
-            val r = baseRow.getValue(key)
-            changes += line("home.row.remove", "reset the ${r.id} shelf${forWhom(r.kidId)}", who, by, mint)
+        arrangedRows.groupBy { it.kidId }.forEach { (kid, rows) ->
+            val what = rows.singleOrNull()?.let(::shelf) ?: "the home screen's rows"
+            changes += line("home.row.add", "arranged $what${forWhom(kid)}", who, by, mint)
+        }
+        movedRows.groupBy { it.kidId }.forEach { (kid, rows) ->
+            val what = rows.singleOrNull()?.let { "moved " + shelf(it) } ?: "rearranged the home screen's rows"
+            changes += line("home.row.move", "$what${forWhom(kid)}", who, by, mint)
+        }
+        // A home whose every row went is a reset to the default list, said
+        // once for the home rather than once per row.
+        val goneRows = (baseRow.keys - nextRow.keys).map { baseRow.getValue(it) }
+        val resetHomes = goneRows.map { it.kidId }.distinct().filter { kid ->
+            base.homeRows.none { it.kidId == kid && row(it) in nextRow } &&
+                edited.homeRows.none { it.kidId == kid }
+        }.toSet()
+        goneRows.forEach { r -> remove(row(r)) }
+        resetHomes.forEach { kid ->
+            changes += line("home.row.remove", "reset the home screen's rows${forWhom(kid)}", who, by, mint)
+        }
+        goneRows.filter { it.kidId !in resetHomes }.forEach { r ->
+            changes += line("home.row.remove", "removed ${shelf(r)}${forWhom(r.kidId)}", who, by, mint)
         }
         (prevRow.keys - baseRow.keys - nextRow.keys).forEach { homeRows += prevRow.getValue(it) }
         // A row outlives its kid no more than a card does, and a channel row

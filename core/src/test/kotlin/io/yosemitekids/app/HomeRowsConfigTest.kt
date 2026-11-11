@@ -263,4 +263,26 @@ class HomeRowsConfigTest {
         assertEquals(arranged.sync, again.sync)
         assertEquals(arranged.homeRows, again.homeRows)
     }
+
+    /**
+     * "Moved Watched lately up, then reset" was logged as "arranged the videos
+     * shelf" and "reset the videos shelf": the raw id, and whichever row came
+     * first of a first arrangement that writes every row.
+     */
+    @Test
+    fun `the change feed names the rows that moved as the parent reads them`() {
+        val order = HOME_SHELVES.toMutableList().apply { add(size - 2, removeAt(size - 1)) }
+        val arranged = family.copy(homeRows = order.mapIndexed { i, id -> row(id, (i + 1) * 100) })
+        val log = ConfigStamp.stamped(family, family, arranged, T, "mum", "phone").config.sync.log.map { it.text }
+        // Two rows changed place (a swap), so the line names the home; one
+        // row switched off is named by its title.
+        assertTrue(log.toString(), log.any { it == "arranged the home screen's rows for Leo" })
+        val off = family.copy(homeRows = HOME_SHELVES.mapIndexed { i, id -> row(id, (i + 1) * 100, on = id != HomeShelf.HISTORY) })
+        val offLog = ConfigStamp.stamped(family, family, off, T, "mum", "phone").config.sync.log.map { it.text }
+        assertTrue(offLog.toString(), offLog.any { it == "arranged the Watched lately shelf for Leo" })
+        assertTrue(log.toString(), log.none { "Channels" in it || "history" in it || "videos" in it })
+        val reset = ConfigStamp.stamped(arranged, arranged, family, T + 1, "mum", "phone").config.sync.log.map { it.text }
+        assertEquals(listOf("reset the home screen's rows for Leo"), reset.takeLast(1))
+        assertEquals(1, reset.count { it.startsWith("reset") })
+    }
 }
