@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -174,7 +175,10 @@ internal fun <T> ReorderableColumn(
  * or long-pressed, it opens the moves as a menu; to a screen reader it offers
  * them as actions. The pointer block is keyed on the row's identity, index and
  * the list's size, or a drag begun after an earlier move would commit with
- * the index the row had before it.
+ * the index the row had before it. Its gesture coroutine outlives
+ * recompositions with the same keys (a tap starts it), so it reads every
+ * callback through rememberUpdatedState: a drop then commits against the
+ * list and the kid on screen now, not the ones there at the first touch.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -191,6 +195,10 @@ private fun ReorderHandle(
 ) {
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
+    val start by rememberUpdatedState(onDragStart)
+    val drag by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onDragEnd)
+    val cancel by rememberUpdatedState(onDragCancel)
     val moves = reorderMoves(index, count - 1)
     Box {
         Box(
@@ -211,11 +219,11 @@ private fun ReorderHandle(
                         onDragStart = {
                             menu = false
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onDragStart()
+                            start()
                         },
-                        onDragEnd = onDragEnd,
-                        onDragCancel = onDragCancel,
-                        onVerticalDrag = { change, dy -> change.consume(); onDrag(dy) }
+                        onDragEnd = { end() },
+                        onDragCancel = { cancel() },
+                        onVerticalDrag = { change, dy -> change.consume(); drag(dy) }
                     )
                 }
                 .combinedClickable(

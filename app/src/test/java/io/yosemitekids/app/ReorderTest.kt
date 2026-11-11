@@ -4,7 +4,10 @@ import io.yosemitekids.app.ui.dropIndex
 import io.yosemitekids.app.ui.moved
 import io.yosemitekids.app.ui.reorderMoves
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * The arithmetic under the parent editors' drag handle (Reorder.kt): where a
@@ -59,5 +62,25 @@ class ReorderTest {
         assertEquals(listOf("Move up" to 0, "Move down" to 2), reorderMoves(1, 3))
         assertEquals(listOf("Move to top" to 0, "Move up" to 2), reorderMoves(3, 3))
         assertEquals(emptyList<Pair<String, Int>>(), reorderMoves(0, 0))
+    }
+
+    /**
+     * A handle's drag coroutine starts at the first touch (a tap that opens
+     * the menu counts) and survives recompositions with the same keys, so a
+     * drop that called the lambdas captured then would save an old copy of the
+     * rows, for the kid who was selected then. Every gesture callback is read
+     * through rememberUpdatedState instead.
+     */
+    @Test
+    fun aDragCommitsThroughTheCallbacksOnScreenNow() {
+        val src = listOf(File("src/main/java/io/yosemitekids/app/ui/Reorder.kt"),
+            File("app/src/main/java/io/yosemitekids/app/ui/Reorder.kt")).first { it.exists() }.readText()
+        for (cb in listOf("onDragStart", "onDrag", "onDragEnd", "onDragCancel")) {
+            assertTrue("$cb read through rememberUpdatedState", src.contains("rememberUpdatedState($cb)"))
+        }
+        val block = src.substringAfter(".pointerInput(").substringBefore(".combinedClickable")
+        assertFalse(block.contains("onDragEnd = onDragEnd"))
+        assertFalse(block.contains("onDragCancel = onDragCancel"))
+        assertTrue(block.contains("end()"))
     }
 }
