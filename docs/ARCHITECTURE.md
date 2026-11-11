@@ -163,7 +163,7 @@ app/src/main/java/io/yosemitekids/app/
     │                         resolution, pairing flow, launches PlayerActivity
     ├── MainViewModel.kt      Home/channel/list state, refresh, LAN sync loops,
     │                         hold-menu actions, "Play on TV"
-    ├── HomeState.kt          Screen sealed interface + UiState
+    ├── HomeState.kt          Screen sealed interface + UiState, and the KidSurface each Screen draws (surfaceOf, emptyLineFor)
     ├── FormFactor.kt         Which of the two shapes this app takes. Almost every
     │                         layout decision downstream is really this one
     ├── ChannelShelves.kt     The ten-foot design unit in dp (tvUnits): 960/1280 of

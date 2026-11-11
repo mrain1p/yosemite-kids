@@ -1634,7 +1634,22 @@ the per-kid door on both faces and the parent PIN, 10.14); one two-phase code
 machine for `HubTokens` and `HubBrowsers`;
 `KidCap` read by `:app` instead of three private constants (and `SAVED_MAX`
 either applied or deleted); `KidSurface.emptyText` read by `:app`;
-`KidSurface.forTv()` wired into what builds the rail; `Pairing.kt` split
+`KidSurface.forTv()` wired into what builds the rail — **done** (93275ed and
+the commit carrying this note: `:app` reads `ROW_PREVIEW`, `HISTORY_MAX` and
+`YOU_PAGE_MAX`; `SAVED_MAX` is applied, as the `SavedListStore.MAX_ROWS` it
+always was, and a new `QUEUE_MAX` is `QueueStore.MAX_ITEMS`; every phone and
+TV empty screen says `emptyLineFor(screen)` over an exhaustive `surfaceOf`,
+and the browser's search note reads `empty{headline,hint}`; the rail draws
+`tvRailStops()`, the tabs and top-bar titles read surface titles; the
+uncalled `SettingsSurface.controlsFor` is gone; guard 111 fails a cap kept
+twice or unread, a retyped empty sentence, an uncalled manifest helper and an
+unknown surface id; deliberately left, the playlist caps differ per face —
+the phone's channel-page rows carry 60 (`PLAYLIST_ROW_VIDEOS`) and its strip
+30, the hub's rows 12, and the latest-upload `take(10)` is typed in place —
+because choosing one length changes the phone's channel page and its row
+counts, a product call; and typed surface titles remain in `ChannelShelves`,
+`HomeScreens`, `HomeShelves`, `PlaylistShelves` and the browser's tab labels,
+which other units are rewriting); `Pairing.kt` split
 along its seams with `LanServer.handle` as a route table — **done** (4f800a6
 and the commit carrying this note: seven files, moved byte for byte;
 `LanServer.Route` lists every route and whether it answers before the token,
@@ -1918,3 +1933,4 @@ fires: confirm the work is done, then delete the item and its row.
 | §10.3 a phone's identity is its TV credential | `!pairingStore.isApproved(reqToken)` | code |
 | §10.5 the hub screens its own catalogue | `Nothing in :hub calls it` | code |
 | §10.18 every face keeps what it does not model | `commit(ConfigJson.toJson(stamped.config)` | code |
+| §10.8 playlist caps per face | `private const val PLAYLIST_ROW_VIDEOS` | code |

@@ -313,6 +313,7 @@ HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
 REORDER=app/src/main/java/io/yosemitekids/app/ui/Reorder.kt
 RAIL=app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt
+YOUSCREEN=app/src/main/java/io/yosemitekids/app/ui/YouScreen.kt
 SCREEN=app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt
 CHANSHELF=app/src/main/java/io/yosemitekids/app/ui/ChannelShelves.kt
 WATCHSYNC=app/src/main/java/io/yosemitekids/app/data/WatchSync.kt
@@ -1196,6 +1197,26 @@ canary 104 "$TILES" \
   "a focused title that scrolls on its own" \
   "scrolls on its own" \
   'sed -i "\$a private val canaryMarquee = androidx.compose.ui.Modifier.basicMarquee()" "$TILES"'
+
+# A cap kept twice again: the You tab's own ROW_PREVIEW beside the manifest's,
+# the copy that could drift to a different shelf length with nobody noticing.
+canary 111 "$YOUSCREEN" \
+  "a KidSurface cap declared a second time in :app" \
+  "is declared again outside KidSurface" \
+  'sed -i "/^internal fun shelfIcon(/i private const val ROW_PREVIEW = 12" "$YOUSCREEN"'
+
+# An empty shelf that types its own sentence again instead of reading it.
+canary 111 "$YOUSCREEN" \
+  "an empty shelf that types the manifest's sentence by hand" \
+  "types a sentence of a KidSurface empty line" \
+  'sed -i "s/emptyLineFor(shelf.screen),/\"Nothing lined up. Hold a video and pick Add to Up next.\",/" "$YOUSCREEN"'
+
+# The rail drawing every stop again without asking the manifest which the
+# television draws: forTv is left with no caller.
+canary 111 "$RAIL" \
+  "a manifest helper nothing calls" \
+  "and nothing calls it" \
+  'sed -i "s/KidSurface.forTv()/KidSurface.surfaces/" "$RAIL"'
 
 echo
 if [ "$failed" -gt 0 ]; then

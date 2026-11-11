@@ -4694,6 +4694,104 @@ $tileName = [regex]::Match((Get-Content $stillTiles -Raw), '(?s)fun TileName\(.*
 if (-not $tileName) { Fail-Guard "$stillTiles no longer declares TileName; guard 104 is blind. It is the one way a tile names its subject." }
 if (-not $tileName.Contains("TextOverflow.Ellipsis")) { Fail-Guard "TileName in $stillTiles no longer ends a line that does not fit in an ellipsis." }
 
+# 111. A manifest is read, not just declared: its caps, its empty lines, its helpers.
+#     KidSurface declared caps the phone kept second copies of (ROW_PREVIEW,
+#     HISTORY_MAX, YOU_PAGE_MAX), empty lines the phone typed again in its own
+#     words, and a television list (forTv) and a surface lookup check nobody
+#     had wired. A declaration nobody reads is a promise with no keeper.
+#     (a) every `val NAME = KidCap("NAME", n, ...)` in KidSurface.kt is read
+#     as `KidSurface.NAME.value` by main code outside that file; (b) no other
+#     file declares a constant of the same name with a bare number; (c) a
+#     file that reads a cap does not also cut a list at that cap's bare number;
+#     (d) :app reads an empty line, and no code line of app/src/main or
+#     kid.html holds the gesture half of a declared emptyText; (e) every `fun`
+#     in KidSurface.kt and SettingsSurface.kt has a caller; (f) every literal
+#     id handed to `KidSurface.surface("id")` is a declared `id = "id",`.
+#     The same corpus and clauses as check.sh; .NET regex is case-sensitive,
+#     as grep is.
+$ks111 = "core/src/main/kotlin/io/yosemitekids/app/ui/KidSurface.kt"
+$ss111 = "core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt"
+$kp111 = "hub/src/main/resources/web/kid.html"
+$cmt111 = '^\s*(//|\*|/\*|<!--)'
+$root111 = (Get-Location).Path + "\"
+$list111 = New-Object System.Collections.Generic.List[string]
+foreach ($f in (Get-ChildItem -Path app/src/main, core/src/main, crawl/src/main, hub/src/main/kotlin -Recurse -File -Filter *.kt)) {
+    $rel = $f.FullName.Replace($root111, "").Replace("\", "/")
+    $n = 0
+    foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) {
+        $n++
+        if ($l -notmatch $cmt111) { $list111.Add("${rel}:${n}:$l") }
+    }
+}
+$corp111 = $list111.ToArray()
+if ($corp111.Count -eq 0) { Fail-Guard "guard 111 read no main Kotlin; it is blind." }
+# One line per element, "path:line:text", as grep -rn prints it; -cmatch over
+# the array is grep without a process per question.
+function Grep111([string]$pattern) { @($corp111 -cmatch $pattern) }
+$m111 = ""
+$ksRx = [regex]::Escape("${ks111}:")
+#    (a) (b) (c)
+$caps111 = @([System.IO.File]::ReadAllLines((Join-Path $root111 $ks111)) | Where-Object { $_ -cmatch '^\s*val [A-Z_]+ = KidCap\(' })
+if ($caps111.Count -eq 0) { Fail-Guard "guard 111 found no KidCap declared on one line in $ks111; it is blind." }
+foreach ($c in $caps111) {
+    $cm = [regex]::Match($c, '^\s*val ([A-Z_]+) = KidCap\("([A-Z_]*)", *([0-9]+),')
+    if (-not $cm.Success) {
+        $cn = [regex]::Match($c, 'val ([A-Z_]+)').Groups[1].Value
+        $m111 += "`n  $cn is not declared as val $cn = KidCap(`"$cn`", n, `"why`") on one line"
+        continue
+    }
+    $cn = $cm.Groups[1].Value; $cq = $cm.Groups[2].Value; $cv = $cm.Groups[3].Value
+    if ($cn -cne $cq) { $m111 += "`n  $cn is named `"$cq`" inside its KidCap" }
+    $readers = @(Grep111 ("^(?!$ksRx)[^\n]*" + [regex]::Escape("KidSurface.$cn.value")) | ForEach-Object { $_.Substring(0, $_.IndexOf(':')) } | Sort-Object -Unique)
+    if ($readers.Count -eq 0) { $m111 += "`n  KidSurface.$cn is declared and nothing reads it (KidSurface.$cn.value)" }
+    $again = @(Grep111 "^(?!$ksRx)[^\n]*val $cn( *: *Int)? *= *[0-9]")
+    if ($again.Count -gt 0) { $m111 += "`n  $cn is declared again outside KidSurface:`n$($again -join "`n")" }
+    foreach ($rf in $readers) {
+        $cut = @(Grep111 ("^" + [regex]::Escape("${rf}:") + "[0-9]+:[^\n]*\.take(Last)?\($cv\)"))
+        if ($cut.Count -gt 0) { $m111 += "`n  $rf reads KidSurface.$cn and also cuts at its bare number ${cv}:`n$($cut -join "`n")" }
+    }
+}
+#    (d)
+if ((Grep111 '^app/src/main/[^:\n]+:[0-9]+:[^\n]*(\.emptyText|emptyLineFor\()').Count -eq 0) {
+    $m111 += "`n  :app reads no KidSurface empty line (.emptyText or emptyLineFor)"
+}
+$lines111 = @([System.IO.File]::ReadAllLines((Join-Path $root111 $ks111)) | Where-Object { $_ -cmatch '^\s*emptyText = "[^"]*\. [^"]+",' } | ForEach-Object { [regex]::Match($_, 'emptyText = "([^"]*)",').Groups[1].Value })
+if ($lines111.Count -eq 0) { Fail-Guard "guard 111 found no two-sentence emptyText in $ks111; it is blind." }
+$appCorp111 = @(Grep111 '^app/src/main/')
+$page111 = [System.IO.File]::ReadAllLines((Join-Path $root111 $kp111))
+foreach ($l111 in $lines111) {
+    $h111 = $l111.Substring($l111.IndexOf(". ") + 2)
+    if (-not $h111) { continue }
+    $typed = @($appCorp111 -cmatch [regex]::Escape($h111))
+    for ($i = 0; $i -lt $page111.Count; $i++) {
+        if ($page111[$i].Contains($h111) -and $page111[$i] -notmatch $cmt111) { $typed += "${kp111}:$($i + 1):$($page111[$i])" }
+    }
+    if ($typed.Count -gt 0) { $m111 += "`n  types a sentence of a KidSurface empty line (`"$h111`") instead of reading it:`n$($typed -join "`n")" }
+}
+#    (e)
+foreach ($pair in @(@("KidSurface", $ks111), @("SettingsSurface", $ss111))) {
+    $obj = $pair[0]; $src = $pair[1]
+    $fns = @([System.IO.File]::ReadAllLines((Join-Path $root111 $src)) | Where-Object { $_ -notmatch $cmt111 } |
+        ForEach-Object { [regex]::Matches($_, '(^|\s)fun +([a-zA-Z_][a-zA-Z0-9_]*)\(') | ForEach-Object { $_.Groups[2].Value } } | Sort-Object -Unique)
+    if ($fns.Count -eq 0) { $m111 += "`n  guard 111 found no fun in $src; it is blind" }
+    $own = @(Grep111 ("^" + [regex]::Escape("${src}:")))
+    foreach ($fn in $fns) {
+        if ((Grep111 "$obj(\.$fn\(|::$fn([^a-zA-Z0-9_]|$))").Count -gt 0) { continue }
+        if (@($own | Where-Object { $_ -cnotmatch "fun +$fn\(" -and $_ -cmatch "(^|[^a-zA-Z0-9_.])$fn\(" }).Count -gt 0) { continue }
+        $m111 += "`n  $obj.$fn is declared and nothing calls it"
+    }
+}
+#    (f)
+$ids111 = @(Grep111 'KidSurface\.surface\("' | ForEach-Object { [regex]::Matches($_, 'KidSurface\.surface\("([^"]+)"\)') | ForEach-Object { $_.Groups[1].Value } } | Sort-Object -Unique)
+if ($ids111.Count -eq 0) { $m111 += "`n  guard 111 found no literal KidSurface.surface(`"id`") call; it is blind" }
+$ksText111 = [System.IO.File]::ReadAllText((Join-Path $root111 $ks111))
+foreach ($sid in $ids111) {
+    if (-not [regex]::IsMatch($ksText111, "(?m)^\s*id = `"$([regex]::Escape($sid))`",")) { $m111 += "`n  KidSurface.surface(`"$sid`") names no declared surface" }
+}
+if ($m111) {
+    Fail-Guard "a manifest is declared and not read:$m111`nRead KidSurface's caps as KidSurface.NAME.value, its empty lines through emptyLineFor or .emptyText, and delete a helper nothing calls."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

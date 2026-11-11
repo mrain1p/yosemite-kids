@@ -4288,6 +4288,95 @@ fi
 grep -q "TextOverflow.Ellipsis" <<<"$tilename" ||
   guard_fail "TileName in $stilltiles no longer ends a line that does not fit in an ellipsis."
 
+# 111. A manifest is read, not just declared: its caps, its empty lines, its helpers.
+#     KidSurface declared caps the phone kept second copies of (ROW_PREVIEW,
+#     HISTORY_MAX, YOU_PAGE_MAX), empty lines the phone typed again in its own
+#     words, and a television list (forTv) and a surface lookup check nobody
+#     had wired. A declaration nobody reads is a promise with no keeper.
+#     (a) every `val NAME = KidCap("NAME", n, ...)` in KidSurface.kt is read
+#     as `KidSurface.NAME.value` by main code outside that file; (b) no other
+#     file declares a constant of the same name with a bare number; (c) a
+#     file that reads a cap does not also cut a list at that cap's bare number
+#     (`.take(n)`, `.takeLast(n)`); (d) :app reads an empty line (`.emptyText`
+#     or `emptyLineFor(`), and no code line of app/src/main or kid.html holds
+#     the gesture half (after the first sentence) of a declared emptyText - the
+#     headline is skipped, because a parent screen may say "Nothing watched
+#     yet." on its own; a paraphrase is invisible to grep, which is what
+#     emptyLineFor and ScreenSurfaceTest are for; (e) every `fun` in
+#     KidSurface.kt and SettingsSurface.kt has a caller: `Obj.fn(` or `Obj::fn`
+#     in main code, or an unqualified call in its own file; (f) every literal
+#     id handed to `KidSurface.surface("id")` is a declared `id = "id",`.
+#     Code lines only, in app/src/main, core/src/main, crawl/src/main and
+#     hub/src/main/kotlin.
+ks111=core/src/main/kotlin/io/yosemitekids/app/ui/KidSurface.kt
+ss111=core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt
+kp111=hub/src/main/resources/web/kid.html
+cmt111='^[[:space:]]*(//|[*]|/[*]|<!--)'
+corp111=$(mktemp)
+grep -rnE --include=*.kt -v "$cmt111" app/src/main core/src/main crawl/src/main hub/src/main/kotlin >"$corp111" || true
+m111=""
+[ -s "$corp111" ] || guard_fail "guard 111 read no main Kotlin; it is blind."
+#    (a) (b) (c)
+caps111=$(grep -E '^[[:space:]]*val [A-Z_]+ = KidCap[(]' "$ks111" | sed -E 's/^[[:space:]]*val ([A-Z_]+) = KidCap[(]"([A-Z_]*)", *([0-9]+),.*/\1 \2 \3/' || true)
+[ -n "$caps111" ] || guard_fail "guard 111 found no KidCap declared on one line in $ks111; it is blind."
+while read -r cn cq cv; do
+  case "$cv" in ''|*[!0-9]*) m111="$m111
+  $cn is not declared as val $cn = KidCap(\"$cn\", n, \"why\") on one line"; continue ;; esac
+  [ "$cn" = "$cq" ] || m111="$m111
+  $cn is named \"$cq\" inside its KidCap"
+  readers=$(grep -F "KidSurface.$cn.value" "$corp111" | grep -vE "^$ks111:" | cut -d: -f1 | sort -u || true)
+  [ -n "$readers" ] || m111="$m111
+  KidSurface.$cn is declared and nothing reads it (KidSurface.$cn.value)"
+  again=$(grep -E "val $cn( *: *Int)? *= *[0-9]" "$corp111" | grep -vE "^$ks111:" || true)
+  [ -z "$again" ] || m111="$m111
+  $cn is declared again outside KidSurface:
+$again"
+  for rf in $readers; do
+    cut111=$(grep -E "^$rf:[0-9]+:.*[.]take(Last)?[(]$cv[)]" "$corp111" || true)
+    [ -z "$cut111" ] || m111="$m111
+  $rf reads KidSurface.$cn and also cuts at its bare number $cv:
+$cut111"
+  done
+done <<<"$caps111"
+#    (d)
+grep -qE '^app/src/main/[^:]+:[0-9]+:.*([.]emptyText|emptyLineFor[(])' "$corp111" || m111="$m111
+  :app reads no KidSurface empty line (.emptyText or emptyLineFor)"
+lines111=$(grep -E '^[[:space:]]*emptyText = "[^"]*[.] [^"]+",' "$ks111" | sed -E 's/^[[:space:]]*emptyText = "//; s/",.*$//' || true)
+[ -n "$lines111" ] || guard_fail "guard 111 found no two-sentence emptyText in $ks111; it is blind."
+while IFS= read -r l111; do
+  h111=${l111#*. }
+  [ -n "$h111" ] || continue
+  typed=$( { grep -E '^app/src/main/' "$corp111" | grep -F -- "$h111"; grep -nF -- "$h111" "$kp111" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*]|<!--)" | sed "s#^#$kp111:#"; } || true)
+  [ -z "$typed" ] || m111="$m111
+  types a sentence of a KidSurface empty line (\"$h111\") instead of reading it:
+$typed"
+done <<<"$lines111"
+#    (e)
+for pair in "KidSurface $ks111" "SettingsSurface $ss111"; do
+  obj=${pair%% *}; src=${pair#* }
+  fns=$(grep -vE "$cmt111" "$src" | grep -oE '(^|[[:space:]])fun +[a-zA-Z_][a-zA-Z0-9_]*[(]' | sed -E 's/.*fun +//; s/[(]$//' | sort -u || true)
+  [ -n "$fns" ] || m111="$m111
+  guard 111 found no fun in $src; it is blind"
+  for fn in $fns; do
+    grep -qE "$obj([.]$fn[(]|::$fn([^a-zA-Z0-9_]|$))" "$corp111" && continue
+    grep -E "^$src:" "$corp111" | grep -vE "fun +$fn[(]" | grep -qE "(^|[^a-zA-Z0-9_.])$fn[(]" && continue
+    m111="$m111
+  $obj.$fn is declared and nothing calls it"
+  done
+done
+#    (f)
+ids111=$(grep -oE "KidSurface[.]surface[(]${q}[^${q}]+${q}[)]" "$corp111" | sed -E "s/.*[(]${q}//; s/${q}[)]$//" | sort -u || true)
+[ -n "$ids111" ] || m111="$m111
+  guard 111 found no literal KidSurface.surface(\"id\") call; it is blind"
+for sid in $ids111; do
+  grep -qE "^[[:space:]]*id = ${q}$sid${q}," "$ks111" || m111="$m111
+  KidSurface.surface(\"$sid\") names no declared surface"
+done
+rm -f "$corp111"
+[ -z "$m111" ] ||
+  guard_fail "a manifest is declared and not read:$m111
+Read KidSurface's caps as KidSurface.NAME.value, its empty lines through emptyLineFor or .emptyText, and delete a helper nothing calls."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 
