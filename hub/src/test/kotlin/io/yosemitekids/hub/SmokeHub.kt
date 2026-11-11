@@ -9,6 +9,7 @@ import io.yosemitekids.app.data.Pin
 import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.SyncMeta
+import io.yosemitekids.app.data.Video
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
 import java.io.File
@@ -86,6 +87,10 @@ object SmokeHub {
         val index = ChannelIndex(File(dir, "search-index"))
         seedFamily(store, now)
         seedIndex(index)
+        // One video Ada finished, through the history's own write path, so the
+        // walk meets a finished card: dimmed, its length kept on the poster,
+        // and WATCHED beside its channel line as the app's tile draws it.
+        HubKidHistory(dir) { now }.save(KID_ADA, Video.watchUrl("share00000c"), 180_000L, 180_000L)
 
         // A real clock, not the seeded `now`: the countdown is the one thing
         // here that only means something if time passes. The seeded document

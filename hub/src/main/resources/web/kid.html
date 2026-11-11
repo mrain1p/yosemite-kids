@@ -359,6 +359,19 @@
     font-size: var(--yk-font-label-medium-size);
     line-height: var(--yk-font-label-medium-line);
   }
+  /* A video card's channel line, and the WATCHED tag beside it when the video
+     is finished - where the app's CardMetaRow draws it, in the watched colour,
+     mono and spaced, one line that ellipsizes the channel before the tag. */
+  .card .sub.video-line { display: flex; align-items: baseline; gap: var(--yk-tag-gap); }
+  .card .sub .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .sub .watched-tag {
+    flex: none;
+    color: var(--yk-watched);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 700;
+    letter-spacing: .14em;
+    font-size: var(--yk-font-label-small-size);
+  }
   .badge {
     position: absolute;
     right: var(--yk-badge-inset); bottom: var(--yk-badge-inset);
@@ -370,9 +383,6 @@
     line-height: var(--yk-font-label-small-line);
     font-weight: 700;
   }
-  /* The WATCHED tag takes the badge's place on a finished card, as it does on
-     the app's tile - the bar has nothing left to report. */
-  .badge.watched-tag { letter-spacing: .14em; }
   /* A favourite channel's heart, in the action colour on the scrim, as the
      phone's channel tile tints it. */
   .badge.fav { display: flex; color: var(--yk-action); }
@@ -1124,31 +1134,31 @@
     holdable(card, video);
     var poster = el("div", "poster");
     if (video.thumb) poster.appendChild(posterImg(video.thumb));
-    // A finished card wears the WATCHED tag where an unfinished one wears its
-    // length, and carries no bar: there is nothing left for it to report. Which
-    // is which comes from `finished` in the payload, never from a number
-    // compared here -- the threshold is KidHome.FINISHED_FRACTION and this page
-    // is not allowed to hold a second copy of it (guard 61).
-    if (video.finished) {
-      card.classList.add("watched");
-      poster.appendChild(el("span", "badge watched-tag", "WATCHED"));
-    } else {
-      var d = duration(video.seconds);
-      if (d) poster.appendChild(el("span", "badge", d));
-      if (video.progress > 0) {
-        var bar = el("div", "progress");
-        var fill = el("i");
-        fill.style.width = Math.round(Math.min(video.progress, 1) * 100) + "%";
-        bar.appendChild(fill);
-        poster.appendChild(bar);
-      }
+    // Every card keeps its length on the poster, as the app's tile does. A
+    // finished one dims, drops the bar (there is nothing left for it to
+    // report) and says WATCHED beside its channel line instead. Which is which
+    // comes from `finished` in the payload, never from a number compared here
+    // -- the threshold is KidHome.FINISHED_FRACTION and this page is not
+    // allowed to hold a second copy of it (guard 61).
+    var d = duration(video.seconds);
+    if (d) poster.appendChild(el("span", "badge", d));
+    if (video.finished) card.classList.add("watched");
+    if (!video.finished && video.progress > 0) {
+      var bar = el("div", "progress");
+      var fill = el("i");
+      fill.style.width = Math.round(Math.min(video.progress, 1) * 100) + "%";
+      bar.appendChild(fill);
+      poster.appendChild(bar);
     }
     card.appendChild(poster);
     var label = el("div", "label");
     label.appendChild(el("span", "title", video.title));
     // The hub composes the line ("Channel · 3 days ago", or the channel alone
     // when the parent's switch is off); older payloads carried only the name.
-    label.appendChild(el("span", "sub", video.meta || video.channel));
+    var sub = el("span", "sub video-line");
+    sub.appendChild(el("span", "meta", video.meta || video.channel));
+    if (video.finished) sub.appendChild(el("span", "watched-tag", "WATCHED"));
+    label.appendChild(sub);
     card.appendChild(label);
     card.onclick = function () { play(video); };
     if (big) card.classList.add("big");

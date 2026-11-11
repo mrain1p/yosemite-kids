@@ -587,6 +587,16 @@ canary 63 "$KIDPAGE" \
   "sets a breakpoint of its own" \
   'sed -i "/^<\/style>/i\  @media (min-width: 700px) { .grid { gap: 0; } }" "$KIDPAGE"'
 
+canary 63 "$KIDPAGE" \
+  "a role the stylesheet carries that the page never draws" \
+  "the page never draws it" \
+  'sed -i "s/var(--yk-watched)/var(--yk-on-surface-variant)/" "$KIDPAGE"'
+
+canary 63 "$GRID" \
+  "a finished card dimmed by a number of its own" \
+  "dimmed by a number of its own" \
+  'sed -i "s/cardDim(finished, focused)/if (finished \&\& !focused) 0.5f else 1f/" "$GRID"'
+
 canary 64 "$GRID" \
   "the grid forgetting whether the child scrolled" \
   "VideoGrid lost childScrolled" \

@@ -194,7 +194,10 @@ object KidHues {
     val ACTION = 0xFFE0533D.toInt()
     /** Time limits, blocked windows, the daily countdown. Never an action. */
     val TIME_WARNING = 0xFFD8A13A.toInt()
-    /** Finished. Also downloads that completed, which is the same "it's done". */
+    /**
+     * Finished. Also downloads that completed, which is the same "it's done".
+     * Every face draws the WATCHED tag beside the channel line in this colour.
+     */
     val WATCHED = 0xFF47B877.toInt()
     /** Offline, and the things that still work without a network. */
     val OFFLINE = 0xFF4A8B8D.toInt()
@@ -261,6 +264,22 @@ fun kidTokenRoles(background: Int): List<Pair<String, Int>> = listOf(
     // light scrim over a bright frame would fail exactly where it is needed.
     "artwork-scrim" to KidHues.ARTWORK_SCRIM,
     "on-artwork" to KidHues.ON_ARTWORK
+)
+
+/**
+ * The stylesheet roles only the app draws, each with the reason the page does
+ * not. Every other role in [kidTokenRoles] and [KidGeometry.roles] is drawn by
+ * kid.html, and guard 63(e) holds the two lists together: a role neither drawn
+ * nor named here is a number one face forgot, and a name here the page has
+ * started to draw is an excuse that no longer holds.
+ */
+val APP_ONLY_ROLES: Map<String, String> = mapOf(
+    "offline" to "the offline shelf's colour; a browser has no offline shelf " +
+        "(KidSurface.NOT_A_SURFACE Downloads)",
+    "meta-radius" to "the corner of the phone's channel line, a tap target that opens " +
+        "the channel; the page's card is one button, so its line is not a target and has no corner",
+    "avatar-size" to "the channel face beside a title; the page's card draws no face yet, " +
+        "being one button that plays; whether it should is ROADMAP 10.11's call"
 )
 
 // --- the two looks ----------------------------------------------------------
@@ -486,7 +505,8 @@ object KidGeometry {
      * Far enough that "seen it" reads at a glance, near enough that it is still
      * browsable — **kids rewatch**, which is why this is a dim and not a
      * removal. Expressed in percent because a CSS custom property cannot be a
-     * bare float and a guard that greps for `0.48` should find one spelling.
+     * bare float, and guard 63(f) greps for a literal finished dim: the app
+     * reads this through `cardDim`, the page through `--yk-watched-dim`.
      */
     const val WATCHED_DIM_PERCENT = 48
 
@@ -494,13 +514,22 @@ object KidGeometry {
     const val META_TOP = 8
     const val META_SIDE = 2
 
-    /** The channel face beside a title. Drawn size; the tap target around it is the platform's. */
+    /**
+     * The channel face beside a title. Drawn size; the tap target around it is
+     * the platform's. Only the app draws it yet ([APP_ONLY_ROLES] says why).
+     */
     const val AVATAR_SIZE = 34
 
     /** Between a card's title and the channel name under it. */
     const val SUB_GAP = 2
 
-    /** The meta line's own corner — it is a tap target for the channel. */
+    /** Between the channel line and the WATCHED tag beside it, on every face. */
+    const val TAG_GAP = 6
+
+    /**
+     * The meta line's own corner — it is a tap target for the channel. Only
+     * the app's line is a target ([APP_ONLY_ROLES] says why).
+     */
     const val META_RADIUS = 6
 
     /** A horizontally-scrolling shelf: the gap between cards, and a card's width. */
@@ -668,6 +697,7 @@ object KidGeometry {
         "meta-top" to META_TOP,
         "meta-side" to META_SIDE,
         "sub-gap" to SUB_GAP,
+        "tag-gap" to TAG_GAP,
         "meta-radius" to META_RADIUS,
         "avatar-size" to AVATAR_SIZE,
         "rail-gap" to RAIL_GAP,

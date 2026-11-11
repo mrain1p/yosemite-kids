@@ -300,9 +300,20 @@ for upper in $(grep -oE "^    [A-Z]+[(]" "$manifest" | tr -d " ([" ); do
   grep -q "HubPage[(]$q$lower$q" "$hubweb" || guard_fail "the phone has a $upper settings page and the hub serves none."
 done
 
-# Named, not counted: what is still missing should be readable.
+# Named, not counted: what is still missing should be readable. The id is the
+# last SettingsSection("id" at or above the Where.BOTH, false line. A parser
+# that names fewer groups than the raw count has gone blind, and fails.
 todo=$(grep -oE "Where[.]BOTH, false" "$manifest" | wc -l || true)
-[ "$todo" -eq 0 ] || echo "   settings groups still to reach the hub: $todo"
+todo_ids=$(awk '
+  /^[[:space:]]*(\/\/|\*|\/\*)/ { next }
+  match($0, /SettingsSection\("[a-z-]+"/) { last = substr($0, RSTART + 17, RLENGTH - 18) }
+  /Where[.]BOTH, false/ && last != "" { print last }
+' "$manifest")
+todo_named=$(printf "%s" "$todo_ids" | grep -c . || true)
+todo_names=$(printf "%s" "$todo_ids" | paste -sd, - | sed "s/,/, /g")
+[ "$todo_named" -ge "$todo" ] ||
+  guard_fail "guard 3 counts $todo settings groups still to reach the hub and can name only $todo_named; its parser no longer reads SettingsSection(\"id\" in $manifest."
+[ "$todo" -eq 0 ] || echo "   settings groups still to reach the hub: $todo_names"
 
 # 4. The reconcile stays runnable without a UI.
 #    It was lifted out of MainViewModel so a background worker could run it;
@@ -2302,6 +2313,75 @@ finished_copies=$(grep -rn "0\.98" --include=*.kt --include=*.html app/src/main 
 $finished_copies
 One number decides Keep watching, the feed, the dim, the resume and a channel's watched screen. Read the constant."
 
+
+#     (e) EVERY ROLE THE STYLESHEET CARRIES IS DRAWN, or says why not. A role
+#         in kidTokenRoles() or KidGeometry.roles() is drawn when kid.html
+#         reads it (`var(--yk-<role>` then `,` or `)`) or when KidTokensCss
+#         consumes its constant itself (`KidGeometry.<NAME>`). The rest are
+#         keys of DesignTokens' APP_ONLY_ROLES, each with its reason. The
+#         WATCHED tag sat unread for a year this way: the page drew its own
+#         white badge while the app drew the watched colour beside the line.
+#         An exemption the page has started to draw fails too, and so does one
+#         naming a role the stylesheet does not carry: an excuse outlives the
+#         thing it excused unless something reads it.
+grep -q "val APP_ONLY_ROLES" "$tokens" ||
+  guard_fail "APP_ONLY_ROLES is gone from $tokens; guard 63(e) cannot tell a role only the app draws from one the page forgot."
+role_pairs=$(awk '
+  /^fun kidTokenRoles\(/ { colour = 1 }
+  colour && /^\)/ { colour = 0 }
+  colour && match($0, /^    "[a-z-]+" to/) { r = substr($0, 6); sub(/".*/, "", r); print r " -" }
+  /^object KidGeometry/ { geo = 1 }
+  geo && /fun roles\(\)/ { inroles = 1 }
+  inroles && /^    \)/ { inroles = 0; geo = 0 }
+  inroles && match($0, /"[a-z-]+" to [A-Z_]+/) { s = substr($0, RSTART + 1, RLENGTH - 1); split(s, a, "\" to "); print a[1] " " a[2] }
+' "$tokens")
+app_only=$(awk '
+  /val APP_ONLY_ROLES/ { inside = 1; next }
+  inside && /^\)/ { inside = 0 }
+  inside && match($0, /^    "[a-z-]+" to/) { r = substr($0, 6); sub(/".*/, "", r); print r }
+' "$tokens")
+[ "$(printf "%s\n" "$role_pairs" | grep -c ' [A-Z_]*$' || true)" -gt 10 ] ||
+  guard_fail "guard 63(e) read no roles from kidTokenRoles() and KidGeometry.roles() in $tokens; it is blind."
+role_findings=""
+role_names=""
+while read -r role const; do
+  [ -n "$role" ] || continue
+  role_names="$role_names $role "
+  drawn=0
+  grep -qE "var\(--yk-$role[,)]" "$kidpage" && drawn=1
+  [ "$const" != "-" ] && grep -q "KidGeometry[.]$const\b" "$gen" && drawn=1
+  exempt=0
+  case "
+$app_only
+" in *"
+$role
+"*) exempt=1 ;; esac
+  if [ "$drawn" -eq 0 ] && [ "$exempt" -eq 0 ]; then
+    role_findings="$role_findings
+   --yk-$role: the page never draws it, and APP_ONLY_ROLES does not say why"
+  elif [ "$drawn" -eq 1 ] && [ "$exempt" -eq 1 ]; then
+    role_findings="$role_findings
+   --yk-$role: the page draws it now, so its APP_ONLY_ROLES entry is stale"
+  fi
+done <<ROLES
+$role_pairs
+ROLES
+for r in $app_only; do
+  case "$role_names" in *" $r "*) ;; *) role_findings="$role_findings
+   $r: an APP_ONLY_ROLES key the stylesheet does not carry" ;; esac
+done
+[ -z "$role_findings" ] ||
+  guard_fail "a stylesheet role and the page disagree:$role_findings
+Draw it in kid.html, or record in DesignTokens.APP_ONLY_ROLES why only the app draws it."
+#     (f) ONE FINISHED DIM. A finished card sits back by
+#         KidGeometry.WATCHED_DIM_PERCENT through cardDim, and nowhere by a
+#         number of its own: two tiles once dimmed by a literal 0.48f each,
+#         right only until the shared number moved.
+finished_dims=$(grep -rnE --include=*.kt "finished[^)]*\) *0[.][0-9]+f" app/src/main | grep -vE ":[0-9]+:[[:space:]]*(//|\*|/\*)" || true)
+[ -z "$finished_dims" ] ||
+  guard_fail "a finished card is dimmed by a number of its own:
+$finished_dims
+Read cardDim (KidGeometry.WATCHED_DIM_PERCENT), the one the browser's --yk-watched-dim is written from."
 
 # 64. The page does not move under the child's thumb.
 #     Reported twice by the family, and fixed twice in different places, which

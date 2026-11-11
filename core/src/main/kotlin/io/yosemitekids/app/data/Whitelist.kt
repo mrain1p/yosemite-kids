@@ -112,10 +112,13 @@ fun timeMultiplierLabel(percent: Int): String = when (percent) {
 
 const val CHANNEL_LAYOUT_NEWEST = "newest"
 const val CHANNEL_LAYOUT_POPULAR = "popular"
-const val CHANNEL_LAYOUT_PLAYLISTS = "playlists"
 
-/** Settings order; unknown values from a newer build fall back to newest. */
-val CHANNEL_LAYOUTS = listOf(CHANNEL_LAYOUT_NEWEST, CHANNEL_LAYOUT_POPULAR, CHANNEL_LAYOUT_PLAYLISTS)
+/**
+ * Settings order. Anything else reads as newest: a value from a newer build,
+ * and "playlists", the 0.8 "By playlist" layout 0.9.1 retired when every
+ * channel page got its Playlists strip (ConfigJson.fromJson).
+ */
+val CHANNEL_LAYOUTS = listOf(CHANNEL_LAYOUT_NEWEST, CHANNEL_LAYOUT_POPULAR)
 
 /**
  * Playback quality ceiling, in pixels of height; null = Auto, which picks
@@ -473,8 +476,8 @@ data class Whitelist(
     /**
      * How a channel's page is arranged for the kid — one of [CHANNEL_LAYOUTS]:
      * "newest" (the upload feed), "popular" (the same videos ordered by
-     * YouTube's view count, never shown), "playlists" (the channel's own
-     * playlists as rows, then everything). Family-wide; a parent setting.
+     * YouTube's view count, never shown). A value this build does not know
+     * reads as newest. Family-wide; a parent setting.
      */
     val channelLayout: String = CHANNEL_LAYOUT_NEWEST,
     /**

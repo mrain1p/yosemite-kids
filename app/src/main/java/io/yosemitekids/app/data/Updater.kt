@@ -65,7 +65,8 @@ class Updater(private val context: Context) {
             // clears itself on the first check after installing it. A failed
             // fetch never reaches here — the cached answer survives to retry.
             prefs.edit()
-                .putLong("last_check_at", System.currentTimeMillis())
+                // Written for a throttle autoCheck no longer has; nothing reads it.
+                .remove("last_check_at")
                 .putInt("manifest_code", code)
                 .putString("manifest_name", json.optString("versionName", code.toString()))
                 .putString("manifest_url", json.optString("apkUrl"))

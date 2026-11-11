@@ -275,8 +275,22 @@ foreach ($pg in $phonePages) {
     }
 }
 
+# Named, not counted: what is still missing should be readable. The id is the
+# last SettingsSection("id" at or above the Where.BOTH, false line. A parser
+# that names fewer groups than the raw count has gone blind, and fails.
 $todo = ([regex]::Matches($manifest, 'Where\.BOTH, false')).Count
-if ($todo -gt 0) { Write-Host "   settings groups still to reach the hub: $todo" }
+$todoNames = @()
+$last3 = $null
+foreach ($line in ($manifest -split "`n")) {
+    if ($line -cmatch '^\s*(//|\*|/\*)') { continue }
+    $m3 = [regex]::Match($line, 'SettingsSection\("([a-z-]+)"')
+    if ($m3.Success) { $last3 = $m3.Groups[1].Value }
+    if (($line -cmatch 'Where\.BOTH, false') -and $last3) { $todoNames += $last3 }
+}
+if ($todoNames.Count -lt $todo) {
+    Fail-Guard "guard 3 counts $todo settings groups still to reach the hub and can name only $($todoNames.Count); its parser no longer reads SettingsSection(`"id`" in SettingsSurface.kt."
+}
+if ($todo -gt 0) { Write-Host "   settings groups still to reach the hub: $($todoNames -join ', ')" }
 
 # 4. The reconcile stays runnable without a UI.
 #    It was lifted out of MainViewModel so a background worker could run it;
@@ -2598,6 +2612,72 @@ $(($finishedCopies | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join "`n
 One number decides Keep watching, the feed, the dim, the resume and a channel's watched screen. Read the constant."
 }
 
+
+#     (e) EVERY ROLE THE STYLESHEET CARRIES IS DRAWN, or says why not. A role
+#         in kidTokenRoles() or KidGeometry.roles() is drawn when kid.html
+#         reads it (`var(--yk-<role>` then `,` or `)`) or when KidTokensCss
+#         consumes its constant itself (`KidGeometry.<NAME>`). The rest are
+#         keys of DesignTokens' APP_ONLY_ROLES, each with its reason. The
+#         WATCHED tag sat unread for a year this way: the page drew its own
+#         white badge while the app drew the watched colour beside the line.
+#         An exemption the page has started to draw fails too, and so does one
+#         naming a role the stylesheet does not carry: an excuse outlives the
+#         thing it excused unless something reads it.
+if ($tokensText -cnotmatch 'val APP_ONLY_ROLES') {
+    Fail-Guard "APP_ONLY_ROLES is gone from $tokensFile; guard 63(e) cannot tell a role only the app draws from one the page forgot."
+}
+$rolePairs = @()
+$appOnly = @()
+$inColour = $false; $inGeo = $false; $inRoles = $false; $inAppOnly = $false
+foreach ($line in ($tokensText -split "`n")) {
+    if ($line -cmatch '^fun kidTokenRoles\(') { $inColour = $true }
+    if ($inColour -and ($line -cmatch '^\)')) { $inColour = $false }
+    if ($inColour -and ($line -cmatch '^    "([a-z-]+)" to')) { $rolePairs += ,@($Matches[1], '-') }
+    if ($line -cmatch '^object KidGeometry') { $inGeo = $true }
+    if ($inGeo -and ($line -cmatch 'fun roles\(\)')) { $inRoles = $true }
+    if ($inRoles -and ($line -cmatch '^    \)')) { $inRoles = $false; $inGeo = $false }
+    if ($inRoles -and ($line -cmatch '"([a-z-]+)" to ([A-Z_]+)')) { $rolePairs += ,@($Matches[1], $Matches[2]) }
+    if ($line -cmatch 'val APP_ONLY_ROLES') { $inAppOnly = $true; continue }
+    if ($inAppOnly -and ($line -cmatch '^\)')) { $inAppOnly = $false }
+    if ($inAppOnly -and ($line -cmatch '^    "([a-z-]+)" to')) { $appOnly += $Matches[1] }
+}
+if (@($rolePairs | Where-Object { $_[1] -ne '-' }).Count -le 10) {
+    Fail-Guard "guard 63(e) read no roles from kidTokenRoles() and KidGeometry.roles() in $tokensFile; it is blind."
+}
+$kidPageRaw = Get-Content $kidPagePath -Raw
+$roleFindings = @()
+foreach ($pair in $rolePairs) {
+    $role = $pair[0]; $const = $pair[1]
+    $drawn = ($kidPageRaw -cmatch ('var\(--yk-' + [regex]::Escape($role) + '[,)]'))
+    if (($const -ne '-') -and ($genText -cmatch ('KidGeometry\.' + $const + '\b'))) { $drawn = $true }
+    $exempt = ($appOnly -ccontains $role)
+    if ((-not $drawn) -and (-not $exempt)) {
+        $roleFindings += "   --yk-${role}: the page never draws it, and APP_ONLY_ROLES does not say why"
+    } elseif ($drawn -and $exempt) {
+        $roleFindings += "   --yk-${role}: the page draws it now, so its APP_ONLY_ROLES entry is stale"
+    }
+}
+$roleNames = @($rolePairs | ForEach-Object { $_[0] })
+foreach ($r in $appOnly) {
+    if ($roleNames -cnotcontains $r) { $roleFindings += "   ${r}: an APP_ONLY_ROLES key the stylesheet does not carry" }
+}
+if ($roleFindings.Count -gt 0) {
+    Fail-Guard "a stylesheet role and the page disagree:
+$($roleFindings -join "`n")
+Draw it in kid.html, or record in DesignTokens.APP_ONLY_ROLES why only the app draws it."
+}
+#     (f) ONE FINISHED DIM. A finished card sits back by
+#         KidGeometry.WATCHED_DIM_PERCENT through cardDim, and nowhere by a
+#         number of its own: two tiles once dimmed by a literal 0.48f each,
+#         right only until the shared number moved.
+$finishedDims = @(Get-ChildItem -Recurse -File -Include *.kt -Path app/src/main |
+    Select-String -CaseSensitive -Pattern 'finished[^)]*\) *0[.][0-9]+f' |
+    Where-Object { $_.Line -notmatch '^\s*(//|\*|/\*)' })
+if ($finishedDims.Count -gt 0) {
+    Fail-Guard "a finished card is dimmed by a number of its own:
+$(($finishedDims | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line)" }) -join "`n")
+Read cardDim (KidGeometry.WATCHED_DIM_PERCENT), the one the browser's --yk-watched-dim is written from."
+}
 
 # 64. The page does not move under the child's thumb.
 #     Reported twice by the family, and fixed twice in different places, which
