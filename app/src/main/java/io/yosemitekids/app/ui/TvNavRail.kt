@@ -97,12 +97,27 @@ internal val TV_RAIL_EXPANDED = TV_SAFE_H + tvUnits(182f)
  */
 internal val TV_RAIL_COLLAPSED = TV_SAFE_H + tvUnits(74f)
 
-/** The four places the rail goes. Search is the fourth; see [railStopFor]. */
-internal enum class RailStop(val label: String, val icon: ImageVector) {
-    Home("Home", YosemiteIcons.Home),
-    Channels("Channels", YosemiteIcons.Channels),
-    You("You", YosemiteIcons.Person),
-    Search("Search", YosemiteIcons.Search)
+/**
+ * The four places the rail goes. Search is the fourth; see [railStopFor].
+ * Each stop names its KidSurface, and its label is that surface's title, so
+ * the rail's words are the manifest's.
+ */
+internal enum class RailStop(val surfaceId: String, val icon: ImageVector) {
+    Home("home", YosemiteIcons.Home),
+    Channels("channels", YosemiteIcons.Channels),
+    You("you", YosemiteIcons.Person),
+    Search("search-page", YosemiteIcons.Search);
+
+    val label: String get() = KidSurface.surface(surfaceId).title
+}
+
+/**
+ * The stops the rail draws: those whose surface KidSurface.forTv() says the
+ * television draws, in RailStop order.
+ */
+internal fun tvRailStops(): List<RailStop> {
+    val tv = KidSurface.forTv().mapTo(HashSet()) { it.id }
+    return RailStop.entries.filter { it.surfaceId in tv }
 }
 
 /**
@@ -191,7 +206,7 @@ internal fun TvNavRail(
     ) {
         RailMark(kidName, expanded)
         Spacer(Modifier.height(tvUnits(22f)))
-        RailStop.entries.forEach { stop ->
+        tvRailStops().forEach { stop ->
             RailItem(
                 stop = stop,
                 selected = stop == current,

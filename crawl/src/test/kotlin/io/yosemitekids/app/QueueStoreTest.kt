@@ -1,5 +1,6 @@
 package io.yosemitekids.app
 
+import io.yosemitekids.app.ui.KidSurface
 import io.yosemitekids.app.data.QueueStore
 import io.yosemitekids.app.data.QueuedVideo
 import io.yosemitekids.app.data.Source
@@ -158,5 +159,11 @@ class QueueStoreTest {
         // One flat rate here would bill the cartoon at story prices (or vice
         // versa) — the money-accounting bug this helper exists to prevent.
         assertEquals(listOf(50, 150, 100), queuePercents(queue, channels))
+    }
+
+    @Test
+    fun `the queue's ceiling is the manifest's`() {
+        assertEquals(KidSurface.QUEUE_MAX.value, QueueStore.MAX_ITEMS)
+        assertEquals(50, QueueStore.MAX_ITEMS)
     }
 }

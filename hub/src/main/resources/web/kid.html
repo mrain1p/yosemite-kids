@@ -1699,9 +1699,11 @@
     });
     main.appendChild(chips);
     if (!result.videos.length) {
+      // The words are KidSurface's, split by the hub; the page sets them.
+      var empty = result.empty || {};
       var note = el("div", "note");
-      note.appendChild(el("strong", null, "Nothing found."));
-      note.appendChild(el("div", null, "Try another word."));
+      note.appendChild(el("strong", null, empty.headline || ""));
+      if (empty.hint) note.appendChild(el("div", null, empty.hint));
       main.appendChild(note);
     } else {
       var g = grid(result.videos);

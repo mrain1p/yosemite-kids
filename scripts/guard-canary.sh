@@ -1087,7 +1087,7 @@ canary 101 "$KIDPAGE" \
 canary 101 "$RAIL" \
   "the television borrowing a Material glyph the browser cannot draw" \
   "a Material icon on a kid-facing screen" \
-  'sed -i "s/Home(\"Home\", YosemiteIcons.Home),/Home(\"Home\", Icons.Filled.Home),/" "$RAIL"'
+  'sed -i "s/Home(\"home\", YosemiteIcons.Home),/Home(\"home\", Icons.Filled.Home),/" "$RAIL"'
 
 # The console's row handle masked by a name the set lacks: the mask is then
 # invalid, and the browser draws a solid square where the phone draws six dots.

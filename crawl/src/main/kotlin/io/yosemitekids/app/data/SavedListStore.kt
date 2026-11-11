@@ -1,5 +1,6 @@
 package io.yosemitekids.app.data
 
+import io.yosemitekids.app.ui.KidSurface
 import java.io.File
 
 /**
@@ -209,14 +210,15 @@ class SavedListStore(
         const val CHANNELS = "channels"
 
         /**
-         * Rows kept, and tombstones kept.
+         * Rows kept, and tombstones kept: KidSurface.SAVED_MAX, one number for
+         * the phone's files and the hub's per-kid copies.
          *
-         * Named because the hub holds the same lists for a browser and a cap
-         * applied on one face and not the other is a shelf that is silently a
-         * different length — the failure `KidSurface`'s cap list exists to
-         * make impossible.
+         * Read from the manifest because the hub holds the same lists for a
+         * browser, and a cap applied on one face and not the other is a shelf
+         * that is silently a different length — the failure `KidSurface`'s
+         * cap list exists to make impossible.
          */
-        const val MAX_ROWS = 200
+        val MAX_ROWS: Int = KidSurface.SAVED_MAX.value
 
         /**
          * The reserved row in the tombstone file that carries the floor.

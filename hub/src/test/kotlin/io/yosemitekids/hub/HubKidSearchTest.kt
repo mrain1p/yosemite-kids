@@ -7,6 +7,7 @@ import io.yosemitekids.app.data.SearchOrder
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.data.Whitelist
 import io.yosemitekids.app.data.WhitelistEntry
+import io.yosemitekids.app.ui.KidSurface
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -131,5 +132,19 @@ class HubKidSearchTest {
         assertTrue(watched.getBoolean("watched"))
         assertEquals(listOf("Apple juice", "Apple pie"), titles(watched.getJSONArray("videos")))
         assertEquals(2, watched.getInt("count"))
+    }
+
+    @Test
+    fun `a search that finds nothing carries the manifest's empty line`() {
+        val h = home()
+        val line = KidSurface.surface("search-results")
+        val none = h.search(leo, "zzqqxx")
+        assertEquals(0, none.getJSONArray("videos").length())
+        assertEquals(line.emptyHeadline, none.getJSONObject("empty").getString("headline"))
+        assertEquals(line.emptyHint, none.getJSONObject("empty").getString("hint"))
+        // A search with hits carries the same words, so the page decides nothing about when.
+        val some = h.search(leo, "apple")
+        assertTrue(some.getJSONArray("videos").length() > 0)
+        assertEquals(line.emptyHeadline, some.getJSONObject("empty").getString("headline"))
     }
 }

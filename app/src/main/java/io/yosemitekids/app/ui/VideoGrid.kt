@@ -76,12 +76,14 @@ internal fun QueueList(
     onMove: (VideoItem, Int) -> Unit,
     onRemove: (VideoItem) -> Unit,
     grabFocus: Boolean = false,
+    /** What an empty queue says: the manifest's line (emptyLineFor), never typed here. */
+    emptyText: String,
     formFactor: FormFactor = LocalFormFactor.current
 ) {
     if (videos.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                "Nothing lined up right now.\nHold any video and pick “Add to Up next”.",
+                emptyText,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -159,7 +161,9 @@ internal val TV_VIDEO_GRID_GAP = 20.dp
 internal fun VideoGrid(
     videos: List<VideoItem>,
     onPlay: (VideoItem) -> Unit,
-    emptyText: String = "Nothing here yet.",
+    emptyText: String = NOTHING_HERE_YET,
+    /** The picture above [emptyText]: 🔎 while videos are being checked, else the shelf. */
+    emptyGlyph: String = "🗂️",
     loadingMore: Boolean = false,
     watchlisted: Set<String> = emptySet(),
     onToggleWatchlist: ((VideoItem) -> Unit)? = null,
@@ -222,7 +226,7 @@ internal fun VideoGrid(
             // A picture first: an empty shelf with only a line of small text
             // looks like a loading screen that never finished.
             Text(
-                if (emptyText.startsWith("Checking")) "🔎" else "🗂️",
+                emptyGlyph,
                 fontSize = androidx.compose.ui.unit.TextUnit(56f, androidx.compose.ui.unit.TextUnitType.Sp)
             )
             Spacer(Modifier.height(12.dp))

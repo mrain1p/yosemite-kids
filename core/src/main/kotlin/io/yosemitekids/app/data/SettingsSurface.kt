@@ -1024,10 +1024,6 @@ object SettingsSurface {
     fun section(id: String) = sections.firstOrNull { it.id == id }
         ?: error("no settings group called \"$id\" — see SettingsSurface")
 
-    /** The controls of one group, or nothing if the group has none declared. */
-    fun controlsFor(groupId: String): List<SettingsControl> =
-        sections.firstOrNull { it.id == groupId }?.controls.orEmpty()
-
     /**
      * What the hub is expected to render: every control that is not
      * phone-only, in a group the hub is ready for. This is exactly the list

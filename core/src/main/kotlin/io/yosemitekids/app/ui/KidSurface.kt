@@ -86,10 +86,15 @@ enum class SurfaceKind {
  * A named number a surface is bounded by.
  *
  * Declared here because guard 61 forbids the browser page capping anything at
- * all, so every cap must be applied server-side by shared code. Naming it is
- * what lets a guard prove no face is holding a second copy — a cap in `:app`
- * that the hub does not read is a browser shelf that is silently a different
- * length, and nobody would report it as a bug.
+ * all, so every cap must be applied server-side by shared code. A cap in
+ * `:app` that the hub does not read is a browser shelf that is silently a
+ * different length, and nobody would report it as a bug.
+ *
+ * Guard 111 holds every face to it. Each cap is read as
+ * `KidSurface.NAME.value` by the code that applies it. No file declares a
+ * constant of the same name. A file that reads a cap does not also cut a list
+ * at its bare number. A cap nobody reads fails too. Declare each one on a
+ * single line, `val NAME = KidCap("NAME", n, "why")`: the guard reads that line.
  */
 data class KidCap(val name: String, val value: Int, val why: String)
 
@@ -160,7 +165,15 @@ data class KidSurfaceDef(
      * the composable.
      */
     val tvWhy: String = ""
-)
+) {
+    /** [emptyText]'s first sentence: what is not there. The browser sets it in bold. */
+    val emptyHeadline: String
+        get() = emptyText.indexOf(". ").let { if (it < 0) emptyText else emptyText.substring(0, it + 1) }
+
+    /** The rest of [emptyText]: the gesture that fills the surface. Blank for a one-sentence line. */
+    val emptyHint: String
+        get() = emptyText.indexOf(". ").let { if (it < 0) "" else emptyText.substring(it + 2) }
+}
 
 object KidSurface {
 
@@ -170,11 +183,19 @@ object KidSurface {
     /** The History screen's ceiling. */
     val HISTORY_MAX = KidCap("HISTORY_MAX", 120, "far past what a child scrolls, and a bound on the join")
 
-    /** A saved list's ceiling. */
+    /**
+     * What SavedListStore keeps of a saved list (Favorites, Watch later,
+     * hearted channels), newest first, on every face: the phone's files and
+     * the hub's per-kid copies alike. The You tab shows the newest
+     * [YOU_PAGE_MAX] of it.
+     */
     val SAVED_MAX = KidCap("SAVED_MAX", 200, "a list a child curates by hand; past this it is a feed")
 
     /** Rows one You-tab shelf holds once it is unfolded. */
     val YOU_PAGE_MAX = KidCap("YOU_PAGE_MAX", 60, "a shelf unfolded in place, not a second screen")
+
+    /** Up next's ceiling: QueueStore refuses an add past it, on the phone and on the hub alike. */
+    val QUEUE_MAX = KidCap("QUEUE_MAX", 50, "enough for any bedtime; small enough that playing the queue is never an all-day marathon")
 
     /**
      * The You tab's shelves, in the order it draws them.
@@ -338,7 +359,7 @@ object KidSurface {
         KidSurfaceDef(
             id = "search-results",
             title = "Search",
-            emptyText = "Nothing found. Try another word.",
+            emptyText = "Nothing with that name in your channels. Try another word.",
             kind = SurfaceKind.SCREEN,
             screen = "SearchResults",
             rules = listOf("SearchRank.rank", "SearchRank.terms", "ChannelIndex.search", "KidHome.channelAffinity", "KidFilter"),
@@ -427,7 +448,7 @@ object KidSurface {
             screen = "Watchlist",
             rules = listOf("SavedListStore.merge"),
             route = "/list",
-            caps = listOf(SAVED_MAX),
+            caps = listOf(SAVED_MAX, YOU_PAGE_MAX),
             webReady = true,
             why = "Travels on every face. A phone and a television trade it through WatchSync; " +
                 "the hub is a peer on the same wire (/watchstate, HubWatchState, WatchStateWire), " +
@@ -446,7 +467,7 @@ object KidSurface {
             screen = "WatchLater",
             rules = listOf("SavedListStore.merge"),
             route = "/list",
-            caps = listOf(SAVED_MAX),
+            caps = listOf(SAVED_MAX, YOU_PAGE_MAX),
             webReady = true,
             why = "Travels like favorites, on the same wire and through the same merge - see that entry."
         ),
@@ -459,6 +480,7 @@ object KidSurface {
             screen = "Queue",
             rules = listOf("QueueStore.moved"),
             route = "/list",
+            caps = listOf(QUEUE_MAX),
             webReady = true,
             why = "Device-local on BOTH faces, and here that is a design rather than a gap: a " +
                 "queue is tonight, on this screen. The phone has never synced it either."
@@ -588,6 +610,7 @@ object KidSurface {
         KidSurfaceDef(
             id = "watched-videos",
             title = "Watched",
+            emptyText = "Nothing watched here yet. Videos you watch to the end show up here.",
             kind = SurfaceKind.SCREEN,
             screen = "WatchedVideos",
             rules = listOf("KidHome.FINISHED_FRACTION", "orderByWatched"),
@@ -620,14 +643,19 @@ object KidSurface {
      *
      * Throws rather than returning null on purpose: the caller is about to draw
      * something, and a blank title on a child's screen is the failure this whole
-     * file exists to make impossible. Guard 62 checks every call site's id
-     * against this list, so the throw is a backstop and not the mechanism.
+     * file exists to make impossible. Guard 111(f) checks every literal id handed
+     * to it against this list, so the throw is a backstop and not the mechanism.
      */
     fun surface(id: String): KidSurfaceDef =
         byId[id] ?: error("no kid surface called \"$id\" — see KidSurface")
 
 
-    /** What the television draws. Everything the app draws, less what [KidSurfaceDef.onTv] rules out. */
+    /**
+     * What the television draws: everything the app draws, less what
+     * [KidSurfaceDef.onTv] rules out. TvNavRail draws a stop only for a
+     * surface in this list (tvRailStops), so onTv = false takes a destination
+     * off the rail here rather than in a composable.
+     */
     fun forTv(): List<KidSurfaceDef> =
         surfaces.filter { it.face != KidFace.WEB && it.onTv }
 }
