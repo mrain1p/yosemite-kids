@@ -1,6 +1,9 @@
 package io.yosemitekids.app
 
 import io.yosemitekids.app.data.BUDGET_SCOPE_SHARED
+import io.yosemitekids.app.data.CHANNEL_LAYOUTS
+import io.yosemitekids.app.data.CHANNEL_LAYOUT_NEWEST
+import io.yosemitekids.app.data.CHANNEL_LAYOUT_POPULAR
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.Limits
 import io.yosemitekids.app.data.Profile
@@ -386,5 +389,22 @@ class ConfigStoreJsonTest {
             ConfigJson.fingerprint(withKid(plain, windowed)),
             ConfigJson.fingerprint(withKid(plain, windowed.copy(budgetScope = BUDGET_SCOPE_SHARED)))
         )
+    }
+
+    @Test
+    fun `a retired playlists layout reads as newest and fingerprints as no layout`() {
+        val plain = ConfigJson.toJson(Whitelist(listOf(entry("UCa")), emptySet()))
+        assertFalse(plain.contains("channelLayout"))
+        val old = plain.trimEnd().removeSuffix("}") + ",\"channelLayout\":\"playlists\"}"
+        val parsed = ConfigJson.fromJson(old)
+        assertEquals(CHANNEL_LAYOUT_NEWEST, parsed.channelLayout)
+        assertFalse(ConfigJson.toJson(parsed).contains("channelLayout"))
+        assertEquals(ConfigJson.fingerprint(ConfigJson.fromJson(plain)), ConfigJson.fingerprint(parsed))
+
+        val popular = plain.trimEnd().removeSuffix("}") + ",\"channelLayout\":\"popular\"}"
+        val kept = ConfigJson.fromJson(popular)
+        assertEquals(CHANNEL_LAYOUT_POPULAR, kept.channelLayout)
+        assertEquals(CHANNEL_LAYOUT_POPULAR, ConfigJson.fromJson(ConfigJson.toJson(kept)).channelLayout)
+        assertEquals(listOf(CHANNEL_LAYOUT_NEWEST, CHANNEL_LAYOUT_POPULAR), CHANNEL_LAYOUTS)
     }
 }

@@ -1,6 +1,6 @@
 package io.yosemitekids.app.ui
 
-/**
+/*
  * What is left of the home's shelf model on Android.
  *
  * The model itself — [HomeShelf], [HOME_SHELVES], [homeSections],

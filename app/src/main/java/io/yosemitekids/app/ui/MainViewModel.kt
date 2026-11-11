@@ -17,16 +17,18 @@ private const val SEARCH_SCREEN_BATCH = 50
 /** Home feed: this many newest per channel, interleaved, capped overall. */
 private const val FEED_PER_CHANNEL = KidHome.FEED_PER_CHANNEL
 private const val FEED_MAX = KidHome.FEED_MAX
-/** History shelf: the most recent this many watches. */
-private const val HISTORY_MAX = 120
 /** The TV home row is a glance, not the shelf. Shared, so the browser's is the same glance. */
 private const val HISTORY_ROW_MAX = KidHome.HISTORY_ROW_MAX
 /** "More like what you watch" is one row, not a second feed. */
 private const val SUGGEST_ROW_MAX = KidHome.SUGGEST_ROW_MAX
 /** Playlists shown in a channel page row. */
 private const val PLAYLIST_ROW_MAX = 30
-/** Videos a You shelf carries (its row shows the first dozen; "See all" unfolds the rest in place). */
-private const val YOU_PAGE_MAX = 60
+/**
+ * Videos one parent-picked playlist row on a channel page carries. The hub's
+ * rows stop at 12 (HubKidHome.PLAYLIST_ROW_VIDEOS); one length for both is
+ * ROADMAP 10.8's open playlist-caps item.
+ */
+private const val PLAYLIST_ROW_VIDEOS = 60
 /** Parent-picked playlist rows fetched per channel visit (each is one page request when uncached). */
 private const val PLAYLIST_SHELVES_MAX = 3
 /** A parent-added home row (HomeRowKind) is a shelf's worth, like the browser's. */
@@ -66,7 +68,7 @@ class MainViewModel(
     private val history: WatchHistoryStore,
     private val sourceCache: SourceCache,
     private val videoCache: VideoCache,
-    /** Per-channel playlist listings for the "By playlist" layout; null in tests. */
+    /** Per-channel playlist listings for the channel page's Playlists strip and rows; null in tests. */
     private val playlistsCache: ChannelPlaylistsCache? = null,
     private val usage: UsageStore,
     private val sessionGuard: SessionGuard,
@@ -911,7 +913,6 @@ class MainViewModel(
         }
     }
 
-    /** Update home-screen tiles without ever disturbing the screen the kid is on. */
     /** Playlist rows whose first page this session already asked YouTube for, so a row never fetches twice. */
     private val requestedPlaylistRows = HashSet<String>()
 
@@ -1090,7 +1091,7 @@ class MainViewModel(
             .filter(f::passes)
             .map { VideoItem(it, history.progress(it.url)?.fraction) }
         val known = sources.flatMap { videoCache.load(it.id) } + watchlistStore.load() + watchLaterStore.load()
-        val historyRow = historyItems(history.all(), known, YOU_PAGE_MAX)
+        val historyRow = historyItems(history.all(), known, KidSurface.YOU_PAGE_MAX.value)
             .filter { f.passes(it.video) }
         // The four shelves, their words, their glyphs and their ORDER come
         // from KidSurface - the manifest whose whole KDoc is that a shelf
@@ -1099,9 +1100,9 @@ class MainViewModel(
         // hand, which is how a shelf renamed in :core would have kept its old
         // name here and only here. Guard 62 now requires :app to call it.
         fun itemsFor(id: String): List<VideoItem> = when (id) {
-            "favorites" -> annotate(watchlistStore.load()).take(YOU_PAGE_MAX)
-            "watch-later" -> annotate(watchLaterStore.load()).take(YOU_PAGE_MAX)
-            "up-next" -> annotate(queueStore.load()).take(YOU_PAGE_MAX)
+            "favorites" -> annotate(watchlistStore.load()).take(KidSurface.YOU_PAGE_MAX.value)
+            "watch-later" -> annotate(watchLaterStore.load()).take(KidSurface.YOU_PAGE_MAX.value)
+            "up-next" -> annotate(queueStore.load()).take(KidSurface.YOU_PAGE_MAX.value)
             "history" -> historyRow
             else -> emptyList()
         }
@@ -1128,7 +1129,7 @@ class MainViewModel(
             YouShelf(
                 Screen.Downloads, "download", "Downloads",
                 (downloadsInFlight() + visibleDownloads())
-                    .map { VideoItem(it, history.progress(it.url)?.fraction) }.take(YOU_PAGE_MAX)
+                    .map { VideoItem(it, history.progress(it.url)?.fraction) }.take(KidSurface.YOU_PAGE_MAX.value)
             )
         // The four shelves are always there, empty or not — the page has one
         // shape, and an empty row says what would fill it. Downloads only
@@ -1849,7 +1850,7 @@ class MainViewModel(
                 val known = sources.flatMap { videoCache.load(it.id) } +
                     watchlistStore.load() + watchLaterStore.load()
                 val f = kidFilter()
-                historyItems(history.all(), known, HISTORY_MAX).filter { f.passes(it.video) }
+                historyItems(history.all(), known, KidSurface.HISTORY_MAX.value).filter { f.passes(it.video) }
             }
             // The kid may have moved on while the caches were read.
             if (_state.value.screen != Screen.History) return@launch
@@ -2210,7 +2211,7 @@ class MainViewModel(
                     .filter(reach::keeps)
                     .map { VideoItem(it, history.progress(it.url)?.fraction) }
                     .filter { !it.isFinished() }
-                    .take(YOU_PAGE_MAX)
+                    .take(PLAYLIST_ROW_VIDEOS)
                     .toList()
             }
             if (items.isEmpty() || !stillHere()) continue
@@ -2752,10 +2753,10 @@ class MainViewModel(
         // with the app closed, so no in-app loop here.
     }
 
-    /** Shows the kid one transient line, replacing any previous one. */
     /** A screen's own transient line (voice search unavailable, and the like). */
     fun showNoticeExternal(text: String) = showNotice(text)
 
+    /** Shows the kid one transient line, replacing any previous one. */
     private fun showNotice(text: String) {
         noticeJob?.cancel()
         _state.value = _state.value.copy(notice = text)

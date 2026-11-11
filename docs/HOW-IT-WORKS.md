@@ -772,7 +772,8 @@ download no source holds stays, as a sideloaded file does.
 | Skip sponsors | yes | no, and declared: SponsorBlock is a host neither the hub nor the page may reach (guard 7) |
 | Suggestions pool | the video caches | whole index (the only place a back catalogue is reachable) |
 | History cap | 60 on the tab, 120 on See all | 60 unfolded in place |
-| Empty-state sentences | hard-coded in `YouScreen`/`YosemiteScreen` | `KidSurface.emptyText` |
+| Empty-state sentences | `KidSurface.emptyText` through `emptyLineFor(screen)` (guard 111), on the phone and the TV alike | `KidSurface.emptyText` through `/kid/you` and `/kid/search` (`empty{headline,hint}`) |
+| A finished card | dimmed by `cardDim` (`KidGeometry.WATCHED_DIM_PERCENT`) unless focused; its length stays on the poster, the red bar goes, and WATCHED in the watched colour sits beside the channel line (`CardMetaRow`) | the same: `--yk-watched-dim` unless hovered, the duration kept, no bar, WATCHED in `--yk-watched` beside the channel line, `TAG_GAP` from it. Guard 63(e) holds every stylesheet role to being drawn here or named in `APP_ONLY_ROLES` with its reason, 63(f) the dim to one number |
 | Countdown words | `KidWords.timeLeft` over the rule that binds (`bindingRemaining`): the pill and the expanded rail card stack "15 min" over "this sitting", the collapsed rail "15" over "min", the player's card says "2 min this sitting"; minutes, never hours, seconds in the last minute | the same words from the hub's `pill` (the stop's `ClockWords`, whole), drawn as the phone's two-line chip from the same `KidGeometry` numbers; hidden while a rule refuses, as on the phone |
 | A resting page (a break, bedtime, the day done, a pause) | `KidState` from `SessionGuard.kidState` (`KidState.of` over the refusal code): `RestBanner`, a neutral card with the state's icon from `IconSet`; video cards dimmed to `WATCHED_DIM_PERCENT` (`cardDim`); the hero's and the channel row's ▶ hidden; channel tiles and the hero lit; the view model wakes the page when it lifts | the same state from the hub (`KidState.of` in `HubKidHome.clockJson`) as `block` with `icon` and `untilSeconds`: the same card from the same `KidGeometry` numbers, the icon as a `--yk-icon-*` mask, `main.rest` dimming the videos, a timer that wakes the page when it lifts |
 | A pinned card's ▶ | the circle plays the channel's newest video this kid has not finished, else its newest (`KidHome.newestToPlay`, `UiState.pinnedNewest`), and the art opens the channel; holding it opens the channel's hold menu led by "See all of …". On the TV, OK on the card plays and holding OK opens that menu. Hidden while resting | the play disc plays the hub's `pin.play`, the same rule's answer; the card opens the channel; no hold (a pin's heart is on its channel tile). Hidden while resting |
@@ -1000,8 +1001,8 @@ this is the table nobody had.
 | One device, the phone is the kid's too | everything local | never elects a master, so the deep crawl never runs; search covers browsed depth only; nothing to sync with |
 | Phone(s) + TVs, no hub | push and pull, grants, the ledger relayed by the phone, co-parents meeting on a TV | convergence while nobody is home; the browser face; the five-slot rollback ring; the diagnostics drain; playlists in any browser |
 | Phone(s) + TVs + hub, Android parents | everything | — (the browser's few deliberate rule differences, §7: no device pause, no sound-only window, a stricter minimum length; the catalogue is screened at 30 a quarter hour by a phone that opted in) |
-| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face; names the home zone (the console's banner and Kids page) | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser; the console says how many videos wait for a phone, and each channel how many of its own are waiting for a verdict, and the hub's own screener is designed, not built); a household with no Android device at all never arms the hub, so it has no index either |
-| Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock; Favorites, Watch later and hearted channels that reach the TV through the hub (`/watchstate`) | per-device pause; Up next and recent searches stay on the iPad. AirPlay covers the television |
+| Hub + an iPhone parent (console is the only admin surface) | the console and the browser face; names the home zone (the console's banner and Kids page); the console by decision rather than as a stopgap, since no native Apple app is planned (`OPEN-QUESTIONS.md` §3) | no grant is ever tombstoned; no restyle is ever adopted; **no verdict is ever minted** (screening on means an empty browser; the console says how many videos wait for a phone, and each channel how many of its own are waiting for a verdict, and the hub's own screener is designed, not built); a household with no Android device at all never arms the hub, so it has no index either |
+| Apple child devices (iPad as a PWA) | the kid page, Guided Access as the lock; Favorites, Watch later and hearted channels that reach the TV through the hub (`/watchstate`); decided as the Apple answer, no native app (`OPEN-QUESTIONS.md` §3) | per-device pause; Up next and recent searches stay on the iPad. AirPlay covers the television |
 
 ---
 
@@ -1173,7 +1174,10 @@ Each is designed in `ROADMAP.md` §10; this is the index.
   answers to a guessable secret are `GuessLock`'s), the two short codes are
   one machine, `CodeBook` (guard 110), "fifteen minutes" is written once, in `SyncCadence`
   (guard 106), every store writes through `AtomicWrite` (guard 107), and the
-  two config stores share one core, `ConfigFile` (guard 108). → §10.8,
-  whose first half is done
+  two config stores share one core, `ConfigFile` (guard 108); every face
+  reads the caps, empty lines and titles `KidSurface` declares (guard 111),
+  and a KDoc sits on what it describes (guard 112). What is left is the
+  playlist caps, which still differ per face. → §10.8, which is done and
+  names that as what it left
 - A peer older than the newest field in use drops it on its next local write;
   the hub's case is now seen on both faces, not cured. → §10.18

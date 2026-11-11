@@ -191,20 +191,6 @@ class HubStream(
         return resolved
     }
 
-    /**
-     * Copy [start]..[endInclusive] of [url] into [out], in
-     * [StreamChunker.CHUNK_BYTES] pieces, asking [gate] before every one.
-     *
-     * **The gate is asked on every chunk, not just the first, and that is the
-     * point of proxying.** A parent blocking a video, a pause, or a budget
-     * reaching zero has to stop playback that is already running — otherwise
-     * the rules only apply to videos a child has not started yet, which is the
-     * opposite of what a parent asked for. A redirect could never do this.
-     *
-     * Returns the number of bytes written, which is short of the span exactly
-     * when the gate closed mid-video.
-     */
-
     // --- HD: the DASH manifest and its renditions --------------------------
 
     /** A video's DASH-capable renditions, held as the muxed URL is held. */
@@ -269,7 +255,19 @@ class HubStream(
         return set
     }
 
-
+    /**
+     * Copy [start]..[endInclusive] of [url] into [out], in
+     * [StreamChunker.CHUNK_BYTES] pieces, asking [gate] before every one.
+     *
+     * **The gate is asked on every chunk, not just the first, and that is the
+     * point of proxying.** A parent blocking a video, a pause, or a budget
+     * reaching zero has to stop playback that is already running — otherwise
+     * the rules only apply to videos a child has not started yet, which is the
+     * opposite of what a parent asked for. A redirect could never do this.
+     *
+     * Returns the number of bytes written, which is short of the span exactly
+     * when the gate closed mid-video.
+     */
     fun pump(
         out: OutputStream,
         url: String,

@@ -18,8 +18,7 @@ object ConfigJson {
         /**
          * Short content hash of what actually matters (channels, blocks, rules) —
          * two devices with equal fingerprints are provably in sync.
-         */
-        /**
+         *
          * [includeSecrets] false substitutes an empty API key, giving the
          * fingerprint a peer that deliberately holds no secrets would compute.
          *

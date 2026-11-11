@@ -12,7 +12,7 @@ import io.yosemitekids.app.data.VIDEO_FILTER_POPULAR
 import io.yosemitekids.app.data.VIDEO_FILTER_RANDOM
 import io.yosemitekids.app.data.Video
 
-/**
+/*
  * What order things come in — the sorts behind every chip a kid can press.
  *
  * **In `:crawl` because the browser has the same chips.** These are typed on

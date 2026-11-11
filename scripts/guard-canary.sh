@@ -316,6 +316,7 @@ HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
 REORDER=app/src/main/java/io/yosemitekids/app/ui/Reorder.kt
 RAIL=app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt
+YOUSCREEN=app/src/main/java/io/yosemitekids/app/ui/YouScreen.kt
 SCREEN=app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt
 CHANSHELF=app/src/main/java/io/yosemitekids/app/ui/ChannelShelves.kt
 WATCHSYNC=app/src/main/java/io/yosemitekids/app/data/WatchSync.kt
@@ -619,6 +620,16 @@ canary 63 "$KIDPAGE" \
   "a breakpoint written in the page" \
   "sets a breakpoint of its own" \
   'sed -i "/^<\/style>/i\  @media (min-width: 700px) { .grid { gap: 0; } }" "$KIDPAGE"'
+
+canary 63 "$KIDPAGE" \
+  "a role the stylesheet carries that the page never draws" \
+  "the page never draws it" \
+  'sed -i "s/var(--yk-watched)/var(--yk-on-surface-variant)/" "$KIDPAGE"'
+
+canary 63 "$GRID" \
+  "a finished card dimmed by a number of its own" \
+  "dimmed by a number of its own" \
+  'sed -i "s/cardDim(finished, focused)/if (finished \&\& !focused) 0.5f else 1f/" "$GRID"'
 
 canary 64 "$GRID" \
   "the grid forgetting whether the child scrolled" \
@@ -1121,7 +1132,7 @@ canary 101 "$KIDPAGE" \
 canary 101 "$RAIL" \
   "the television borrowing a Material glyph the browser cannot draw" \
   "a Material icon on a kid-facing screen" \
-  'sed -i "s/Home(\"Home\", YosemiteIcons.Home),/Home(\"Home\", Icons.Filled.Home),/" "$RAIL"'
+  'sed -i "s/Home(\"home\", YosemiteIcons.Home),/Home(\"home\", Icons.Filled.Home),/" "$RAIL"'
 
 # The console's row handle masked by a name the set lacks: the mask is then
 # invalid, and the browser draws a solid square where the phone draws six dots.
@@ -1244,6 +1255,33 @@ canary 110 "$HUBBROWSERS" \
   "a tablet's claim code burning tries by hand again" \
   "spells the code machine's try count" \
   'sed -i "/fun pending(now: Long)/i\    private val canaryTries = \"tries\"" "$HUBBROWSERS"'
+
+# A cap kept twice again: the You tab's own ROW_PREVIEW beside the manifest's,
+# the copy that could drift to a different shelf length with nobody noticing.
+canary 111 "$YOUSCREEN" \
+  "a KidSurface cap declared a second time in :app" \
+  "is declared again outside KidSurface" \
+  'sed -i "/^internal fun shelfIcon(/i private const val ROW_PREVIEW = 12" "$YOUSCREEN"'
+
+# An empty shelf that types its own sentence again instead of reading it.
+canary 111 "$YOUSCREEN" \
+  "an empty shelf that types the manifest's sentence by hand" \
+  "types a sentence of a KidSurface empty line" \
+  'sed -i "s/emptyLineFor(shelf.screen),/\"Nothing lined up. Hold a video and pick Add to Up next.\",/" "$YOUSCREEN"'
+
+# The rail drawing every stop again without asking the manifest which the
+# television draws: forTv is left with no caller.
+canary 111 "$RAIL" \
+  "a manifest helper nothing calls" \
+  "and nothing calls it" \
+  'sed -i "s/KidSurface.forTv()/KidSurface.surfaces/" "$RAIL"'
+
+# A KDoc left behind when the declaration it described went, stacked on the
+# next one's: guard 112 must name it.
+canary 112 "$KIDSURF" \
+  "a KDoc stacked on another" \
+  "sit on no declaration" \
+  'sed -i "/^    \/\*\* Rows a shelf previews before/i\    /** canary: the declaration this described has gone. */" "$KIDSURF"'
 
 echo
 if [ "$failed" -gt 0 ]; then

@@ -1,6 +1,6 @@
 package io.yosemitekids.app.data
 
-/**
+/*
  * The vocabulary of a kid's chip choices — how channels are sorted and how a
  * video list is ordered.
  *

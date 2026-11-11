@@ -133,12 +133,15 @@ private fun FriendlyError(detail: String?, onRetry: () -> Unit) {
 /**
  * The phone's bottom tabs: Home, Channels, You — three places. Search is a
  * task, not a place, so it lives as an icon in every header instead. "You"
- * wears the kid's own avatar.
+ * wears the kid's own avatar. The words are the manifest's: each tab names
+ * its KidSurface, and its label is that surface's title.
  */
-private enum class Tab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Home("Home", YosemiteIcons.Home),
-    Channels("Channels", YosemiteIcons.Channels),
-    You("You", YosemiteIcons.Person)
+private enum class Tab(val surfaceId: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Home("home", YosemiteIcons.Home),
+    Channels("channels", YosemiteIcons.Channels),
+    You("you", YosemiteIcons.Person);
+
+    val label: String get() = KidSurface.surface(surfaceId).title
 }
 
 private fun tabFor(screen: Screen): Tab? = when (screen) {
@@ -474,11 +477,11 @@ fun YosemiteScreen(
                                 extras = if (!isTv) null else {
                                     {
                                         YosemiteChip(
-                                            "You", selected = false,
+                                            KidSurface.surface("you").title, selected = false,
                                             icon = YosemiteIcons.Person, onClick = vm::openYou
                                         )
                                         if (s.queued.isNotEmpty()) YosemiteChip(
-                                            "Up next", selected = false,
+                                            KidSurface.surface("up-next").title, selected = false,
                                             icon = YosemiteIcons.UpNext, onClick = vm::openQueue
                                         )
                                     }
@@ -649,16 +652,16 @@ fun YosemiteScreen(
                     val channelOpening = remember(s.screen) { FocusRequester() }
                     val title = when (val sc = s.screen) {
                         is Screen.You -> ""
-                        is Screen.Playlists -> "Playlists"
-                        is Screen.ChannelVideos -> if (hasChannelBlock) "Channels" else sc.source.name
-                        is Screen.WatchedVideos -> "Watched · ${sc.source.name}"
-                        is Screen.History -> "History"
-                        is Screen.Surprise -> "Surprise me"
-                        is Screen.Watchlist -> "Favorites"
-                        is Screen.WatchLater -> "Watch later"
+                        // The words are the manifest's titles (surfaceOf).
+                        is Screen.Playlists, is Screen.History, is Screen.Surprise,
+                        is Screen.Watchlist, is Screen.WatchLater, is Screen.Queue ->
+                            surfaceOf(sc)?.title.orEmpty()
+                        is Screen.ChannelVideos ->
+                            if (hasChannelBlock) KidSurface.surface("channels").title else sc.source.name
+                        is Screen.WatchedVideos -> "${surfaceOf(sc)?.title.orEmpty()} · ${sc.source.name}"
+                        // Not a surface (KidSurface.NOT_A_SURFACE), so no manifest title.
                         is Screen.Downloads -> "Downloads"
-                        is Screen.Queue -> "Up next"
-                        is Screen.SearchResults -> if (phone) "Search" else "“${sc.query}”"
+                        is Screen.SearchResults -> if (phone) surfaceOf(sc)?.title.orEmpty() else "“${sc.query}”"
                         else -> ""
                     }
                     val titleIcon = when (s.screen) {
@@ -824,7 +827,8 @@ fun YosemiteScreen(
                             onPlayFrom = onPlayQueue,
                             onMove = vm::moveQueue,
                             onRemove = vm::removeFromQueue,
-                            grabFocus = isTv
+                            grabFocus = isTv,
+                            emptyText = emptyLineFor(Screen.Queue)
                         )
                     } else {
                     VideoGrid(
@@ -840,17 +844,11 @@ fun YosemiteScreen(
                             s.held > 0 ->
                                 "A grown-up is checking these ${s.held} video(s).\n" +
                                     "They'll appear once a parent says OK on their phone."
-                            s.screen is Screen.History ->
-                                "Nothing watched yet.\nWhatever you watch shows up here."
-                            s.screen is Screen.WatchedVideos ->
-                                "Nothing watched here yet."
-                            // The You tab's words for the same empty shelf, from
-                            // the one declaration both read (KidSurface).
-                            s.screen is Screen.Watchlist -> KidSurface.surface("favorites").emptyText
-                            s.screen is Screen.SearchResults ->
-                                "Nothing with that name in your channels.\nTry another word!"
-                            else -> "Nothing here yet."
+                            // Every other empty screen says the manifest's line,
+                            // the one sentence every face reads (KidSurface).
+                            else -> emptyLineFor(s.screen)
                         },
+                        emptyGlyph = if (sp != null) "🔎" else "🗂️",
                         loadingMore = s.loadingMore,
                         watchlisted = s.watchlisted,
                         onToggleWatchlist = vm::toggleWatchlist,

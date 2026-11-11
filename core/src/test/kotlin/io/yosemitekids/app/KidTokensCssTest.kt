@@ -1,5 +1,6 @@
 package io.yosemitekids.app
 
+import io.yosemitekids.app.ui.APP_ONLY_ROLES
 import io.yosemitekids.app.ui.Argb
 import io.yosemitekids.app.ui.KID_DARK
 import io.yosemitekids.app.ui.KID_LIGHT
@@ -131,5 +132,16 @@ class KidTokensCssTest {
     fun `the header says not to edit it and where it came from`() {
         assertTrue("GENERATED FILE" in css.take(200))
         assertTrue("DesignTokens.kt" in css)
+    }
+
+    @Test
+    fun `every app-only role is a role the stylesheet carries, with a reason`() {
+        val carried = kidTokenRoles(KID_DARK.background).map { it.first } + KidGeometry.roles().map { it.first }
+        assertTrue("APP_ONLY_ROLES names roles the stylesheet does not carry: ${APP_ONLY_ROLES.keys - carried.toSet()}",
+            carried.containsAll(APP_ONLY_ROLES.keys))
+        for ((role, why) in APP_ONLY_ROLES) assertTrue("$role has no reason", why.isNotBlank())
+        assertTrue("--yk-watched:" in css)
+        assertTrue("--yk-avatar-size:" in css)
+        assertTrue("--yk-tag-gap:" in css)
     }
 }

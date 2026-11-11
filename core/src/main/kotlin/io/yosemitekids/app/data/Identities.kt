@@ -1,6 +1,6 @@
 package io.yosemitekids.app.data
 
-/**
+/*
  * The three 32-character tokens that name things in a household, as three
  * types.
  *

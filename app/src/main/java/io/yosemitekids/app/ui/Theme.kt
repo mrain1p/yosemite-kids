@@ -339,7 +339,7 @@ val WarningAmberBorder = Color(0xFF5A4A30)
 /** Text ON the amber fill — the count badge on a "waiting for you" card. */
 val WarningAmberOn = Color(0xFF231B10)
 
-/**
+/*
  * The parent-settings palette, for the roles Material has no slot for.
  * Everything else in the design's token table
  * (docs/design/parent-settings/README.md) lands on a [AdminDarkColors] role;
@@ -359,8 +359,6 @@ val SettingsStrongBorder = Color(0xFF3A3744)
 val SettingsSuccess = Color(0xFF7FC8A9)
 /** A selected chip's fill: the accent at 16% over the card. */
 val SettingsAccentTint = Color(0x298FCFBE)
-/** The neutral square an avatar is previewed on while it is being picked —
- *  the kid's own colour would make the grid a colour picker twice over. */
 
 /**
  * The device chips on Devices & sync: HUB, PARENT, TV, TABLET.

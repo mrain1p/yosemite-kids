@@ -513,8 +513,7 @@ object ConfigMerge {
      * only while a test freezes time, and a device whose RTC came back wrong
      * cannot drop a parent's live pause into the shared document just by
      * taking part in a sync.
-     */
-    /**
+     *
      * [localApiKey] is the key this device actually holds, supplied out of
      * band because on Android it is never in [local]: the caller passes the
      * disk copy, and the key is stripped before anything reaches disk.
@@ -1038,7 +1037,6 @@ object ConfigMerge {
         val remoteAt: Long
     )
 
-    /** On a tie, the lexicographically smaller compact form — symmetric, so both sides agree. */
     /**
      * The API key, resolved by the same stamp that decided the ai unit.
      *

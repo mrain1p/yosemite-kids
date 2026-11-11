@@ -2,7 +2,7 @@ package io.yosemitekids.app.ui
 
 import io.yosemitekids.app.data.Pins
 
-/**
+/*
  * The home screen's shelves — the model, not the drawing.
  *
  * **In `:core` because a second face is about to render it.** The phone, the
@@ -40,7 +40,6 @@ object HomeShelf {
     const val HISTORY = "history"
 }
 
-/** One shelf's place on the home: which shelf, and whether it is drawn at all. */
 /**
  * A row the parent added rather than a shelf this build ships: a playlist or
  * a channel as a home row, keyed by a prefix so every face can tell them from
@@ -62,6 +61,7 @@ object HomeRowKind {
     }
 }
 
+/** One shelf's place on the home: which shelf, and whether it is drawn at all. */
 data class HomeSection(val id: String, val enabled: Boolean = true)
 
 /**

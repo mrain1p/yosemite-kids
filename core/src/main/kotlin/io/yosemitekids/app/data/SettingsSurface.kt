@@ -559,9 +559,8 @@ object SettingsSurface {
                     // Every face since 1.9.0: the index keeps the view count, so the hub's
                     // filterVideos puts "Popular first" in the order the television does.
                     honouredBy = KID_FACES,
-                    // The two the phone offers. CHANNEL_LAYOUTS carries a third
-                    // the settings screen has never shown; a face that offered
-                    // it would be offering something the other cannot.
+                    // The two CHANNEL_LAYOUTS holds; an old config's retired
+                    // "playlists" reads as newest.
                     options = listOf(
                         ControlOption(CHANNEL_LAYOUT_NEWEST, "Newest first"),
                         ControlOption(CHANNEL_LAYOUT_POPULAR, "Popular first")
@@ -1026,10 +1025,6 @@ object SettingsSurface {
      */
     fun section(id: String) = sections.firstOrNull { it.id == id }
         ?: error("no settings group called \"$id\" — see SettingsSurface")
-
-    /** The controls of one group, or nothing if the group has none declared. */
-    fun controlsFor(groupId: String): List<SettingsControl> =
-        sections.firstOrNull { it.id == groupId }?.controls.orEmpty()
 
     /**
      * What the hub is expected to render: every control that is not

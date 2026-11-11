@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.dp
 import io.yosemitekids.app.data.Source
 import io.yosemitekids.app.data.SourceKind
 import io.yosemitekids.app.ui.FormFactor
+import io.yosemitekids.app.ui.KidSurface
 import io.yosemitekids.app.ui.RailStop
 import io.yosemitekids.app.ui.Screen
 import io.yosemitekids.app.ui.TV_BESIDE_RAIL
@@ -17,6 +18,7 @@ import io.yosemitekids.app.ui.channelMetrics
 import io.yosemitekids.app.ui.homeMetrics
 import io.yosemitekids.app.ui.railStopFor
 import io.yosemitekids.app.ui.tvFocusOverflow
+import io.yosemitekids.app.ui.tvRailStops
 import io.yosemitekids.app.ui.tvUnits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -201,5 +203,19 @@ class TvNavRailTest {
             listOf("Home", "Channels", "You", "Search"),
             RailStop.entries.map { it.label }
         )
+    }
+
+    @Test
+    fun `every rail stop is a surface the television draws, named in the manifest's words`() {
+        val tv = KidSurface.forTv().map { it.id }.toSet()
+        RailStop.entries.forEach { stop ->
+            assertTrue("${stop.name} names ${stop.surfaceId}, which the television does not draw", stop.surfaceId in tv)
+            assertEquals(KidSurface.surface(stop.surfaceId).title, stop.label)
+        }
+    }
+
+    @Test
+    fun `the rail draws its four stops in order`() {
+        assertEquals(RailStop.entries.toList(), tvRailStops())
     }
 }

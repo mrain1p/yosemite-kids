@@ -271,6 +271,22 @@ async function walk(browser, label, viewport, travel) {
     await page.waitForSelector("#main .shelf", { timeout: 15000 });
     const youText = await page.locator("#main").innerText();
     check("the You tab draws its shelves", youText.length > 0);
+    // SmokeHub seeds one finished video for Ada. Its card keeps its length on
+    // the poster and says WATCHED beside its channel line, as the app's does.
+    const finishedCard = await page.evaluate(() => {
+      const card = document.querySelector("#main .card.watched");
+      if (!card) return null;
+      const badge = card.querySelector(".poster .badge");
+      return {
+        tags: card.querySelectorAll(".sub .watched-tag").length,
+        badge: badge ? badge.textContent : ""
+      };
+    });
+    check(
+      "a finished card says WATCHED beside its channel line",
+      !!finishedCard && finishedCard.tags > 0 && /^\d+:\d\d/.test(finishedCard.badge),
+      JSON.stringify(finishedCard)
+    );
     // The phone took its chip strip out as noise (KidSurface "you"); the
     // blocked-times card is chips by design and is not that strip.
     const stripBefore = await page.evaluate(() => {
@@ -321,6 +337,15 @@ async function walk(browser, label, viewport, travel) {
       "a search answers",
       searchText.length > 0 && !searchText.includes("Only Sam"),
       "a hidden channel's video appeared in search"
+    );
+    await page.fill("#q", "zzqqxx");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#main .note strong", { timeout: 5000 }).catch(() => null);
+    const nothing = await page.locator("#main .note strong").first().innerText().catch(() => "");
+    check(
+      "a search that finds nothing says the manifest's line",
+      nothing === "Nothing with that name in your channels.",
+      JSON.stringify(nothing)
     );
 
     // --- the gate runs before anything is resolved -------------------------

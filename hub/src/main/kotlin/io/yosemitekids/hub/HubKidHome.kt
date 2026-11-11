@@ -880,8 +880,13 @@ class HubKidHome(
         // Paged like a channel: the same "Videos before Show more" the phone's
         // grid honours on its search results.
         val (slice, more, total) = page(arranged.map { it to (watched[it.url]?.fraction ?: 0f) }, from)
+        // The words an empty result says, KidSurface's, split here so the
+        // page sets them without cutting a string. On every reply, so the
+        // page decides nothing about when.
+        val emptyLine = KidSurface.surface("search-results")
         return JSONObject()
             .put("query", query)
+            .put("empty", JSONObject().put("headline", emptyLine.emptyHeadline).put("hint", emptyLine.emptyHint))
             .put("count", total)
             .put("from", from.coerceIn(0, total))
             .put("more", more)

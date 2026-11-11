@@ -197,8 +197,7 @@ internal fun revokedLine(isHub: Boolean): String =
  *
  * A legacy peer has no bookkeeping to compare, so it is judged on the config
  * alone, exactly as before.
- */
-/**
+ *
  * The one comparison rule, over plain values.
  *
  * Two types carry a peer's reported hashes — [DeviceSync.Reachable] for the

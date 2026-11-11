@@ -1,5 +1,6 @@
 package io.yosemitekids.app.data
 
+import io.yosemitekids.app.ui.KidSurface
 import java.io.File
 
 /**
@@ -77,8 +78,8 @@ class QueueStore(private val file: File) {
 
     companion object {
         /** Enough for any bedtime; small enough that "play the queue" is never
-         *  an accidental all-day marathon. */
-        const val MAX_ITEMS = 50
+         *  an accidental all-day marathon (KidSurface.QUEUE_MAX). */
+        val MAX_ITEMS: Int = KidSurface.QUEUE_MAX.value
 
         /** The player drains finished items (IO dispatcher) while the home
          *  screen reorders — an unsynchronized read-modify-write would drop

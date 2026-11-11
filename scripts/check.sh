@@ -302,9 +302,20 @@ for upper in $(grep -oE "^    [A-Z]+[(]" "$manifest" | tr -d " ([" ); do
   grep -q "HubPage[(]$q$lower$q" "$hubweb" || guard_fail "the phone has a $upper settings page and the hub serves none."
 done
 
-# Named, not counted: what is still missing should be readable.
+# Named, not counted: what is still missing should be readable. The id is the
+# last SettingsSection("id" at or above the Where.BOTH, false line. A parser
+# that names fewer groups than the raw count has gone blind, and fails.
 todo=$(grep -oE "Where[.]BOTH, false" "$manifest" | wc -l || true)
-[ "$todo" -eq 0 ] || echo "   settings groups still to reach the hub: $todo"
+todo_ids=$(awk '
+  /^[[:space:]]*(\/\/|\*|\/\*)/ { next }
+  match($0, /SettingsSection\("[a-z-]+"/) { last = substr($0, RSTART + 17, RLENGTH - 18) }
+  /Where[.]BOTH, false/ && last != "" { print last }
+' "$manifest")
+todo_named=$(printf "%s" "$todo_ids" | grep -c . || true)
+todo_names=$(printf "%s" "$todo_ids" | paste -sd, - | sed "s/,/, /g")
+[ "$todo_named" -ge "$todo" ] ||
+  guard_fail "guard 3 counts $todo settings groups still to reach the hub and can name only $todo_named; its parser no longer reads SettingsSection(\"id\" in $manifest."
+[ "$todo" -eq 0 ] || echo "   settings groups still to reach the hub: $todo_names"
 
 # 4. The reconcile stays runnable without a UI.
 #    It was lifted out of MainViewModel so a background worker could run it;
@@ -2341,6 +2352,75 @@ finished_copies=$(grep -rn "0\.98" --include=*.kt --include=*.html app/src/main 
 $finished_copies
 One number decides Keep watching, the feed, the dim, the resume and a channel's watched screen. Read the constant."
 
+
+#     (e) EVERY ROLE THE STYLESHEET CARRIES IS DRAWN, or says why not. A role
+#         in kidTokenRoles() or KidGeometry.roles() is drawn when kid.html
+#         reads it (`var(--yk-<role>` then `,` or `)`) or when KidTokensCss
+#         consumes its constant itself (`KidGeometry.<NAME>`). The rest are
+#         keys of DesignTokens' APP_ONLY_ROLES, each with its reason. The
+#         WATCHED tag sat unread for a year this way: the page drew its own
+#         white badge while the app drew the watched colour beside the line.
+#         An exemption the page has started to draw fails too, and so does one
+#         naming a role the stylesheet does not carry: an excuse outlives the
+#         thing it excused unless something reads it.
+grep -q "val APP_ONLY_ROLES" "$tokens" ||
+  guard_fail "APP_ONLY_ROLES is gone from $tokens; guard 63(e) cannot tell a role only the app draws from one the page forgot."
+role_pairs=$(awk '
+  /^fun kidTokenRoles\(/ { colour = 1 }
+  colour && /^\)/ { colour = 0 }
+  colour && match($0, /^    "[a-z-]+" to/) { r = substr($0, 6); sub(/".*/, "", r); print r " -" }
+  /^object KidGeometry/ { geo = 1 }
+  geo && /fun roles\(\)/ { inroles = 1 }
+  inroles && /^    \)/ { inroles = 0; geo = 0 }
+  inroles && match($0, /"[a-z-]+" to [A-Z_]+/) { s = substr($0, RSTART + 1, RLENGTH - 1); split(s, a, "\" to "); print a[1] " " a[2] }
+' "$tokens")
+app_only=$(awk '
+  /val APP_ONLY_ROLES/ { inside = 1; next }
+  inside && /^\)/ { inside = 0 }
+  inside && match($0, /^    "[a-z-]+" to/) { r = substr($0, 6); sub(/".*/, "", r); print r }
+' "$tokens")
+[ "$(printf "%s\n" "$role_pairs" | grep -c ' [A-Z_]*$' || true)" -gt 10 ] ||
+  guard_fail "guard 63(e) read no roles from kidTokenRoles() and KidGeometry.roles() in $tokens; it is blind."
+role_findings=""
+role_names=""
+while read -r role const; do
+  [ -n "$role" ] || continue
+  role_names="$role_names $role "
+  drawn=0
+  grep -qE "var\(--yk-$role[,)]" "$kidpage" && drawn=1
+  [ "$const" != "-" ] && grep -q "KidGeometry[.]$const\b" "$gen" && drawn=1
+  exempt=0
+  case "
+$app_only
+" in *"
+$role
+"*) exempt=1 ;; esac
+  if [ "$drawn" -eq 0 ] && [ "$exempt" -eq 0 ]; then
+    role_findings="$role_findings
+   --yk-$role: the page never draws it, and APP_ONLY_ROLES does not say why"
+  elif [ "$drawn" -eq 1 ] && [ "$exempt" -eq 1 ]; then
+    role_findings="$role_findings
+   --yk-$role: the page draws it now, so its APP_ONLY_ROLES entry is stale"
+  fi
+done <<ROLES
+$role_pairs
+ROLES
+for r in $app_only; do
+  case "$role_names" in *" $r "*) ;; *) role_findings="$role_findings
+   $r: an APP_ONLY_ROLES key the stylesheet does not carry" ;; esac
+done
+[ -z "$role_findings" ] ||
+  guard_fail "a stylesheet role and the page disagree:$role_findings
+Draw it in kid.html, or record in DesignTokens.APP_ONLY_ROLES why only the app draws it."
+#     (f) ONE FINISHED DIM. A finished card sits back by
+#         KidGeometry.WATCHED_DIM_PERCENT through cardDim, and nowhere by a
+#         number of its own: two tiles once dimmed by a literal 0.48f each,
+#         right only until the shared number moved.
+finished_dims=$(grep -rnE --include=*.kt "finished[^)]*\) *0[.][0-9]+f" app/src/main | grep -vE ":[0-9]+:[[:space:]]*(//|\*|/\*)" || true)
+[ -z "$finished_dims" ] ||
+  guard_fail "a finished card is dimmed by a number of its own:
+$finished_dims
+Read cardDim (KidGeometry.WATCHED_DIM_PERCENT), the one the browser's --yk-watched-dim is written from."
 
 # 64. The page does not move under the child's thumb.
 #     Reported twice by the family, and fixed twice in different places, which
@@ -4395,6 +4475,141 @@ done
 [ -z "$cb_miss" ] ||
   guard_fail "a short code is handled by hand:$cb_miss
 Mint and redeem through CodeBook; a store says only what its codes are for (the payload key, the length, the cap)."
+
+# 111. A manifest is read, not just declared: its caps, its empty lines, its helpers.
+#     KidSurface declared caps the phone kept second copies of (ROW_PREVIEW,
+#     HISTORY_MAX, YOU_PAGE_MAX), empty lines the phone typed again in its own
+#     words, and a television list (forTv) and a surface lookup check nobody
+#     had wired. A declaration nobody reads is a promise with no keeper.
+#     (a) every `val NAME = KidCap("NAME", n, ...)` in KidSurface.kt is read
+#     as `KidSurface.NAME.value` by main code outside that file; (b) no other
+#     file declares a constant of the same name with a bare number; (c) a
+#     file that reads a cap does not also cut a list at that cap's bare number
+#     (`.take(n)`, `.takeLast(n)`); (d) :app reads an empty line (`.emptyText`
+#     or `emptyLineFor(`), and no code line of app/src/main or kid.html holds
+#     the gesture half (after the first sentence) of a declared emptyText - the
+#     headline is skipped, because a parent screen may say "Nothing watched
+#     yet." on its own; a paraphrase is invisible to grep, which is what
+#     emptyLineFor and ScreenSurfaceTest are for; (e) every `fun` in
+#     KidSurface.kt and SettingsSurface.kt has a caller: `Obj.fn(` or `Obj::fn`
+#     in main code, or an unqualified call in its own file; (f) every literal
+#     id handed to `KidSurface.surface("id")` is a declared `id = "id",`.
+#     Code lines only, in app/src/main, core/src/main, crawl/src/main and
+#     hub/src/main/kotlin.
+ks111=core/src/main/kotlin/io/yosemitekids/app/ui/KidSurface.kt
+ss111=core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt
+kp111=hub/src/main/resources/web/kid.html
+cmt111='^[[:space:]]*(//|[*]|/[*]|<!--)'
+corp111=$(mktemp)
+grep -rnE --include=*.kt -v "$cmt111" app/src/main core/src/main crawl/src/main hub/src/main/kotlin >"$corp111" || true
+m111=""
+[ -s "$corp111" ] || guard_fail "guard 111 read no main Kotlin; it is blind."
+#    (a) (b) (c)
+caps111=$(grep -E '^[[:space:]]*val [A-Z_]+ = KidCap[(]' "$ks111" | sed -E 's/^[[:space:]]*val ([A-Z_]+) = KidCap[(]"([A-Z_]*)", *([0-9]+),.*/\1 \2 \3/' || true)
+[ -n "$caps111" ] || guard_fail "guard 111 found no KidCap declared on one line in $ks111; it is blind."
+while read -r cn cq cv; do
+  case "$cv" in ''|*[!0-9]*) m111="$m111
+  $cn is not declared as val $cn = KidCap(\"$cn\", n, \"why\") on one line"; continue ;; esac
+  [ "$cn" = "$cq" ] || m111="$m111
+  $cn is named \"$cq\" inside its KidCap"
+  readers=$(grep -F "KidSurface.$cn.value" "$corp111" | grep -vE "^$ks111:" | cut -d: -f1 | sort -u || true)
+  [ -n "$readers" ] || m111="$m111
+  KidSurface.$cn is declared and nothing reads it (KidSurface.$cn.value)"
+  again=$(grep -E "val $cn( *: *Int)? *= *[0-9]" "$corp111" | grep -vE "^$ks111:" || true)
+  [ -z "$again" ] || m111="$m111
+  $cn is declared again outside KidSurface:
+$again"
+  for rf in $readers; do
+    cut111=$(grep -E "^$rf:[0-9]+:.*[.]take(Last)?[(]$cv[)]" "$corp111" || true)
+    [ -z "$cut111" ] || m111="$m111
+  $rf reads KidSurface.$cn and also cuts at its bare number $cv:
+$cut111"
+  done
+done <<<"$caps111"
+#    (d)
+grep -qE '^app/src/main/[^:]+:[0-9]+:.*([.]emptyText|emptyLineFor[(])' "$corp111" || m111="$m111
+  :app reads no KidSurface empty line (.emptyText or emptyLineFor)"
+lines111=$(grep -E '^[[:space:]]*emptyText = "[^"]*[.] [^"]+",' "$ks111" | sed -E 's/^[[:space:]]*emptyText = "//; s/",.*$//' || true)
+[ -n "$lines111" ] || guard_fail "guard 111 found no two-sentence emptyText in $ks111; it is blind."
+while IFS= read -r l111; do
+  h111=${l111#*. }
+  [ -n "$h111" ] || continue
+  typed=$( { grep -E '^app/src/main/' "$corp111" | grep -F -- "$h111"; grep -nF -- "$h111" "$kp111" | grep -vE "^[0-9]+:[[:space:]]*(//|[*]|/[*]|<!--)" | sed "s#^#$kp111:#"; } || true)
+  [ -z "$typed" ] || m111="$m111
+  types a sentence of a KidSurface empty line (\"$h111\") instead of reading it:
+$typed"
+done <<<"$lines111"
+#    (e)
+for pair in "KidSurface $ks111" "SettingsSurface $ss111"; do
+  obj=${pair%% *}; src=${pair#* }
+  fns=$(grep -vE "$cmt111" "$src" | grep -oE '(^|[[:space:]])fun +[a-zA-Z_][a-zA-Z0-9_]*[(]' | sed -E 's/.*fun +//; s/[(]$//' | sort -u || true)
+  [ -n "$fns" ] || m111="$m111
+  guard 111 found no fun in $src; it is blind"
+  for fn in $fns; do
+    grep -qE "$obj([.]$fn[(]|::$fn([^a-zA-Z0-9_]|$))" "$corp111" && continue
+    grep -E "^$src:" "$corp111" | grep -vE "fun +$fn[(]" | grep -qE "(^|[^a-zA-Z0-9_.])$fn[(]" && continue
+    m111="$m111
+  $obj.$fn is declared and nothing calls it"
+  done
+done
+#    (f)
+ids111=$(grep -oE "KidSurface[.]surface[(]${q}[^${q}]+${q}[)]" "$corp111" | sed -E "s/.*[(]${q}//; s/${q}[)]$//" | sort -u || true)
+[ -n "$ids111" ] || m111="$m111
+  guard 111 found no literal KidSurface.surface(\"id\") call; it is blind"
+for sid in $ids111; do
+  grep -qE "^[[:space:]]*id = ${q}$sid${q}," "$ks111" || m111="$m111
+  KidSurface.surface(\"$sid\") names no declared surface"
+done
+rm -f "$corp111"
+[ -z "$m111" ] ||
+  guard_fail "a manifest is declared and not read:$m111
+Read KidSurface's caps as KidSurface.NAME.value, its empty lines through emptyLineFor or .emptyText, and delete a helper nothing calls."
+
+# 112. A KDoc sits on the declaration it describes.
+#     Dokka and the IDE attach a KDoc to the next declaration, so one stacked
+#     on another KDoc, left before a closing brace, or left at the end of a
+#     file describes nothing, and the next reader takes it for the doc of
+#     whatever follows. Moves left 29 of them behind: two KDocs on one
+#     function, file headers written as KDocs, and a doc whose function had
+#     gone. In app/src/main, core/src/main, crawl/src/main and
+#     hub/src/main/kotlin, a KDoc whose closing */ ends its line must be
+#     followed, across blank and // lines only, by something other than
+#     another /** (not /**/), a line starting with } or ), or the end of the
+#     file. A KDoc with code after its */ on the same line is attached. A file
+#     or section header is a /* */ comment.
+kdoc112=$(find app/src/main core/src/main crawl/src/main hub/src/main/kotlin -name '*.kt' | sort | xargs awk '
+  function hit() { print where ":" start }
+  FNR == 1 { if (pending) hit(); pending = 0; inkdoc = 0 }
+  { where = FILENAME }
+  inkdoc {
+    i = index($0, "*/")
+    if (i) { inkdoc = 0; if (substr($0, i + 2) ~ /^[ \t]*$/) pending = 1 }
+    next
+  }
+  pending {
+    if ($0 ~ /^[ \t]*$/ || $0 ~ /^[ \t]*\/\//) next
+    pending = 0
+    if ($0 ~ /^[ \t]*\/\*\*/ && $0 !~ /^[ \t]*\/\*\*\//) hit()
+    else if ($0 ~ /^[ \t]*[})]/) { hit(); next }
+    else next
+  }
+  $0 ~ /^[ \t]*\/\*\*/ && $0 !~ /^[ \t]*\/\*\*\// {
+    kdocs++; start = FNR; where = FILENAME
+    body = $0; sub(/^[ \t]*\/\*\*/, "", body)
+    i = index(body, "*/")
+    if (i) { if (substr(body, i + 2) ~ /^[ \t]*$/) pending = 1 }
+    else inkdoc = 1
+  }
+  END { if (pending) hit(); print "kdocs " kdocs + 0 }
+')
+read112=$(printf "%s\n" "$kdoc112" | awk '/^kdocs / { n += $2 } END { print n + 0 }')
+[ "$read112" -gt 0 ] ||
+  guard_fail "guard 112 read no KDoc in app, core, crawl or hub; it is blind."
+hits112=$(printf "%s\n" "$kdoc112" | grep -v "^kdocs " || true)
+[ -z "$hits112" ] ||
+  guard_fail "these KDocs sit on no declaration:
+$hits112
+A KDoc is followed by another KDoc, a closing brace, or the end of the file. Merge two on one declaration, move an orphan onto what it describes (or delete it when that is gone), and write a file or section header as /* */."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

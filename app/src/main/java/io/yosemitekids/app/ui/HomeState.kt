@@ -37,7 +37,41 @@ sealed interface Screen {
     data class SearchResults(val query: String) : Screen
 }
 
-/** A video plus its local watch progress (0..1), null if never watched. */
+/** What an empty screen says when its surface declares no line of its own. */
+internal const val NOTHING_HERE_YET = "Nothing here yet."
+
+/**
+ * The KidSurface each Screen draws, or null for one that is not a surface.
+ *
+ * An exhaustive `when`, so a new Screen is a decision rather than a silent
+ * fall-through (as railStopFor argues). A lookup by class name would read
+ * neater and would not survive minification. The ids are literals so guard
+ * 111(f) can check each against the manifest.
+ */
+internal fun surfaceOf(screen: Screen): KidSurfaceDef? = when (screen) {
+    Screen.Home -> KidSurface.surface("home")
+    Screen.Channels -> KidSurface.surface("channels")
+    Screen.Search -> KidSurface.surface("search-page")
+    is Screen.ChannelVideos -> KidSurface.surface("channel")
+    is Screen.WatchedVideos -> KidSurface.surface("watched-videos")
+    is Screen.Playlists -> KidSurface.surface("playlists")
+    Screen.Surprise -> KidSurface.surface("surprise")
+    Screen.Watchlist -> KidSurface.surface("favorites")
+    Screen.WatchLater -> KidSurface.surface("watch-later")
+    // Not a surface on any face: KidSurface.NOT_A_SURFACE says why.
+    Screen.Downloads -> null
+    Screen.Queue -> KidSurface.surface("up-next")
+    Screen.History -> KidSurface.surface("history")
+    Screen.You -> KidSurface.surface("you")
+    is Screen.SearchResults -> KidSurface.surface("search-results")
+}
+
+/**
+ * The words an empty screen shows: its surface's emptyText, the one sentence
+ * every face reads, or [NOTHING_HERE_YET] for a screen that declares none.
+ */
+internal fun emptyLineFor(screen: Screen): String =
+    surfaceOf(screen)?.emptyText?.takeIf { it.isNotBlank() } ?: NOTHING_HERE_YET
 
 /** One row of the You tab: which shelf it previews, and its first few videos. */
 data class YouShelf(val screen: Screen, val icon: String, val title: String, val items: List<VideoItem>)

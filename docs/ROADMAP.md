@@ -1591,7 +1591,7 @@ the push that lands it, and `mem_limit` waits for a measured crawl.
 image builds on any push under a path filter and publishes ungated; it now
 says what the workflow does.
 
-### 10.8 Second copies are the maintainability bill
+### 10.8 Second copies are the maintainability bill — done except the playlist caps per face
 
 Every finding of this kind has the same shape — a correct edit to one copy
 produces a wrong system — and the fixes are mechanical: a `SyncCadence`
@@ -1649,10 +1649,26 @@ words beside the browser row; guard 110; deliberately left,
 `HubTokens.Refusal.EXPIRED` is still never produced and still declared,
 because the enum name is wire vocabulary). The first half of this item —
 `SyncCadence`, `AtomicWrite`, `ConfigFile`, `RateWindow`, `CodeBook`, guards
-106-110 — is done; what follows is the second half:
+106-110 — is done, and so is the second half, guards 111 and 112, which
+landed beside it and was merged in the commit carrying this sentence:
 `KidCap` read by `:app` instead of three private constants (and `SAVED_MAX`
 either applied or deleted); `KidSurface.emptyText` read by `:app`;
-`KidSurface.forTv()` wired into what builds the rail; `Pairing.kt` split
+`KidSurface.forTv()` wired into what builds the rail — **done** (93275ed and
+the commit carrying this note: `:app` reads `ROW_PREVIEW`, `HISTORY_MAX` and
+`YOU_PAGE_MAX`; `SAVED_MAX` is applied, as the `SavedListStore.MAX_ROWS` it
+always was, and a new `QUEUE_MAX` is `QueueStore.MAX_ITEMS`; every phone and
+TV empty screen says `emptyLineFor(screen)` over an exhaustive `surfaceOf`,
+and the browser's search note reads `empty{headline,hint}`; the rail draws
+`tvRailStops()`, the tabs and top-bar titles read surface titles; the
+uncalled `SettingsSurface.controlsFor` is gone; guard 111 fails a cap kept
+twice or unread, a retyped empty sentence, an uncalled manifest helper and an
+unknown surface id; deliberately left, the playlist caps differ per face —
+the phone's channel-page rows carry 60 (`PLAYLIST_ROW_VIDEOS`) and its strip
+30, the hub's rows 12, and the latest-upload `take(10)` is typed in place —
+because choosing one length changes the phone's channel page and its row
+counts, a product call; and typed surface titles remain in `ChannelShelves`,
+`HomeScreens`, `HomeShelves`, `PlaylistShelves` and the browser's tab labels,
+which other units are rewriting); `Pairing.kt` split
 along its seams with `LanServer.handle` as a route table — **done** (4f800a6
 and the commit carrying this note: seven files, moved byte for byte;
 `LanServer.Route` lists every route and whether it answers before the token,
@@ -1661,9 +1677,19 @@ left, the arms stay one exhaustive `when` in `serve()` rather than a function
 per route, which would re-indent every body and change nothing about the
 gate);
 `CHANNEL_LAYOUT_PLAYLISTS` retired; a guard for a KDoc detached from its
-declaration (10.15 moved the displaced ones; the fifteen comment-on-KDoc
-pairs left are file-level notes or same-declaration splits, and the guard
-would have to allow them).
+declaration — **done** (db8a7e7, ff7eb02 and the commit carrying this note:
+`CHANNEL_LAYOUTS` is newest and popular, so an old "playlists" config reads
+as newest through the fallback `fromJson` already had, and the format is
+unchanged; the 29 detached KDocs were merged, moved onto what they describe,
+deleted where it had gone, or written as `/* */` headers, and guard 112
+fails one stacked on another, before a closing brace, or at the end of a
+file; the browser's finished card says WATCHED beside its channel line as
+the app's does, guard 63(e) holds every stylesheet role to being drawn or
+named in `APP_ONLY_ROLES` with its reason, and 63(f) to one finished dim;
+deliberately left, a config still holding "playlists" fingerprints as
+`;CL:playlists` on an older build and as no layout on this one, which in a
+mixed fleet costs one LAN fetch and a no-op merge per sweep until any
+settings edit rewrites it, and no YouTube request).
 
 ### 10.9 Every silent state gets a sentence — done
 
@@ -1761,7 +1787,9 @@ them (eight unstamped strings have no merge that keeps a child's x real; Up
 next is "tonight, on this screen"), recorded in `KidSurface`. A kid with no
 web password stays off `/kid/kids`, the LAN privacy rule, and the page says
 "Not here? Ask a grown-up to let you in." rather than nothing. A browser
-heart nudges no device; a television picks it up on its next sweep.
+heart nudges no device; a television picks it up on its next sweep. The
+page's card draws no channel face beside its title yet, being one button
+that plays; `APP_ONLY_ROLES` records `avatar-size` until that is decided.
 
 ### 10.12 The television
 
@@ -1893,12 +1921,10 @@ is required, and guard 62(b)/(d) read only code.
 
 ### 10.17 Apple
 
-No native app. An iPad child uses the kid page as a PWA with Guided Access;
-the television is AirPlay; an Apple parent uses the console. 10.11 is the
-Apple strategy. A native client would be a thin shell over the kid routes and
-`/kid/media`, TestFlight-only (App Review would not pass a YouTube
-front-end), a Mac and a yearly account to keep it alive — not worth it while
-the PWA can be made good.
+**Decided** (the commit carrying this note): no native app. The decision,
+its reasons and what a native client would cost if it is ever revisited are
+written in `OPEN-QUESTIONS.md` §3; `HOW-IT-WORKS.md` §9 points at it from the
+Apple rows. 10.11 is the Apple strategy, and what is left is 10.11's.
 
 ### 10.18 Every face keeps what it does not model
 
@@ -1935,3 +1961,4 @@ fires: confirm the work is done, then delete the item and its row.
 | §10.3 a phone's identity is its TV credential | `!pairingStore.isApproved(reqToken)` | code |
 | §10.5 the hub screens its own catalogue | `Nothing in :hub calls it` | code |
 | §10.18 every face keeps what it does not model | `commit(ConfigJson.toJson(stamped.config)` | code |
+| §10.8 playlist caps per face | `private const val PLAYLIST_ROW_VIDEOS` | code |

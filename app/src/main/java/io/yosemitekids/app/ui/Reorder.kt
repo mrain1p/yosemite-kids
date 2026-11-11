@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 
-/**
+/*
  * Reordering a short list by a handle: the pinned cards and the home's rows.
  *
  * Both editors moved a row with a pair of chevrons, so taking the sixth row

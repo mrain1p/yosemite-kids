@@ -59,9 +59,6 @@ internal fun shelfIcon(screen: Screen): ImageVector = when (screen) {
     else -> YosemiteIcons.History
 }
 
-/** How many videos a row shows before "See all" opens the rest in place. */
-private const val ROW_PREVIEW = 12
-
 // ---------------------------------------------------------------------------
 // Strings and numbers the page says, kept pure so they are unit-testable and
 // so the two form factors cannot spell them differently.
@@ -243,18 +240,13 @@ internal fun YouScreen(
                     }
                     if (shelf.items.isEmpty()) {
                         Text(
-                            when (shelf.screen) {
-                                Screen.Watchlist -> KidSurface.surface("favorites").emptyText
-                                Screen.WatchLater -> "Nothing saved for later. Hold a video and pick Add to Watch later."
-                                Screen.Queue -> "Nothing lined up. Hold a video and pick Add to Up next."
-                                else -> "Nothing watched yet. Whatever you watch shows up here."
-                            },
+                            emptyLineFor(shelf.screen),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = shelfGutter(), vertical = 6.dp)
                         )
                     } else if (!open) {
-                        val preview = shelf.items.take(ROW_PREVIEW)
+                        val preview = shelf.items.take(KidSurface.ROW_PREVIEW.value)
                         TvWholeTileRow(gap = 14.dp) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),

@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.SettingsControl
 import io.yosemitekids.app.data.SettingsSurface
 
-/**
+/*
  * The two rows the redesigned settings pages are built from.
  *
  * Every page was previously a switch with a paragraph of explanation printed

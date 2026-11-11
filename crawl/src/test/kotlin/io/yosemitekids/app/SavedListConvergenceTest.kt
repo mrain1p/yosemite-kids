@@ -1,5 +1,6 @@
 package io.yosemitekids.app
 
+import io.yosemitekids.app.ui.KidSurface
 import io.yosemitekids.app.data.SavedListStore
 import io.yosemitekids.app.data.Video
 import java.io.File
@@ -168,5 +169,11 @@ class SavedListConvergenceTest {
                 "the file — the cap must not be able to undo a delete",
             !resurrected
         )
+    }
+
+    @Test
+    fun `the store's ceiling is the manifest's`() {
+        assertEquals(KidSurface.SAVED_MAX.value, SavedListStore.MAX_ROWS)
+        assertEquals(200, SavedListStore.MAX_ROWS)
     }
 }

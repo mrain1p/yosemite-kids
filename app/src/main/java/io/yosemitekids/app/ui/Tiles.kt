@@ -267,7 +267,7 @@ internal fun CardMetaRow(
             modifier = Modifier.weight(1f, fill = false)
         )
         if (watched) {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(KidGeometry.TAG_GAP.dp))
             WatchedTag()
         }
     }
@@ -616,7 +616,7 @@ internal fun VideoCard(
             val channelTap = if (onOpenChannel != null) {
                 Modifier.clickable { onOpenChannel(item.video.channelName) }
             } else Modifier
-            // 34 dp of face inside a 44 dp target on a phone: the drawn size
+            // AVATAR_SIZE of face inside a 44 dp target on a phone: the drawn size
             // is the design's, the hit area is the platform minimum, and the
             // two are deliberately not the same number (as in [PhoneTopBar]).
             Box(
@@ -626,7 +626,7 @@ internal fun VideoCard(
                     .clip(CircleShape)
                     .then(channelTap)
             ) {
-                ChannelArt(avatarUrl, item.video.channelName, size = if (formFactor.isPhone) 34.dp else 38.dp)
+                ChannelArt(avatarUrl, item.video.channelName, size = if (formFactor.isPhone) KidGeometry.AVATAR_SIZE.dp else 38.dp)
             }
             Spacer(Modifier.width(8.dp))
             Column {
