@@ -1002,18 +1002,21 @@ $sectionsBlock = $manifest.Substring($listAt)
 foreach ($t in [regex]::Matches($sectionsBlock, '(?s)(SettingsSection|SettingsControl)\((.*?)(?=SettingsSection\(|SettingsControl\(|\z)')) {
     $body = $t.Groups[2].Value
     if ($t.Groups[1].Value -eq "SettingsSection") {
-        $ready = $body -match 'Where\.(BOTH|HUB), true,'
+        $ready = $body -cmatch 'Where\.(BOTH|HUB), true,'
         continue
     }
     $idMatch = [regex]::Match($body, '"([a-z0-9-]+)"')
     if (-not $idMatch.Success) { Fail-Guard "guard 26 cannot read a control id out of SettingsSurface." }
     $id = $idMatch.Groups[1].Value
     $declared += $id
-    $custom = $body -match 'kind = ControlKind\.CUSTOM'
-    $face = if ($body -match 'where = Where\.PHONE') { "PHONE" }
-        elseif ($body -match 'where = Where\.HUB') { "HUB" }
+    # -cmatch, not -match: bash's `case` in check.sh is case-sensitive, and
+    # since honourWhy a case-insensitive 'why = "' reads a control's honourWhy
+    # as its why, so (d) would pass here and fail in bash.
+    $custom = $body -cmatch 'kind = ControlKind\.CUSTOM'
+    $face = if ($body -cmatch 'where = Where\.PHONE') { "PHONE" }
+        elseif ($body -cmatch 'where = Where\.HUB') { "HUB" }
         else { "BOTH" }
-    $hasWhy = ($body -match 'why = "') -and -not ($body -match 'why = ""')
+    $hasWhy = ($body -cmatch 'why = "') -and -not ($body -cmatch 'why = ""')
 
     #  (b) A control the hub is expected to have is either drawn generically
     #      from the manifest or hand-written and marked. Nothing may be merely

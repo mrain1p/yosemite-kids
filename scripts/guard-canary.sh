@@ -24,8 +24,8 @@
 #
 # The rule this file makes real: **a guard is not finished until something
 # other than its author can prove it fails.** Guard 65 in check.sh requires
-# every guard from 56 upward to have a case here, so a new guard cannot land
-# without one - and CI runs this file after the guards, on Linux, where the
+# every guard to have a case here, so a new guard cannot land without one -
+# and CI runs this file after the guards, on Linux, where the
 # gate takes seconds (it is five minutes a run on a Windows bash, which is
 # why this never had a clean full run by hand).
 #
@@ -148,9 +148,11 @@ skipped=0
 # `--guards` only. The canary is about whether a guard FIRES, and compiling the
 # app sixteen times to find that out would make this a thing nobody runs.
 expect_guard() {
-  local num="$1" file="$2" note="$3" expect="$4"
+  local num="$1" file="$2" note="$3" expect="$4" only="${5:-}"
   local out rc g label
   for g in $(gates); do
+    # A one-gate case (guard 18) is not judged by the other gate at all.
+    [ -z "$only" ] || [ "$g" = "$only" ] || continue
     out=$(run_gate "$g")
     rc=$?
     # Named per gate when there is more than one, so a case that fires in bash
@@ -220,10 +222,23 @@ canary_new() {
 
 # One case. `mutate` breaks $file; `expect` is a fragment of the message the
 # guard should answer with.
+#
+# A sixth argument, when given, is the ONE gate the case is judged by (sh or
+# ps1). Only guard 18 needs it: each gate syntax-checks the OTHER script, so
+# its bash half can fire only in check.sh and its PowerShell half only in
+# check.ps1 - a check.ps1 that does not parse cannot run its own gate at all,
+# and PowerShell exits 0 having run nothing.
 canary() {
-  local num="$1" file="$2" note="$3" expect="$4" mutate="$5"
+  local num="$1" file="$2" note="$3" expect="$4" mutate="$5" only="${6:-}"
   if [ -n "$WANT" ]; then
     case " $WANT " in *" $num "*) ;; *) skipped=$((skipped + 1)); return ;; esac
+  fi
+  if [ -n "$only" ]; then
+    case " $(gates) " in
+      *" $only "*) ;;
+      *) echo "${DIM} --  guard $num - $note: judged by the $only gate only, and this run is GATE=$GATE${OFF}"
+         skipped=$((skipped + 1)); return ;;
+    esac
   fi
   if [ ! -f "$file" ]; then
     echo "${RED}FAIL${OFF} guard $num — $file is gone, so the canary cannot mutate it"
@@ -244,7 +259,7 @@ canary() {
     TOUCHED=""
     return
   fi
-  expect_guard "$num" "$file" "$note" "$expect"
+  expect_guard "$num" "$file" "$note" "$expect" "$only"
 }
 
 KIDSRV=hub/src/main/kotlin/io/yosemitekids/hub/HubKidServer.kt
@@ -320,6 +335,25 @@ YOUSCREEN=app/src/main/java/io/yosemitekids/app/ui/YouScreen.kt
 SCREEN=app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt
 CHANSHELF=app/src/main/java/io/yosemitekids/app/ui/ChannelShelves.kt
 WATCHSYNC=app/src/main/java/io/yosemitekids/app/data/WatchSync.kt
+# Guards 1-55 (roadmap 10.16).
+KIDSSETTINGS=app/src/main/java/io/yosemitekids/app/ui/KidsSettings.kt
+ROADMAP=docs/ROADMAP.md
+CHECKSH=scripts/check.sh
+CHECKPS1=scripts/check.ps1
+DOCKERIGNORE=.dockerignore
+LANAPI=docs/LAN-API.md
+CRAWLWORKER=app/src/main/java/io/yosemitekids/app/data/IndexCrawlWorker.kt
+SW=hub/src/main/resources/web/sw.js
+HUBMANIFEST=hub/src/main/resources/web/manifest.webmanifest
+WHITELIST=core/src/main/kotlin/io/yosemitekids/app/data/Whitelist.kt
+HOMESECTIONS=core/src/main/kotlin/io/yosemitekids/app/ui/HomeSections.kt
+HOMESHELVES=app/src/main/java/io/yosemitekids/app/ui/HomeShelves.kt
+TIMELEFT=app/src/main/java/io/yosemitekids/app/ui/TimeLeft.kt
+HUBGRADLE=hub/build.gradle.kts
+BUDGET=core/src/main/kotlin/io/yosemitekids/app/data/Budget.kt
+LEDGER=core/src/main/kotlin/io/yosemitekids/app/data/UsageLedger.kt
+USAGESYNC=app/src/main/java/io/yosemitekids/app/data/UsageSync.kt
+YTREPO=crawl/src/main/kotlin/io/yosemitekids/app/data/YouTubeRepository.kt
 
 echo "== breaking things on purpose, one at a time"
 
@@ -338,12 +372,48 @@ echo "== breaking things on purpose, one at a time"
 
 # --- the older guards -------------------------------------------------
 #
-# Guard 65 demands a case from 56 upward, which is where this file started.
-# Everything below 56 had been negative-tested once, by hand, by whoever wrote
-# it, and never since - and three had gone blind before the canary existed.
-# These five protect the most: the hub's egress, the credential that must
-# never reach a cloud backup, a grant landing on a device that was asleep, an
-# unauthenticated device route, and a reply without its security headers.
+# This file started at guard 56, and guard 65 first demanded a case only from
+# there upward. Everything below 56 had been negative-tested once, by hand, by
+# whoever wrote it, and never since - and three had gone blind before the
+# canary existed. Five came first because they protect the most: the hub's
+# egress, the credential that must never reach a cloud backup, a grant landing
+# on a device that was asleep, an unauthenticated device route, and a reply
+# without its security headers. Roadmap 10.16 gave every other old guard its
+# case and took guard 65's floor to 1.
+#
+# Those cases break text the guard itself pins (a route row, a header name, a
+# declaration line), or append one line, so a rewrite of the file around them
+# cannot quietly move the target away: the guard would have to change too.
+
+canary 1 "$SETTINGSUI" \
+  "a field the settings form writes that no group claims" \
+  "no SettingsSurface group claims it" \
+  'sed -i "/fun buildCurrentConfig(/a\            canaryField = sponsorSkip," "$SETTINGSUI"'
+
+canary 2 "$KIDSSETTINGS" \
+  "a settings section composable the manifest never heard of" \
+  "is not in SettingsSurface. Add it" \
+  'printf "\nfun CanarySection() {}\n" >> "$KIDSSETTINGS"'
+
+canary 3 "$HUBWEB" \
+  "a settings page the phone has and the hub does not serve" \
+  "settings page and the hub serves none" \
+  'sed -i "/HubPage(\"listing\", /d" "$HUBWEB"'
+
+canary 4 "$CONFIGSYNC" \
+  "the reconcile reaching back into the ViewModel" \
+  "ConfigSync.kt reaches into the ViewModel" \
+  'sed -i "1a import androidx.lifecycle.viewModelScope" "$CONFIGSYNC"'
+
+canary 5 "$VM" \
+  "a fourth place that announces an arrived config" \
+  "is called outside ConfigSync.kt" \
+  'printf "\nprivate val canaryArrival = { c: android.content.Context -> KidNotices.configChange(c, null, null) }\n" >> "$VM"'
+
+canary 6 "$MAINACT" \
+  "a worker nothing schedules" \
+  "is never scheduled from MainActivity" \
+  'sed -i "s/ContentWarmWorker\.schedule(/ContentWarmWorker.scheduleCanary(/" "$MAINACT"'
 
 canary 7 "$HTTP" \
   "the hub allowed to reach something that is not YouTube" \
@@ -355,6 +425,14 @@ canary 7 "$HTTP" \
   "the allow-list checking only the first hop" \
   "checks only the first hop" \
   'sed -i "s/[.]addNetworkInterceptor(HostAllowList)//" "$HTTP"'
+
+# Built from two parts: guard 8 searches scripts/ as well, so an anchor
+# written here whole would resolve against this very file and the guard
+# would stay green.
+canary 8 "$ROADMAP" \
+  "a roadmap item pointing at code that is gone" \
+  "which is gone from the codebase" \
+  'printf "\n| §99 canary | \140%s%s\140 | code |\n" "canaryAnchorThat" "IsGone" >> "$ROADMAP"'
 
 canary 9 "$BACKUP" \
   "the AI API key included in a cloud backup" \
@@ -450,6 +528,26 @@ canary 9 "$APPMANIFEST" \
   "names a custom backup agent" \
   'sed -i "s|android:allowBackup=\"true\"|android:allowBackup=\"true\" android:backupAgent=\".Agent\"|" "$APPMANIFEST"'
 
+canary 10 "$CHECKPS1" \
+  "a guard heading in one mirror only" \
+  "They are mirrors; add it to both" \
+  'printf "\n# 999. A canary heading the bash gate does not have.\n" >> "$CHECKPS1"'
+
+canary 11 "$CONSOLE" \
+  "a hub page with no renderer behind its tab" \
+  "with no renderer in index.html ROUTES" \
+  'sed -i "s/listing: page/listingCanary: page/" "$CONSOLE"'
+
+canary 12 "$VM" \
+  "a ViewModel property declared below the init that reads it" \
+  "must come after the last property declaration" \
+  'printf "\n    val canaryBelowInit = 0\n" >> "$VM"'
+
+canary 13 "$DOCKERIGNORE" \
+  "a Dockerfile COPY source the build context leaves out" \
+  "but .dockerignore does not allow it" \
+  'sed -i "/^!crawl\/src$/d" "$DOCKERIGNORE"'
+
 # A device route the LAN-API table does not have. Proves guard 14 reads
 # LanServer.kt's routes at all: its bash loop passed over nothing, silently,
 # the moment the file it named was renamed, which is what ROADMAP 10.8's
@@ -460,20 +558,200 @@ canary 14 "$LANSRV" \
   "docs/LAN-API.md has no row for it" \
   'sed -i "s/\"\/check-updates\"/\"\/zz-canary-route\"/" "$LANSRV"'
 
+# The other half of guard 14: the route is still answered and its table row
+# is what went missing.
+canary 14 "$LANAPI" \
+  "a device route whose LAN-API row was deleted" \
+  "docs/LAN-API.md has no row for it" \
+  'sed -i "/^| .GET \/looks. /d" "$LANAPI"'
+
+canary 15 "$SETTINGSUI" \
+  "the form's baseline adopted outside adopt()" \
+  "Settings.kt assigns baseline in" \
+  'sed -i "s/^\( *\)baseline = .*/&\n\1baseline = canaryStale/" "$SETTINGSUI"'
+
+canary 16 "$GUARD" \
+  "a second reader of the legacy bonus store" \
+  "Sum the two stores in bonusMs()" \
+  'printf "\nprivate fun canaryBonus(p: android.content.SharedPreferences) = p.getLong(\"bonusMs\", 0L)\n" >> "$GUARD"'
+
+canary 17 "$CRAWLWORKER" \
+  "the crawl worker growing a loop of its own" \
+  "the app defines its own PAGES_PER_RUN" \
+  'printf "\nprivate const val PAGES_PER_RUN = 12\n" >> "$CRAWLWORKER"'
+
+# Guard 18 is each gate syntax-checking the OTHER script, so each half is
+# judged by the one gate that holds it (the sixth argument). The bash half
+# asks PowerShell to parse check.ps1 and is a no-op where there is none, so
+# there it is skipped out loud rather than reported blind.
+if command -v pwsh >/dev/null 2>&1 || command -v powershell >/dev/null 2>&1; then
+canary 18 "$CHECKPS1" \
+  "the PowerShell gate left unparseable, which exits 0 having run nothing" \
+  "scripts/check.ps1 does not parse" \
+  'printf "\nif (\n" >> "$CHECKPS1"' sh
+else
+  case " ${WANT:-18} " in *" 18 "*) echo "${DIM} --  guard 18, bash half: no PowerShell here to parse check.ps1, skipped${OFF}" ;; esac
+  skipped=$((skipped + 1))
+fi
+canary 18 "$CHECKSH" \
+  "the bash gate left unparseable" \
+  "scripts/check.sh does not parse (bash -n)" \
+  'printf "\nif true; then\n" >> "$CHECKSH"' ps1
+
+canary 19 "$SW" \
+  "the service worker caching the family's config" \
+  "the hub's service worker caches /api/state" \
+  'sed -i "/^var SHELL = \[/a\  \"/api/state\"," "$SW"'
+
+canary 20 "$HUBMANIFEST" \
+  "an icon the manifest names and the hub does not serve" \
+  "and HubServer serves no such route" \
+  'sed -i "s|\"/icon-192.png\"|\"/icon-canary.png\"|" "$HUBMANIFEST"'
+
 canary 21 "$CONFIGSYNC" \
   "a grant that never lands on the device that was asleep" \
   "no longer applies the config's grants on arrival" \
   'sed -i "s/guard.applyGrants(/guard.applyGrantsCanary(/" "$CONFIGSYNC"'
+
+canary 22 "$HUBSRV" \
+  "a device route the hub answers with the admin page" \
+  "nor names it in HubServer.DEVICE_ONLY" \
+  'sed -i "s/\"\/looks\"/\"\/looks-canary\"/" "$HUBSRV"'
+
+canary 23 "$CONSOLE" \
+  "the browser minting an id" \
+  "mints an id with Math.random" \
+  'printf "\n<script>var canaryId = Math.random().toString(36);</script>\n" >> "$CONSOLE"'
+
+canary 24 "$LANCLI" \
+  "the device header spelled one way on the phone and another on the hub" \
+  "no longer names \"X-Device-Id\". Both ends must spell it the same" \
+  'sed -i "s/\"X-Device-Id\"/\"X-Device-Ident\"/g" "$LANCLI"'
+
+canary 25 "$HUBWEB" \
+  "a second spelling of the admin header, so a second gate" \
+  "(must be exactly once, in adminGate)" \
+  'printf "\nprivate const val CANARY_HEADER = \"X-Admin-Token\"\n" >> "$HUBWEB"'
+
+# 25(c): the secret printed where every container log keeps it.
+canary 25 "$HUBWEB" \
+  "the hub printing a password into the container log" \
+  "the hub prints something on a line naming a password or secret" \
+  'printf "\nprivate fun canaryBoot(password: String) = println(\"password: \" + password)\n" >> "$HUBWEB"'
+
+canary 26 "$WHITELIST" \
+  "a config field neither face can set" \
+  "is claimed by 0 control and exempted 0 times in SettingsSurface" \
+  'sed -i "/^data class Limits(/a\    val canaryLeaf: Int = 0," "$WHITELIST"'
+
+# The record walk - sections, faces, the why - is the part most able to go
+# blind without saying so; this exercises all of it on a control whose
+# writes = clause (a) pins.
+canary 26 "$SETTINGS" \
+  "a control made one-face with no reason recorded" \
+  "is PHONE-only with a blank why" \
+  'sed -i "s/writes = \"autoplayNext\"/where = Where.PHONE, writes = \"autoplayNext\"/" "$SETTINGS"'
+
+canary 27 "$HUBWEB" \
+  "the hub reading the container's calendar" \
+  "names LocalDate. The container's clock is UTC and the family's is not" \
+  'printf "\nprivate val canaryToday = java.time.LocalDate.of(2026, 1, 1)\n" >> "$HUBWEB"'
+
+# 27(b): a zone guessed, which is wrong for every family not in it.
+canary 27 "$HUBWEB" \
+  "the hub guessing a zone instead of reading the family's" \
+  "the hub names a time zone that did not come from the family's config" \
+  'printf "\nprivate val canaryZone = java.time.ZoneId.of(\"UTC\")\n" >> "$HUBWEB"'
+
+canary 28 "$HUBWEB" \
+  "a second spelling of the backup envelope" \
+  "the backup envelope's \"yosemite-kids-backup\" is spelled out in" \
+  'printf "\nprivate const val CANARY_KIND = \"yosemite-kids-backup\"\n" >> "$HUBWEB"'
 
 canary 29 "$HUBSRV" \
   "a device route open to every peer on the LAN" \
   "without calling authorised(ex)" \
   'sed -i "s/if (!authorised(ex)) return/if (!authorisedCanary(ex)) return/" "$HUBSRV"'
 
+canary 30 "$LANAPI" \
+  "a hub route with no row in the hub's table" \
+  "docs/LAN-API.md's hub section has no row for it" \
+  'sed -i "/^| .POST \/recovery. /d" "$LANAPI"'
+
+canary 31 "$MAINACT" \
+  "the form factor asked for a second time" \
+  "the form factor is detected somewhere new" \
+  'printf "\nprivate val canaryTv = android.content.res.Configuration.UI_MODE_TYPE_TELEVISION\n" >> "$MAINACT"'
+
+canary 32 "$TILES" \
+  "a leaf reading the form factor instead of taking it" \
+  "LocalFormFactor.current is read outside a default-parameter expression" \
+  'printf "\nprivate fun canaryFormFactor() = LocalFormFactor.current\n" >> "$TILES"'
+
+canary 33 "$HOMESECTIONS" \
+  "a shelf id no home can draw" \
+  "HomeShelf.CANARY is not in HOME_SHELVES" \
+  'sed -i "/^object HomeShelf {/a\    const val CANARY = \"canary\"" "$HOMESECTIONS"'
+
+canary 34 "$TIMELEFT" \
+  "the 1 Hz chrome re-reading the guard that writes prefs" \
+  "TimeLeft.kt reads SessionGuard" \
+  'printf "\nprivate fun canaryReread(g: SessionGuard) = g.remainingAll()\n" >> "$TIMELEFT"'
+
+canary 35 "$RAIL" \
+  "the rail watching its ancestor instead of its own children" \
+  "TvNavRail.kt writes .focusGroup().onFocusChanged" \
+  'sed -i "s/\.onFocusChanged {/.focusGroup().onFocusChanged {/" "$RAIL"'
+
+canary 36 "$TILES" \
+  "a colour literal on a kid's card" \
+  "colour literal on a kid-facing screen in Tiles.kt" \
+  'printf "\nprivate val canaryInk = Color(0xFFFF00AA)\n" >> "$TILES"'
+
+canary 37 "$PLAYER" \
+  "a focus modifier taking the d-pad from the player's cursor" \
+  "a focus modifier in the player" \
+  'printf "\nprivate val canaryFocus = Modifier.focusable()\n" >> "$PLAYER"'
+
+canary 38 "$STAMP" \
+  "a unit the stamper mints and the merge never decides" \
+  "and nothing in ConfigMerge.merge decides it" \
+  'sed -i "/^object ConfigStamp {/a\    fun canaryUnit(id: String) = \"canary|\" + id" "$STAMP"'
+
+canary 39 "$HUBGRADLE" \
+  "the hub advertising a version that is not the release" \
+  "Set hubVersion in hub/build.gradle.kts to" \
+  'sed -i "s/^val hubVersion = \"/val hubVersion = \"0./" "$HUBGRADLE"'
+
+canary 40 "$SW" \
+  "the service worker evicting caches it does not own" \
+  "deletes caches it does not own" \
+  'sed -i "s/ && k\.indexOf(PREFIX) === 0//" "$SW"'
+
 canary 41 "$HUBSRV" \
   "a console reply that carries no security headers" \
   "of them call securityHeaders(ex)" \
   'sed -i "0,/securityHeaders(ex)/s//securityHeadersCanary(ex)/" "$HUBSRV"'
+
+canary 42 "$HUBWEB" \
+  "a browser's pinned ranks stored as sent" \
+  "no longer stores normalisedPins(current, next)" \
+  'sed -i "s/pins = normalisedPins(current, next)/pins = next.pins/" "$HUBWEB"'
+
+canary 43 "$BUDGET" \
+  "a second spelling of a family day in :core" \
+  "In :core it belongs in" \
+  'printf "\nprivate val canaryDay = java.time.LocalDate.of(2026, 1, 1)\n" >> "$BUDGET"'
+
+canary 44 "$LEDGER" \
+  "the ledger's join taking a clock in disguise" \
+  "UsageLedger.merge is no longer" \
+  'sed -i "s/fun merge(a: Ledger, b: Ledger): Ledger/fun merge(a: Ledger, b: Ledger, today: String): Ledger/" "$LEDGER"'
+
+canary 45 "$GUARD" \
+  "a second reader of the raw daily tally" \
+  "reads dailyWatchedMs in" \
+  'printf "\nprivate fun canaryTally(p: android.content.SharedPreferences) = p.getLong(\"dailyWatchedMs\", 0L)\n" >> "$GUARD"'
 
 # The defect guard 46(d) was extended for, put back: autoplay's candidates
 # filtered by the block half alone. `filter.passes(v)` is channelCandidates'
@@ -507,6 +785,28 @@ canary 46 "$PLAYER" \
   'sed -i "/^import /!s/KidFilter/KidFiltre/g" "$PLAYER"'
 
 
+canary 47 "$HOMESHELVES" \
+  "a copy of the shelf model kept in :app" \
+  "the shelf model is being declared in :app as well as :core" \
+  'printf "\nobject HomeShelf { const val CANARY = \"canary\" }\n" >> "$HOMESHELVES"'
+
+canary_new 48 "hub/src/main/resources/web/kid-tokens.css" \
+  "a hand-written copy of the generated palette" \
+  "a stylesheet is checked in under hub/src" \
+  "/* canary */"
+
+canary 49 "$GUARD" \
+  "a second answer to whether a kid shares a budget" \
+  "a budget scope is compared against BUDGET_SCOPE_SHARED outside" \
+  'printf "\nprivate fun canaryShared(l: Limits) = l.budgetScope == BUDGET_SCOPE_SHARED\n" >> "$GUARD"'
+
+# 49(c): a ledger cell authored from the shared total, so the budget
+# consumes itself.
+canary 49 "$USAGESYNC" \
+  "a ledger cell authored from the shared total, a budget that eats itself" \
+  "authors a watch-ledger cell and also reads the SHARED total" \
+  'sed -i "s/\.ownWatchedTodayMin()/.watchedTodayMin()/" "$USAGESYNC"'
+
 # SessionGuard asks ScreenTime for the week now and has no isWeekend of its
 # own, so the second weekend test goes in beside the one function that
 # names the week.
@@ -529,6 +829,11 @@ canary 51 "$TILES" \
   'sed -i "/^internal fun TimeChip(/i private val canaryPillWords = \"3 min left\"" "$TILES"'
 
 
+canary 52 "$YTREPO" \
+  "a channel's description reaching a child unstripped" \
+  "has not been through SafeText.forKids" \
+  'sed -i "0,/about = SafeText\.forKids(/s//about = (/" "$YTREPO"'
+
 canary 62 "$VM" \
   "the phone describing a kid shelf without the manifest" \
   "reads KidSurface" \
@@ -540,6 +845,11 @@ canary 53 "$CONFIGSYNC" \
   "a key derivation outside Pbkdf2" \
   'sed -i "1a import javax.crypto.SecretKeyFactory\nprivate val canaryKdf = SecretKeyFactory.getInstance(\"PBKDF2WithHmacSHA1\")" "$CONFIGSYNC"'
 
+
+canary 55 "$PLAYER" \
+  "the door into the little window no longer asking first" \
+  "no longer asks pipEligible()" \
+  'sed -i "/private fun enterPip()/,/^    }/ s/pipEligible()/canaryAlwaysEligible()/" "$PLAYER"'
 
 canary 56 "$CHUNKER" \
   "a second copy of the range arithmetic" \
