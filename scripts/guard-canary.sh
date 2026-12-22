@@ -954,6 +954,13 @@ canary 65 "$CANARY" \
   "has no case in scripts/guard-canary.sh" \
   'sed -i "s/^canary 64 /canary 640 /" "$CANARY"'
 
+# The floor is 1 now: an old guard losing its only case fails too, which the
+# case above (a guard from 56 up) could never show.
+canary 65 "$CANARY" \
+  "an old guard losing its only case, now that the floor is 1" \
+  "guard 1 has no case in scripts/guard-canary.sh" \
+  'sed -i "s/^canary 1 /canary 1000 /" "$CANARY"'
+
 canary_new 66 "$PLANFILE.md" \
   "a finished plan left beside the live docs" \
   "sits in docs/ beside the live documents" \

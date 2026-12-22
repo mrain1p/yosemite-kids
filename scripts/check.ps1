@@ -2780,7 +2780,8 @@ if ($snap.Success -and ($snap.Value -notmatch 'childScrolled')) {
 #     Each guard was negative-tested once, by hand, by its author, and then
 #     never again - and three had gone blind before anyone looked. The canary
 #     (scripts/guard-canary.sh) breaks the tree on purpose and asserts the
-#     gate notices; this clause makes a case there mandatory from 56 upward.
+#     gate notices; this clause makes a case there mandatory for every guard
+#     (from 56 until roadmap 10.16 gave guards 1-55 their cases).
 $canaryScript = "scripts/guard-canary.sh"
 if (-not (Test-Path $canaryScript)) {
     Fail-Guard "scripts/guard-canary.sh is gone. It is the only thing that proves a guard can still fail; put it back before adding to the gate."
@@ -2788,9 +2789,8 @@ if (-not (Test-Path $canaryScript)) {
 $canaryText = Get-Content $canaryScript
 $declared = (Get-Content "scripts/check.sh" | Where-Object { $_ -match '^# (\d+)\.' } | ForEach-Object { [int]$Matches[1] }) | Sort-Object -Unique
 foreach ($n in $declared) {
-    if ($n -lt 56) { continue }
     if (-not ($canaryText | Where-Object { $_ -match "^canary(_new)? $n " })) {
-        Fail-Guard "guard $n has no case in scripts/guard-canary.sh. A guard nobody has watched fail is indistinguishable from one that cannot fail; add a mutation there that makes it fire (from 56 upward, every guard has one)."
+        Fail-Guard "guard $n has no case in scripts/guard-canary.sh. A guard nobody has watched fail is indistinguishable from one that cannot fail; add a mutation there that makes it fire (every guard has one)."
     }
 }
 # 66. Finished plans live in docs/archive, and docs/ holds only what is live.

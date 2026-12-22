@@ -13,7 +13,7 @@ The paragraph explaining each rule is beside the guard itself: open
 `scripts/check.sh` and search for `# <number>.`. *Reads* lists the files the
 guard inspects, so a change to one of them tells you which guards to expect.
 *Canary* says whether `scripts/guard-canary.sh` has a case proving the guard
-can still fail (guard 65 requires one from 56 upward).
+can still fail (guard 65 requires one for every guard).
 
 | # | Rule | Reads | Canary |
 | --- | --- | --- | --- |

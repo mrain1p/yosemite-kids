@@ -780,8 +780,8 @@ on Linux, where the bash gate takes seconds; on a Windows bash it is five
 minutes a run, which is why the canary never had a clean full run by hand.
 The same round generated `docs/GUARDS.md` from the headings (guard 67 keeps it
 current) and moved the finished `PLAN-*.md` records to `docs/archive/` (guard
-66 keeps them there). **Still open:** cases for guards 1–55, which the
-meta-check deliberately does not demand yet.
+66 keeps them there). Guards 1–55 got their cases in 10.16, and the
+meta-check now demands one from every guard.
 
 Two harness bugs are fixed already and are worth not re-learning:
 
@@ -882,8 +882,8 @@ Added by the round itself, found while clearing the review's list:
 - **Docs compaction.** The changelog's sections before 1.8.0 move to
   `docs/archive/`; the roadmap's struck items move to a done appendix so the
   live half reads as a plan again.
-- **Canary cases for guards 1–55**, in batches across rounds, so the
-  meta-check can one day demand them.
+- ~~**Canary cases for guards 1–55**, in batches across rounds, so the
+  meta-check can one day demand them.~~ Done in one round: §10.16.
 - **Ops, the owner's:** the release keystore and its password file backed up
   off-machine; a nightly copy of the hub's data volume on the NAS through DSM's
   task scheduler (one manual copy from 2026-09-14 exists).
@@ -1913,9 +1913,23 @@ them is churn in sync-skill files.
 
 ### 10.16 The gate's reach
 
-Some guards still have no canary case (the Canary column of `GUARDS.md`,
-generated, so the count cannot go stale here): raise guard 65's floor from
-56 to 1 over a few sessions (five minutes a case on Windows, seconds on CI).
+**Done** (8cb8c65 and the commit carrying this note). Every numbered guard has
+a case in `scripts/guard-canary.sh`, and guard 65's floor is 1, so an old
+guard losing its only case fails the gate as a new one without a case always
+did. The 44 guards below 56 that had none got one each, breaking text the
+guard itself pins or appending one line; 14, 25, 26, 27 and 49 got a second
+for a second clause. Guard 18 is each gate parsing the other's script, so
+each half is judged by the one gate that can fire it (`canary()`'s sixth
+argument), and the bash half is skipped out loud where there is no
+PowerShell. The PowerShell guard 26 reads the manifest case-sensitively, as
+bash does, because `honourWhy` read as a `why` there. Every case was
+watched firing in both gates, in a detached worktree.
+
+Deliberately left: the unnumbered top-of-file checks (the clockless files,
+`:core`/`:crawl` imports, CRLF, the doc-path promise, the secretless and
+`isHub` rules) have no number, so guard 65 cannot demand a case for them;
+and `check.ps1` cannot yet run under `pwsh` on Linux, so CI proves only the
+bash half of each case and the PowerShell half is proved by hand at release.
 The two declaration holes the map found are closed (4ff979f): `honouredBy`
 is required, and guard 62(b)/(d) read only code.
 

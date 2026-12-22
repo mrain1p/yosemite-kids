@@ -2466,14 +2466,15 @@ grep -q "childScrolled" <<<"$snap_guarded" ||
 #     that missed every You-tab shelf). scripts/guard-canary.sh breaks the
 #     tree on purpose, one mutation at a time, and asserts the gate notices.
 #     This is the clause that makes a case there mandatory rather than a
-#     convention: from 56 upward, every guard has one, and CI runs them.
+#     convention: every guard has one, and CI runs them. It began at 56,
+#     where the canary started; roadmap 10.16 wrote cases for the 44 older
+#     guards that had none and took the floor to 1.
 canary_script=scripts/guard-canary.sh
 [ -f "$canary_script" ] ||
   guard_fail "scripts/guard-canary.sh is gone. It is the only thing that proves a guard can still fail; put it back before adding to the gate."
 for n in $(grep -oE "^# [0-9]+[.]" scripts/check.sh | tr -d " #."); do
-  [ "$n" -ge 56 ] || continue
   grep -qE "^canary(_new)? $n " "$canary_script" ||
-    guard_fail "guard $n has no case in scripts/guard-canary.sh. A guard nobody has watched fail is indistinguishable from one that cannot fail; add a mutation there that makes it fire (from 56 upward, every guard has one)."
+    guard_fail "guard $n has no case in scripts/guard-canary.sh. A guard nobody has watched fail is indistinguishable from one that cannot fail; add a mutation there that makes it fire (every guard has one)."
 done
 # 66. Finished plans live in docs/archive, and docs/ holds only what is live.
 #     Eight PLAN-*.md files - a third of the documentation by weight - sat
