@@ -139,12 +139,15 @@ fi
 # guard past the offending line ran for 1.2.0, 1.3.0 or 1.4.0.
 #
 # A here-string has no second process and therefore no pipe: `grep -q p <<<"$x"`.
+# Any other writer (a grep -v over a file, a tr) dies the same way, so it goes
+# through a process substitution, whose exit nobody reads: `grep -q p < <(cmd)`.
+# This rule named printf alone until 1.16.0, and guard 96 failed on Linux for it.
 # Only the -q forms, and not this file's own prose about them. `grep -c`, `-o`
 # and a bare grep all read to EOF, so printf finishes and there is no pipe to
 # break; it is the early exit that does the damage.
-pipe_lines=$(grep -nE 'printf .*\| *grep -[a-zA-Z]*q' "$0" | grep -vE "^[0-9]+: *#" | cut -d: -f1 | tr "\n" " " || true)
+pipe_lines=$(grep -nE '[^|]\| *grep -[a-zA-Z]*q' "$0" | grep -vE "^[0-9]+: *#" | cut -d: -f1 | tr "\n" " " || true)
 if [ -n "$pipe_lines" ]; then
-  guard_fail "check.sh line(s) $pipe_lines pipe printf into grep. When grep -q matches it exits, printf gets EPIPE, and pipefail turns a PASSING guard into a failing gate — silently, and only on Linux. Use a here-string: grep -q pattern <<<\"\$var\"."
+  guard_fail "check.sh line(s) $pipe_lines pipe into grep -q. When it matches it exits, the writer gets EPIPE, and pipefail turns a PASSING guard into a failing gate — silently, and only on Linux. Use a here-string: grep -q pattern <<<\"\$var\", or grep -q pattern < <(command)."
 fi
 # Every text file in the working tree ends its lines with LF, and only `.bat`
 # is allowed not to.
@@ -483,7 +486,7 @@ other_rows=$(grep -oE 'DeviceStores[.][A-Z][A-Z0-9_]*\b' <<<"$secret_code" | gre
 # (d) Joined, as the PowerShell mirror reads it: an include wrapped across
 # two lines is still an include.
 for f in "$backup_xml" "$extract_xml"; do
-  if tr '\n' ' ' < "$f" | grep -qE "<include[^>]*path=${q}secrets(_plain)?([.]xml)?${q}"; then
+  if grep -qE "<include[^>]*path=${q}secrets(_plain)?([.]xml)?${q}" < <(tr '\n' ' ' < "$f"); then
     guard_fail "$f backs up the AI API key store. Only its exclude keeps that credential on the device - remove the line."
   fi
 done
@@ -1124,7 +1127,7 @@ shelf_ids=$(sed -n '/object HomeShelf {/,/^}/p' "$shelf_src" | grep -oE 'const v
 [ -n "$shelf_ids" ] || guard_fail "no ids found in object HomeShelf; guard 33 is blind."
 shelf_catalogue=$(sed -n '/val HOME_SHELVES/,/^)/p' "$shelf_src")
 for id in $shelf_ids; do
-  echo "$shelf_catalogue" | grep -q "HomeShelf\.$id\b" ||
+  grep -q "HomeShelf\.$id\b" <<<"$shelf_catalogue" ||
     guard_fail "HomeShelf.$id is not in HOME_SHELVES, so no home ever draws it. Add it to the catalogue, or delete the id."
   grep -q "HomeShelf\.$id ->" "$shelves_src" ||
     guard_fail "HomeShelf.$id has no branch in HomeShelves.kt. A shelf a parent can order and the home cannot draw fails silently, on both form factors."
@@ -1152,7 +1155,7 @@ tl_code=$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$tl_src" || true)
 tl_bad=$(echo "$tl_code" | grep -nE "SessionGuard|sessionGuard" || true)
 [ -z "$tl_bad" ] ||
   guard_fail "TimeLeft.kt reads SessionGuard. The 1 Hz value must be interpolated from the last authoritative read (interpolateRemainingMs), not re-read - remainingAll() writes to prefs through rolloverIfNewDay(). Found: $tl_bad"
-echo "$tl_code" | grep -qE "interpolateRemaining(Ms)?\(" ||
+grep -qE "interpolateRemaining(Ms)?\(" <<<"$tl_code" ||
   guard_fail "TimeLeft.kt no longer calls interpolateRemaining. Whatever now produces the chrome's time-left must be a pure function with a test, or the value goes stale again."
 
 # 35. A focus modifier only sees what comes AFTER it in the chain.
@@ -1203,7 +1206,7 @@ for f in $(find app/src/main -name '*.kt'); do
     guard_fail "YosemiteScreen.kt applies .focusRestorer(). On the page beside the TV nav rail its exit hook ate the LEFT press into the rail, and the focus loss it was meant to cure was measured on the emulator and does not happen. Leave the page a plain focusGroup; the content Box there says what was pressed."
 done
 rail_flat=$(tr -d '[:space:]' < app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt)
-echo "$rail_flat" | grep -qE '\.onFocusChanged\{[^}]*\}\.focusGroup\(\)' ||
+grep -qE '\.onFocusChanged\{[^}]*\}\.focusGroup\(\)' <<<"$rail_flat" ||
   guard_fail "TvNavRail.kt no longer has .onFocusChanged { }.focusGroup() on the rail's Column. That pair is how the host learns the remote has left the rail; without it the rail never collapses and nothing says so."
 
 # 36. No colour literal on a kid-facing screen.
@@ -1799,7 +1802,7 @@ pip_calls=$(grep -c "enterPictureInPictureMode(" "$player_src" || true)
 [ "$pip_calls" = "1" ] ||
   guard_fail "$player_src calls enterPictureInPictureMode() on $pip_calls lines. It is called once, inside enterPip(), which asks pipEligible() first. Route the new gesture, button or key through enterPip() and read its false."
 pip_door=$(sed -n '/private fun enterPip()/,/^    }/p' "$player_src" || true)
-echo "$pip_door" | grep -q "pipEligible()" ||
+grep -q "pipEligible()" <<<"$pip_door" ||
   guard_fail "enterPip() in $player_src no longer asks pipEligible(). That check is the only thing standing between a blocked card and a floating window of the video it blocked."
 #     And the half of the swipe that is arithmetic stays arithmetic. Touch
 #     handling needs a finger; the threshold, the flick velocity and how big
@@ -3716,7 +3719,7 @@ if [ ! -f "$hub_wf" ] || [ ! -f "$build_wf" ]; then
 else
   hub_wf_text=$(tr -d '\r' < "$hub_wf")
   build_wf_text=$(tr -d '\r' < "$build_wf")
-  build_name=$(sed -nE 's/^name: *"?([^"]*[^" ])"? *$/\1/p' <<<"$build_wf_text" | head -1)
+  build_name=$(sed -nE 's/^name: *"?([^"]*[^" ])"? *$/\1/p' <<<"$build_wf_text" | head -1 || true)
   [ -n "$build_name" ] ||
     guard_fail "guard 92 cannot read build.yml's name: line, so it cannot check what hub-image.yml waits for."
   grep -qE '^  push:' <<<"$build_wf_text" ||
@@ -3780,7 +3783,7 @@ if [ -z "$froms" ]; then
 else
   grep -qE -- '--platform=\$\{?BUILDPLATFORM' <<<"$(head -1 <<<"$froms")" ||
     guard_fail "hub/Dockerfile's first stage (the one that runs Gradle) is not pinned to --platform=\$BUILDPLATFORM, so a multi-platform build compiles the jar again under emulation for every platform."
-  if tail -n +2 <<<"$froms" | grep -q -- '--platform'; then
+  if grep -q -- '--platform' < <(tail -n +2 <<<"$froms"); then
     guard_fail "hub/Dockerfile pins a later stage's --platform. The runtime stage must follow the target platform, or every image in the manifest is the builder's architecture."
   fi
 fi
@@ -3873,7 +3876,7 @@ ks96=core/src/main/kotlin/io/yosemitekids/app/ui/KidState.kt
 [ -f "$ks96" ] || guard_fail "$ks96 is gone; guard 96 is blind."
 grep -qF "fun of(" "$ks96" || guard_fail "KidState.of is gone from $ks96; guard 96 is blind."
 for f in app/src/main/java/io/yosemitekids/app/data/SessionGuard.kt hub/src/main/kotlin/io/yosemitekids/hub/HubKidHome.kt; do
-  grep -vE "^[[:space:]]*(//|\*|/\*)" "$f" | grep -qF "KidState.of(" ||
+  grep -qF "KidState.of(" < <(grep -vE "^[[:space:]]*(//|\*|/\*)" "$f") ||
     guard_fail "$f no longer computes the page's state through KidState.of. A face that works out 'resting' for itself rests on a different rule from the other face."
 done
 sniff96=$(grep -rnE 'listOf\("(🌙|⏰|🌟|🎉|💛)"' --include=*.kt app/src/main || true)
@@ -4377,7 +4380,7 @@ for decl in "fun shelfSnapDistance(" "class TvShelfSnap" "provides TvRowPivot"; 
 done
 for f in HomeShelves ChannelShelves VideoGrid YouScreen PlaylistShelves; do
   p=app/src/main/java/io/yosemitekids/app/ui/$f.kt
-  grep -vE '^[[:space:]]*(//|\*|/\*)' "$p" | grep -qF "TvSnapContainer(" ||
+  grep -qF "TvSnapContainer(" < <(grep -vE '^[[:space:]]*(//|\*|/\*)' "$p") ||
     guard_fail "$f.kt draws a television page that does not settle a row whole (no TvSnapContainer). Without it the row above the focus is left cut through its art (build/shots/tv-03)."
 done
 
@@ -4548,7 +4551,7 @@ for pair in "KidSurface $ks111" "SettingsSurface $ss111"; do
   guard 111 found no fun in $src; it is blind"
   for fn in $fns; do
     grep -qE "$obj([.]$fn[(]|::$fn([^a-zA-Z0-9_]|$))" "$corp111" && continue
-    grep -E "^$src:" "$corp111" | grep -vE "fun +$fn[(]" | grep -qE "(^|[^a-zA-Z0-9_.])$fn[(]" && continue
+    grep -qE "(^|[^a-zA-Z0-9_.])$fn[(]" < <(grep -E "^$src:" "$corp111" | grep -vE "fun +$fn[(]") && continue
     m111="$m111
   $obj.$fn is declared and nothing calls it"
   done
