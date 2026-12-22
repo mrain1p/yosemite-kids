@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import io.yosemitekids.app.data.LimitKind
 import io.yosemitekids.app.data.Remaining
 import io.yosemitekids.app.data.interpolateRemaining
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 // ---------------------------------------------------------------------------
@@ -171,7 +170,7 @@ internal fun PlayerCountdownTicker(
             into.value = if (left != null && countdownShows(left.ms, quiet)) {
                 CountdownFrame(left.ms, videoLeftMs(), left.kind, left.label)
             } else null
-            delay(1_000)
+            screenTick(1_000)
         }
     }
 }

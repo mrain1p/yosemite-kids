@@ -2,7 +2,6 @@ package io.yosemitekids.app.ui
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -174,7 +173,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // And the video caches, so a TV switched on after a week does not show
         // last week's uploads until someone leaves it sitting on Home.
         io.yosemitekids.app.data.ContentWarmWorker.schedule(applicationContext)
-        setContent {
+        setScreenContent {
                 // The family config drives who exists and whether this device is
                 // dedicated; reloaded whenever a push lands or settings close.
                 var family by remember { mutableStateOf(initialConfig) }
@@ -217,7 +216,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 var pickerRefresh by remember { mutableIntStateOf(0) }
                 // A pushed config can rename, delete or reassign kids out from
                 // under the current pick — re-resolve rather than show a ghost.
-                LaunchedEffect(family) {
+                fun settleActive() {
                     val resolved = resolveActive(family)
                     if (family.profiles.isEmpty()) activeProfileId = null
                     else if (activeProfileId == null ||
@@ -225,6 +224,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         (assignedId(family) != null && assignedId(family) != activeProfileId)
                     ) activeProfileId = resolved
                 }
+                LaunchedEffect(family) { settleActive() }
                 // PlayerActivity (screen-time gate, history, channel minutes)
                 // reads the active kid from ActiveProfileStore on its own. The
                 // picker writes it, but a *dedicated* device resolves its kid
@@ -356,6 +356,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         // (file + JSON) stays off-main, only the apply lands there.
                         lifecycleScope.launch {
                             family = withContext(Dispatchers.IO) { configStore.load() }
+                            // Here and not only in the effects above: they wait
+                            // for this screen to show (setScreenContent), and a
+                            // push that lands behind the player must already
+                            // name the kid the next video is counted against.
+                            settleActive()
+                            activeProfileId?.let { activeProfiles.setActive(it) }
                             vm.refresh()
                         }
                     }

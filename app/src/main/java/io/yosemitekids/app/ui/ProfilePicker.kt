@@ -58,7 +58,6 @@ import io.yosemitekids.app.data.Profile
 import io.yosemitekids.app.data.directionPinMatches
 import io.yosemitekids.app.data.isValidDirectionPin
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -350,7 +349,7 @@ fun DirectionPinScreen(
     // A closed door counts itself down, so the pad wakes when it opens.
     LaunchedEffect(wait > 0) {
         while (wait > 0) {
-            delay(1000)
+            screenTick(1_000)
             wait = waitSeconds()
         }
     }
@@ -465,7 +464,7 @@ fun KidPasswordScreen(
     val scope = rememberCoroutineScope()
     LaunchedEffect(wait > 0) {
         while (wait > 0) {
-            delay(1000)
+            screenTick(1_000)
             wait = waitSeconds()
         }
     }

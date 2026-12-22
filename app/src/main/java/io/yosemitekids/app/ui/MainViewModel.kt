@@ -2732,6 +2732,12 @@ class MainViewModel(
         viewModelScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(SyncCadence.IN_APP_MS)
+                // Nobody is looking: the worker's backstop keeps the device in
+                // step, and the sweep this owes runs the moment somebody is.
+                // Listening counts as looking; its rules can still change.
+                if (ListenService.player == null) {
+                    io.yosemitekids.app.data.AppVisibility.awaitForeground()
+                }
                 // Keyed per-kid ViewModels outlive a profile switch in the
                 // activity's store; only the one on screen gets to poll.
                 if (!uiActive) continue

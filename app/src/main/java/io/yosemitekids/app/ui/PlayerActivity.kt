@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.Animatable
@@ -90,6 +89,7 @@ import io.yosemitekids.app.data.YouTubeRepository
 import io.yosemitekids.app.data.listenDrainPercent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -511,6 +511,18 @@ class PlayerActivity : ComponentActivity() {
     /** Kid-facing line while a window has playback down to sound only. */
     private val listenOnlyMessage = mutableStateOf<String?>(null)
 
+    /** Stopped: behind another app, or the screen is off. Not picture-in-picture, which still shows. */
+    private val offStage = mutableStateOf(false)
+
+    /**
+     * Holds this activity's clocks while it is hidden and silent. Hidden but
+     * sounding is in use — listening, or a phone's remote play — and there the
+     * sitting is being spent, so the tick that spends it must run.
+     */
+    private suspend fun awaitInUse() {
+        snapshotFlow { !offStage.value || listeningState.value || wantsPlay.value }.first { it }
+    }
+
     private fun pokeControls() {
         // Touch gets a beat longer: a finger has to travel to the button it
         // just revealed, a remote press already sits on the right key.
@@ -853,6 +865,7 @@ class PlayerActivity : ComponentActivity() {
         // position read this light is free next to the 5s stats tick below.
         lifecycleScope.launch {
             while (isActive) {
+                awaitInUse()
                 delay(500)
                 val exo = player ?: continue
                 if (!exo.isPlaying) continue
@@ -882,6 +895,7 @@ class PlayerActivity : ComponentActivity() {
         // Persist progress and enforce screen-time rules every 5s while playing.
         lifecycleScope.launch {
             while (isActive) {
+                awaitInUse()
                 delay(5_000)
                 saveProgress()
                 // A window can open or close mid-story: bedtime arriving drops
@@ -936,7 +950,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
 
-        setContent {
+        setScreenContent {
             // The kid's look for the page under the video (the portrait column
             // and the quality dialog); the stage below re-asserts the dark
             // scheme for itself, because a video surface is black in every look.
@@ -1957,6 +1971,9 @@ class PlayerActivity : ComponentActivity() {
             )
             var left = seconds
             while (left > 0) {
+                // Held while hidden: Home over this card must not start the
+                // next video where nobody can see it.
+                awaitInUse()
                 delay(1_000)
                 left--
                 endCard.value = endCard.value?.copy(secondsLeft = left) ?: return@launch
@@ -2332,7 +2349,9 @@ class PlayerActivity : ComponentActivity() {
                     MediaItem.Builder().setUri(url)
                         .setMediaMetadata(mediaMetadata).build()
                 )
-        val wasPlaying = if (resumeMs != null) exo.playWhenReady else true
+        // A load that finishes after the player was left waits, paused, for the
+        // kid to come back; it used to start playing to an empty room.
+        val wasPlaying = if (resumeMs != null) exo.playWhenReady else !offStage.value || listenActive
         if (audioOnly && audioUrl != null) {
             exo.setMediaSource(progressive(audioUrl))
         } else {
@@ -2497,7 +2516,7 @@ class PlayerActivity : ComponentActivity() {
     /** Friendly full-screen block (bedtime / session limits) instead of the player. */
     private fun showBlockedScreen(reason: String, icon: String) {
         preBlocked = true
-        setContent {
+        setScreenContent {
             MaterialTheme(colorScheme = YosemiteDarkColors, typography = YosemiteTypography) {
                 Box(
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim),
@@ -2987,6 +3006,15 @@ class PlayerActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         io.yosemitekids.app.data.AppVisibility.startedActivities++
+        if (offStage.value) {
+            offStage.value = false
+            // The five-second tick slept while this was hidden (awaitInUse):
+            // a window that opened or closed meanwhile counts from now.
+            if (player != null) {
+                syncListenOnlyWindow()
+                reseedCountdown()
+            }
+        }
     }
 
     override fun onStop() {
@@ -3017,7 +3045,13 @@ class PlayerActivity : ComponentActivity() {
         // Listen mode is the whole point of not pausing here; leaving with
         // the feature off, the player paused, or the activity finishing
         // still pauses as always.
-        if (!listenActive) player?.pause()
+        if (!listenActive) {
+            player?.pause()
+            // Said outright: a player still loading was never told to play, so
+            // pausing it changes nothing and the listener stays quiet.
+            wantsPlay.value = false
+        }
+        offStage.value = true
     }
 
     override fun onDestroy() {
@@ -4117,7 +4151,7 @@ private fun BoxScope.PlayerControlsOverlay(
                 durationMs = it.duration.coerceAtLeast(0)
                 bufferedMs = it.bufferedPosition.coerceAtLeast(0)
             }
-            delay(if (wanted()) 250 else 1_000)
+            screenTick(if (wanted()) 250 else 1_000)
         }
     }
 

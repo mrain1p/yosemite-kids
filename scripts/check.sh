@@ -4611,6 +4611,54 @@ hits112=$(printf "%s\n" "$kdoc112" | grep -v "^kdocs " || true)
 $hits112
 A KDoc is followed by another KDoc, a closing brace, or the end of the file. Merge two on one declaration, move an orphan onto what it describes (or delete it when that is gone), and write a file or section header as /* */."
 
+# 113. A screen nobody can see does no work.
+#     Compose stops animations when an activity stops and goes on recomposing,
+#     so the home's page fade, caught by a sync while it was behind the player,
+#     could never finish and rebuilt the home sixty times a second until
+#     somebody opened the app: half a core on a television for days. The other
+#     half was clocks that ticked for nobody, and every closed player kept in
+#     memory by the service that says whether this is a television. (a) every
+#     activity sets its content through setScreenContent, whose frames stop
+#     with the activity (OnScreenTest runs it); (b) a loop in the ui package that
+#     waits with delay() is a clock, so it waits with screenTick, or holds on
+#     awaitInUse or awaitForeground; (c) UI_MODE_SERVICE is asked for through
+#     the application's context. Code lines only.
+onscreen113=app/src/main/java/io/yosemitekids/app/ui/OnScreen.kt
+cmt113='^[[:space:]]*(//|[*]|/[*])'
+code113=$(grep -vE "$cmt113" "$onscreen113" 2>/dev/null || true)
+for need113 in "fun ComponentActivity.setScreenContent(" "framesWhileStarted(checkNotNull(" "ON_STOP -> clock.pause()" "suspend fun screenTick("; do
+  grep -qF "$need113" <<<"$code113" ||
+    guard_fail "$onscreen113 no longer has '$need113'; guard 113 is blind, or a hidden screen recomposes again."
+done
+#    (a)
+raw113=$(grep -rnE '(^|[^A-Za-z])setContent[[:space:]]*[({]' app/src/main --include=*.kt | grep -vF "$onscreen113" | grep -vE ':[0-9]+:[[:space:]]*(//|[*]|/[*])' || true)
+[ -z "$raw113" ] || guard_fail "an activity sets its content directly:
+$raw113
+Use setScreenContent: a stopped activity goes on recomposing, and a page fade that cannot finish then runs for ever."
+#    (b)
+loops113=$(find app/src/main/java/io/yosemitekids/app/ui -name '*.kt' | sort | xargs awk '
+  function shut() { if (open && waits && !held) print file ":" at ": " head; open = 0 }
+  FNR == 1 { shut(); file = FILENAME }
+  { line = $0; sub(/\r$/, "", line) }
+  line ~ /^[ \t]*(\/\/|\*|\/\*)/ { next }
+  { match(line, /^ */); ind = RLENGTH }
+  open && ind <= depth && line ~ /[^ ]/ { shut() }
+  !open && line ~ /^ *while \(.*\{ *$/ { open = 1; depth = ind; at = FNR; head = line; sub(/^ */, "", head); waits = 0; held = 0; n++; next }
+  open && line ~ /(^|[^A-Za-z])delay\(/ { waits = 1 }
+  open && line ~ /(awaitInUse|awaitForeground)\(/ { held = 1 }
+  END { shut(); print "loops " n + 0 }')
+read113=$(awk '/^loops / { n += $2 } END { print n + 0 }' <<<"$loops113")
+[ "$read113" -gt 0 ] || guard_fail "guard 113 read no loop in the ui package; it is blind."
+hits113=$(grep -v '^loops ' <<<"$loops113" || true)
+[ -z "$hits113" ] || guard_fail "a loop that waits with delay() and never asks whether anyone is looking:
+$hits113
+In a composable wait with screenTick. In a scope, call awaitInUse (the player) or AppVisibility.awaitForeground first."
+#    (c)
+ctx113=$(grep -rnE 'getSystemService\(.*UI_MODE_SERVICE' app/src/main --include=*.kt | grep -vE ':[0-9]+:[[:space:]]*(//|[*]|/[*])' | grep -vF 'applicationContext' || true)
+[ -z "$ctx113" ] || guard_fail "UI_MODE_SERVICE asked for through a context that may be an activity:
+$ctx113
+UiModeManager keeps it for the life of the process, so every closed screen stays in memory. Use context.applicationContext."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 

@@ -5006,6 +5006,49 @@ $($hits112 -join "`n")
 A KDoc is followed by another KDoc, a closing brace, or the end of the file. Merge two on one declaration, move an orphan onto what it describes (or delete it when that is gone), and write a file or section header as /* */."
 }
 
+# 113. A screen nobody can see does no work.
+#     (Same paragraph as check.sh: Compose goes on recomposing a stopped
+#     activity, and a page fade that cannot finish then never stops. (a) every
+#     activity goes through setScreenContent; (b) a ui loop that waits with
+#     delay() waits with screenTick, or holds on awaitInUse or
+#     awaitForeground; (c) UI_MODE_SERVICE through the application's context.)
+$onScreen113 = "app/src/main/java/io/yosemitekids/app/ui/OnScreen.kt"
+$cmt113 = '^\s*(//|\*|/\*)'
+$code113 = ""
+if (Test-Path $onScreen113) { $code113 = (Get-Content $onScreen113 | Where-Object { $_ -notmatch $cmt113 }) -join "`n" }
+foreach ($need in @("fun ComponentActivity.setScreenContent(", "framesWhileStarted(checkNotNull(", "ON_STOP -> clock.pause()", "suspend fun screenTick(")) {
+    if (-not $code113.Contains($need)) { Fail-Guard "$onScreen113 no longer has '$need'; guard 113 is blind, or a hidden screen recomposes again." }
+}
+$raw113 = @(); $loop113 = @(); $ctx113 = @(); $read113 = 0
+foreach ($f in (Get-ChildItem -Recurse -File -Filter *.kt -Path app/src/main | Sort-Object FullName)) {
+    $rel = (Resolve-Path -Relative $f.FullName).Replace([char]92, [char]47) -replace '^\./', ''
+    $open = $false; $waits = $false; $held = $false; $depth = 0; $at = ""
+    $no = 0
+    foreach ($line in [System.IO.File]::ReadAllLines($f.FullName)) {
+        $no++
+        if ($line -match $cmt113) { continue }
+        if ($rel -ne $onScreen113 -and $line -cmatch '(^|[^A-Za-z])setContent\s*[({]') { $raw113 += "${rel}:${no}: $($line.Trim())" }
+        if ($line -cmatch 'getSystemService\(.*UI_MODE_SERVICE' -and -not $line.Contains("applicationContext")) { $ctx113 += "${rel}:${no}: $($line.Trim())" }
+        $ind = $line.Length - $line.TrimStart(' ').Length
+        if ($open -and $ind -le $depth -and $line.Trim()) {
+            if ($waits -and -not $held) { $loop113 += $at }
+            $open = $false
+        }
+        if (-not $open -and $rel.Contains("/app/ui/") -and $line -cmatch '^ *while \(.*\{ *$') {
+            $open = $true; $depth = $ind; $waits = $false; $held = $false; $read113++
+            $at = "${rel}:${no}: $($line.Trim())"
+            continue
+        }
+        if ($open -and $line -cmatch '(^|[^A-Za-z])delay\(') { $waits = $true }
+        if ($open -and $line -cmatch '(awaitInUse|awaitForeground)\(') { $held = $true }
+    }
+    if ($open -and $waits -and -not $held) { $loop113 += $at }
+}
+if ($read113 -eq 0) { Fail-Guard "guard 113 read no loop in the ui package; it is blind." }
+if ($raw113.Count -gt 0) { Fail-Guard "an activity sets its content directly:`n$($raw113 -join "`n")`nUse setScreenContent: a stopped activity goes on recomposing, and a page fade that cannot finish then runs for ever." }
+if ($loop113.Count -gt 0) { Fail-Guard "a loop that waits with delay() and never asks whether anyone is looking:`n$($loop113 -join "`n")`nIn a composable wait with screenTick. In a scope, call awaitInUse (the player) or AppVisibility.awaitForeground first." }
+if ($ctx113.Count -gt 0) { Fail-Guard "UI_MODE_SERVICE asked for through a context that may be an activity:`n$($ctx113 -join "`n")`nUiModeManager keeps it for the life of the process, so every closed screen stays in memory. Use context.applicationContext." }
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

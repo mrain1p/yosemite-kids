@@ -19,6 +19,21 @@ pairing, as they were first built - are in
 
 ## What changed
 
+### A hidden app does no work (after 1.15.0)
+
+A television running 1.12.0 spent about 60% of a core for days with the app in
+the background. Compose stops animations when an activity stops, but goes on
+recomposing: the home's page fade (`AnimatedContent`, whose target is the whole
+`UiState`) marks itself changed on every pass until its animation ends, so one
+state change landing while the home was hidden - behind the player counts -
+rebuilt the home every frame until somebody opened the app. Every activity now
+sets its content through `setScreenContent` (`OnScreen.kt`), whose frames stop
+with it. Found on the way and fixed with it: clocks and LAN polls that ticked
+behind a hidden screen (`screenTick`, `awaitInUse`, `awaitForeground`), a load
+or an Up next card that could start a video after Home was pressed, and every
+closed player kept in memory by a `UiModeManager` asked for through the
+activity. Guard 113 and `OnScreenTest` hold it.
+
 ### The end-to-end map, and the round it produced (docs, after 1.15.0)
 
 `docs/HOW-IT-WORKS.md` is new: the connective document that follows a parent's

@@ -21,7 +21,6 @@ import io.yosemitekids.app.data.ConfigStore
 import io.yosemitekids.app.data.LanClient
 import io.yosemitekids.app.data.PairedDevice
 import io.yosemitekids.app.data.Stats
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -84,7 +83,7 @@ fun StatsScreen(
                     fetchedAt = System.currentTimeMillis()
                 }
             }
-            delay(5_000) // keeps now-playing current
+            screenTick(5_000) // keeps now-playing current
         }
     }
 

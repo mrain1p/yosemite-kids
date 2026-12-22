@@ -331,6 +331,8 @@ HUBKIDHIST=hub/src/main/kotlin/io/yosemitekids/hub/HubKidHistory.kt
 HUBSTORE=hub/src/main/kotlin/io/yosemitekids/hub/HubStore.kt
 REORDER=app/src/main/java/io/yosemitekids/app/ui/Reorder.kt
 RAIL=app/src/main/java/io/yosemitekids/app/ui/TvNavRail.kt
+TIMELEFT=app/src/main/java/io/yosemitekids/app/ui/TimeLeft.kt
+FORMFACTOR=app/src/main/java/io/yosemitekids/app/ui/FormFactor.kt
 YOUSCREEN=app/src/main/java/io/yosemitekids/app/ui/YouScreen.kt
 SCREEN=app/src/main/java/io/yosemitekids/app/ui/YosemiteScreen.kt
 CHANSHELF=app/src/main/java/io/yosemitekids/app/ui/ChannelShelves.kt
@@ -1592,6 +1594,22 @@ canary 112 "$KIDSURF" \
   "a KDoc stacked on another" \
   "sit on no declaration" \
   'sed -i "/^    \/\*\* Rows a shelf previews before/i\    /** canary: the declaration this described has gone. */" "$KIDSURF"'
+
+# The three ways a hidden screen went on working: an activity that sets its
+# content past setScreenContent, a clock that ticks for nobody, and an activity
+# handed to the service that keeps it.
+canary 113 "$PLAYER" \
+  "an activity that sets its content directly" \
+  "sets its content directly" \
+  'sed -i "s/        setScreenContent {/        setContent {/" "$PLAYER"'
+canary 113 "$TIMELEFT" \
+  "a clock that ticks behind a hidden screen" \
+  "never asks whether anyone is looking" \
+  'sed -i "s/screenTick(1_000)/kotlinx.coroutines.delay(1_000)/" "$TIMELEFT"'
+canary 113 "$FORMFACTOR" \
+  "an activity handed to the UI mode service" \
+  "through a context that may be an activity" \
+  'sed -i "s/context.applicationContext.getSystemService/context.getSystemService/" "$FORMFACTOR"'
 
 echo
 if [ "$failed" -gt 0 ]; then

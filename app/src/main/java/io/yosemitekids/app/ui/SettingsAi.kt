@@ -28,7 +28,6 @@ import io.yosemitekids.app.data.ScreeningStore
 import io.yosemitekids.app.data.SettingsSurface
 import io.yosemitekids.app.data.SourceCache
 import io.yosemitekids.app.data.VideoRulings
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -644,7 +643,7 @@ internal fun AiReviewSection(
             }
             all = snapshot.first
             stillScreening = snapshot.second
-            delay(4_000)
+            screenTick(4_000)
         }
     }
 
@@ -665,7 +664,7 @@ internal fun AiReviewSection(
                         json?.let { io.yosemitekids.app.data.Stats.parse(it)?.aiFlagged }.orEmpty()
                 }
             }
-            if (live) delay(15_000)
+            if (live) screenTick(15_000)
             live = true
         }
     }

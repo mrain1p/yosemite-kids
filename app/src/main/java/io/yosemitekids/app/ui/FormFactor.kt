@@ -37,7 +37,9 @@ enum class FormFactor {
  * folding them together would couple pairing behaviour to a layout concern.
  */
 fun formFactorOf(context: Context): FormFactor =
-    if ((context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager)
+    // The application's: a UiModeManager holds the context it came from for the
+    // life of the process, so an activity's own kept every closed player.
+    if ((context.applicationContext.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager)
             .currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     ) FormFactor.Tv else FormFactor.Phone
 

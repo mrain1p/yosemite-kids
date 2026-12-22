@@ -128,3 +128,4 @@ can still fail (guard 65 requires one from 56 upward).
 | 110 | A short code is minted and redeemed by one machine. | `hub/src/main/kotlin/io/yosemitekids/hub/CodeBook.kt`, `hub/src/main/kotlin`, `hub/src/main/kotlin/io/yosemitekids/hub/HubTokens.kt`, `hub/src/main/kotlin/io/yosemitekids/hub/HubBrowsers.kt` | yes |
 | 111 | A manifest is read, not just declared: its caps, its empty lines, its helpers. | `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main/kotlin`, `core/src/main/kotlin/io/yosemitekids/app/ui/KidSurface.kt`, `core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt`, `hub/src/main/resources/web/kid.html` | yes |
 | 112 | A KDoc sits on the declaration it describes. | `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main/kotlin` | yes |
+| 113 | A screen nobody can see does no work. | `app/src/main/java/io/yosemitekids/app/ui/OnScreen.kt`, `app/src/main`, `app/src/main/java/io/yosemitekids/app/ui` | yes |

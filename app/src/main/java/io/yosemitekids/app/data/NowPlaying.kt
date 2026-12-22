@@ -1,5 +1,8 @@
 package io.yosemitekids.app.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+
 /** What this device is playing right now, for the parent's stats screen. */
 object NowPlaying {
 
@@ -46,10 +49,18 @@ object PlayerRequests {
  * its launcher must be refused rather than reported as playing.
  */
 object AppVisibility {
-    @Volatile
-    var startedActivities: Int = 0
+    private val started = MutableStateFlow(0)
+
+    var startedActivities: Int
+        get() = started.value
+        set(value) { started.value = value }
 
     val inForeground: Boolean get() = startedActivities > 0
+
+    /** Returns at once while something of ours shows, else when it next does. */
+    suspend fun awaitForeground() {
+        started.first { it > 0 }
+    }
 
     /**
      * Whether an activity started from this process right now would be

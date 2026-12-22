@@ -15,7 +15,9 @@ object DeviceKind {
 
     fun of(context: android.content.Context): String {
         val cfg = context.resources.configuration
-        val tv = (context.getSystemService(android.content.Context.UI_MODE_SERVICE)
+        // The application's context, as formFactorOf explains: the manager
+        // keeps whatever it was asked through.
+        val tv = (context.applicationContext.getSystemService(android.content.Context.UI_MODE_SERVICE)
             as? android.app.UiModeManager)?.currentModeType ==
             android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
         return when {

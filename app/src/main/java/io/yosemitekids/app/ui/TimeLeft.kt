@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.yosemitekids.app.data.Remaining
 import io.yosemitekids.app.data.interpolateRemaining
-import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------------------
 // THE LIVE TIME-LEFT VALUE — one source for every piece of chrome.
@@ -100,7 +99,7 @@ internal fun rememberTimeLeft(
             if (playing) played += now - last
             last = now
             live.value = interpolateRemaining(reads, now - readAt, played)
-            delay(1_000)
+            screenTick(1_000)
         }
     }
     return live

@@ -373,7 +373,7 @@ internal fun PairingPanel(configStore: ConfigStore, tv: Boolean = false) {
             // admin slot; this tick is what holds that window open, and it
             // lapses seconds after the screen goes away.
             if (server != null && ip != null) PairingWindow.keepOpen()
-            kotlinx.coroutines.delay(2_000)
+            screenTick(2_000)
         }
     }
     DisposableEffect(Unit) { onDispose { PairingWindow.close() } }

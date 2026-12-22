@@ -167,6 +167,9 @@ app/src/main/java/io/yosemitekids/app/
     ├── HomeState.kt          Screen sealed interface + UiState, and the KidSurface each Screen draws (surfaceOf, emptyLineFor)
     ├── FormFactor.kt         Which of the two shapes this app takes. Almost every
     │                         layout decision downstream is really this one
+    ├── OnScreen.kt           A screen nobody can see does no work: how an activity sets
+    │                         its content (setScreenContent) and how a repeating
+    │                         effect waits (screenTick); guard 113
     ├── ChannelShelves.kt     The ten-foot design unit in dp (tvUnits): 960/1280 of
     │                         the handoff's TV frames
     ├── YosemiteScreen.kt     Screen container: transitions, titles, back, errors

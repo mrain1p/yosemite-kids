@@ -476,7 +476,7 @@ path, and is incomplete there:
 | Trigger | Where | When | Refreshes |
 | --- | --- | --- | --- |
 | `ConfigSyncWorker` | every device | 15 min (`SyncCadence.BACKSTOP_MS`) — WorkManager's floor, not a chosen number; Doze stretches it | config reconcile, and on a merge every kid's enforcer mirror (`applyArrived`); master election (parents, never while degraded); index pull from a hub; ledger trade |
-| in-app sweep | any device with the UI up — not role-gated | 5 min (`SyncCadence.IN_APP_MS`) while `uiActive`, on any screen | the same reconcile with `onChanged = refresh()`, a redraw (the merge has already rewritten the mirror); on Home, a refresh as well; re-anchors the time pill |
+| in-app sweep | any device with the UI up — not role-gated | 5 min (`SyncCadence.IN_APP_MS`) while `uiActive`, on any screen; held while nothing of ours shows and nothing is being listened to (`AppVisibility.awaitForeground`), then owed at once on the way back in | the same reconcile with `onChanged = refresh()`, a redraw (the merge has already rewritten the mirror); on Home, a refresh as well; re-anchors the time pill |
 | launch / return to Home | device | `refreshIfIdle` (Home only), first composition | config reload → every kid's mirror; foreground warm; screening kick; one update check per process |
 | `POST /sync-now` | a device, nudged by the hub | after any console edit that moved the fingerprint; 10 s per caller | reconcile with no `onChanged`; a merge still rewrites every kid's mirror (`applyArrived`), and redraws through `ConfigEvents` if a screen is up |
 | `POST /config` | a device, pushed by a phone | on a phone's save, +2 retries at 20 s | merge → `applyArrived` → every kid's mirror; `onConfigChanged` → refresh, if a screen is up |
