@@ -19,7 +19,7 @@ pairing, as they were first built - are in
 
 ## What changed
 
-### A hidden app does no work (after 1.15.0)
+### A hidden app does no work (1.16.0)
 
 A television running 1.12.0 spent about 60% of a core for days with the app in
 the background. Compose stops animations when an activity stops, but goes on
@@ -34,7 +34,7 @@ or an Up next card that could start a video after Home was pressed, and every
 closed player kept in memory by a `UiModeManager` asked for through the
 activity. Guard 113 and `OnScreenTest` hold it.
 
-### The end-to-end map, and the round it produced (docs, after 1.15.0)
+### The end-to-end map, and the round it produced (1.16.0)
 
 `docs/HOW-IT-WORKS.md` is new: the connective document that follows a parent's
 tap, a child's play press, a minute of watching, a credential and the Docker

@@ -168,7 +168,7 @@ device with the child in front of it decides.
 
 ```
 curl http://<nas>:8765/health
-{"ok":true,"version":"1.15.0","configOk":true}
+{"ok":true,"version":"1.16.0","configOk":true}
 ```
 
 `configOk: false` means `config.json` is there and will not parse; every save
