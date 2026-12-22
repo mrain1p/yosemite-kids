@@ -39,15 +39,25 @@ upstream's builds.
    **And once per release, the canary against both gates:**
 
    ```bash
-   GATE=both bash scripts/guard-canary.sh
+   git worktree add --detach <tmp>/yk-canary HEAD
+   cd <tmp>/yk-canary && GATE=both bash scripts/guard-canary.sh > <tmp>/canary.log 2>&1
+   git worktree remove <tmp>/yk-canary
    ```
+
+   In a detached worktree, in the background: the canary breaks and restores
+   tracked files, so it must never share a tree with anyone's edits, and the
+   worktree has its own lock.
 
    It breaks each guard on purpose and asserts the gate notices — against the
    bash script *and* the PowerShell one. A guard only one mirror enforces is a
    guard half the rounds do not have, and a guard that has quietly stopped
    covering anything still passes: only breaking it shows that. CI runs the
    bash half on every push, which is why this is the release-time step and not
-   a per-commit one. Budget about a minute a case.
+   a per-commit one. Every guard has a case now (guard 65's floor is 1),
+   about two hundred of them. Each stops at its own guard, so a low-numbered
+   case is quicker than a full green run, which is about 2 minutes
+   (PowerShell) plus 5 (bash) on the maintainer's Windows machine: the sweep
+   is hours, so start it early.
 
 3. Signing: `YOSEMITE_KIDS_KEYSTORE`, `YOSEMITE_KIDS_KEYSTORE_PASSWORD`,
    `YOSEMITE_KIDS_KEY_ALIAS`, `YOSEMITE_KIDS_KEY_PASSWORD` in `local.properties` or the
