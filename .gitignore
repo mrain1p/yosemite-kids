@@ -24,3 +24,6 @@ scripts/seed-config.real.json
 
 # The browser smoke test installs Playwright here; the lock file is kept.
 scripts/smoke/node_modules/
+
+# The owner's private plan and parking lot. docs/ROADMAP.md is the public one.
+/MASTERPLAN.md
