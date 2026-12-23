@@ -397,6 +397,11 @@ crawl/src/main/kotlin/io/yosemitekids/app/data/    network, disk, clock — plai
 │                       /index-unscreened wire shape, and CatalogueSpend, what
 │                       screening it has cost in calls and tokens, and
 │                       CatalogueWords, what both faces say about it (guard 91)
+├── SearchMatcher.kt    What a typed word finds: whole words, or the start of
+│                       one from three letters, never the middle
+├── IndexSourceParam.kt The source= of /index, written and read once for a
+│                       device and the hub
+├── BoundedCache.kt     The extractor memos, kept to a handful
 ├── SearchRank.kt / SearchOrder.kt   How good a hit is for this child, and the
 │                       orders the results screen can honestly offer, with their
 │                       words (label); "Newest" since the index kept its dates
