@@ -19,6 +19,25 @@ pairing, as they were first built - are in
 
 ## What changed
 
+### Upstream's fixes since 0.10, and a gate that ran its own warning (1.17.0)
+
+From upstream's 0.11 to 0.14 (the triage of all 87 commits is in
+`UPSTREAM-LOG.md`). **Search** matches words, not letters: "pi" no longer finds
+Peppa Pig, and plurals, accents and apostrophes stop mattering (`SearchMatcher`,
+in `:crawl`, for every face; scripts without spaces still match anywhere).
+**Screening** works with models that refuse a temperature. **A channel added by
+its @handle** shares its search index between devices, which both servers used
+to refuse (`IndexSourceParam`). **Memory:** the channel pages kept from a walk
+are bounded. **The television** can reach the Up next row's own buttons with a
+remote (guard 114), and answers a parent's phone after a restart or an update
+without being opened (`LanStartReceiver`). The pairing QR prefers Wi-Fi or
+Ethernet over an address no phone can reach, a skipped promo says "Skipped
+ahead", and automatic subtitles say so.
+
+The gate's line-ending warning held `git reset --hard` in backticks inside a
+double-quoted string, so bash would have run it. It is quoted, and the gate now
+refuses an unescaped backtick in its own code.
+
 ### A hidden app does no work (1.16.0)
 
 A television running 1.12.0 spent about 60% of a core for days with the app in

@@ -1618,6 +1618,14 @@ canary 113 "$FORMFACTOR" \
   "through a context that may be an activity" \
   'sed -i "s/context.applicationContext.getSystemService/context.getSystemService/" "$FORMFACTOR"'
 
+# The whole Up next row as the play button, the shape that hid its buttons
+# from a remote.
+VIDEOGRID=app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt
+canary 114 "$VIDEOGRID" \
+  "an Up next row that is one big button" \
+  "one big play button again" \
+  'sed -i "s/^                    .weight(1f)$/                    .fillMaxWidth()/" "$VIDEOGRID"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

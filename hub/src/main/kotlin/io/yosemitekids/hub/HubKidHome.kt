@@ -867,7 +867,7 @@ class HubKidHome(
             favourites = saved.favorites,
             watched = watched.keys
         )
-        val ranked = SearchRank.rank(hits, terms, query, signals) {
+        val ranked = SearchRank.rank(hits, terms, signals) {
             SearchRank.Key(it.title, it.channelName, it.url)
         }
         // The kid's chip, through the phone's own SearchOrder. Seeded from the

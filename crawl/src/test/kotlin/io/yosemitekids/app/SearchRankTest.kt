@@ -18,13 +18,27 @@ class SearchRankTest {
         url: String = "u:$title",
         query: String = "mario",
         signals: SearchRank.Signals = SearchRank.Signals()
-    ) = SearchRank.score(title, channel, url, SearchRank.terms(query), query, signals)
+    ) = SearchRank.score(title, channel, url, SearchRank.terms(query), signals)
 
     @Test fun aTitleHitBeatsAChannelNameOnlyHit() {
         val titleHit = s("Mario Kart tricks", channel = "Some Channel")
         val channelOnly = s("Tricks and tips", channel = "Mario Channel")
         assertTrue("a video called Mario must beat one merely from a Mario channel",
             titleHit > channelOnly)
+    }
+
+    @Test fun theWholeWordBeatsTheStartOfOneBeatsTheChannel() {
+        val whole = s("Three Little Pigs", query = "pig")
+        val start = s("Piglet's Big Day", query = "pig")
+        val channel = s("Muddy Puddles", channel = "Peppa Pig", query = "pig")
+        assertTrue(whole > start)
+        assertTrue(start > channel)
+    }
+
+    @Test fun lettersInsideAWordAreNotAPhrase() {
+        val aboutPi = s("A day for pi", query = "pi")
+        val peppa = s("Peppa Pig", channel = "Pi", query = "pi")
+        assertTrue(aboutPi > peppa)
     }
 
     @Test fun theWordsTogetherBeatTheWordsApart() {
@@ -75,13 +89,13 @@ class SearchRankTest {
     }
 
     @Test fun anEmptyQueryRanksNothing() {
-        assertEquals(0, SearchRank.score("Mario", "Mario", "u", emptyList(), "", SearchRank.Signals()))
+        assertEquals(0, SearchRank.score("Mario", "Mario", "u", emptyList(), SearchRank.Signals()))
     }
 
     /** Equal scores must not reshuffle: the index's own order is newest-first. */
     @Test fun rankingIsStableForEqualScores() {
         val items = listOf("Mario A", "Mario B", "Mario C")
-        val ranked = SearchRank.rank(items, SearchRank.terms("mario"), "mario", SearchRank.Signals()) {
+        val ranked = SearchRank.rank(items, SearchRank.terms("mario"), SearchRank.Signals()) {
             SearchRank.Key(it, "C", "u:$it")
         }
         assertEquals(items, ranked)

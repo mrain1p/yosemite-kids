@@ -594,14 +594,14 @@ class LanServer(
             }
             Route.GET_INDEX_STATUS -> respond(200, indexStatusProvider())
             Route.GET_INDEX -> {
-                val id = Regex("source=([A-Za-z0-9_-]{1,$MAX_SOURCE_ID_CHARS})").find(target)?.groupValues?.get(1)
+                val id = IndexSourceParam.read(target)
                 val json = id?.let(indexSourceProvider)
                 if (json != null) respond(200, json) else respond(404, "unknown source")
             }
             Route.POST_INDEX -> {
                 // Bounded id: it becomes a filename, and an admin token must
                 // not be able to mint arbitrarily long ones (or arbitrarily many).
-                val id = Regex("source=([A-Za-z0-9_-]{1,$MAX_SOURCE_ID_CHARS})").find(target)?.groupValues?.get(1)
+                val id = IndexSourceParam.read(target)
                 if (id == null) {
                     discardBody()
                     respond(400, "bad source")
@@ -1072,9 +1072,6 @@ class LanServer(
             else -> PairVerdict.CLOSED
         }
 
-        /** Source ids are YouTube ids or URL-path forms — nowhere near this. */
-        private const val MAX_SOURCE_ID_CHARS = 64
-
         private fun reason(code: Int): String = when (code) {
             200 -> "OK"
             400 -> "Bad Request"
@@ -1087,10 +1084,31 @@ class LanServer(
         }
 
         /** The TV's LAN IPv4, for the pairing QR. */
-        fun localIp(): String? =
-            NetworkInterface.getNetworkInterfaces().asSequence()
-                .flatMap { it.inetAddresses.asSequence() }
-                .firstOrNull { it.isSiteLocalAddress && it is java.net.Inet4Address }
-                ?.hostAddress
+        fun localIp(): String? = pickLanIp(
+            runCatching {
+                NetworkInterface.getNetworkInterfaces().asSequence()
+                    .filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
+                    .flatMap { nif ->
+                        nif.inetAddresses.asSequence()
+                            .filter { it is java.net.Inet4Address && it.isSiteLocalAddress }
+                            .mapNotNull { ip -> ip.hostAddress?.let { nif.name to it } }
+                    }
+                    .toList()
+            }.getOrDefault(emptyList())
+        )
+
+        /**
+         * The address a phone can reach, out of (interface name, address)
+         * pairs in whatever order the system lists them. Some Fire OS builds
+         * carry a second private interface in the emulator's 10.0.2.x range
+         * that nothing on the LAN can reach; taking the first private address
+         * put that in the QR and the phone could never connect. Wi-Fi and
+         * Ethernet first, 10.0.2.x only when there is nothing else.
+         */
+        internal fun pickLanIp(candidates: List<Pair<String, String>>): String? =
+            candidates.minByOrNull { (name, ip) ->
+                val lan = name.startsWith("wlan") || name.startsWith("eth")
+                (if (lan) 0 else 1) + (if (ip.startsWith("10.0.2.")) 2 else 0)
+            }?.second
     }
 }

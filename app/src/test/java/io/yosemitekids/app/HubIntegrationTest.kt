@@ -619,6 +619,12 @@ class HubIntegrationTest {
         assertTrue("the pull header must reach HubTokens", tokens.armed(T))
         assertEquals(index.exportSourceWithState("UCaaa"), runBlocking { LanClient.fetchIndexSource(hub, "UCaaa") })
         assertEquals(null, runBlocking { LanClient.fetchIndexSource(hub, "UCzzz") })
+        index.addVideos(
+            "user/abc",
+            listOf(ChannelIndex.IndexedVideo(videoId = "v2", title = "t", channelName = "c", thumbnailUrl = null, durationSeconds = 60, sourceId = "user/abc")),
+            complete = true
+        )
+        assertEquals(index.exportSourceWithState("user/abc"), runBlocking { LanClient.fetchIndexSource(hub, "user/abc") })
     }
 
     @Test

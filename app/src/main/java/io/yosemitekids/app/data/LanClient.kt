@@ -807,7 +807,7 @@ object LanClient {
     suspend fun fetchIndexSource(device: PairedDevice, sourceId: String): String? =
         withContext(Dispatchers.IO) {
             runCatching {
-                request(device, "GET", "/index?source=$sourceId", null).use { resp ->
+                request(device, "GET", IndexSourceParam.path(sourceId), null).use { resp ->
                     if (resp.isSuccessful) resp.text() else null
                 }
             }.getOrNull()
@@ -840,7 +840,7 @@ object LanClient {
     suspend fun pushIndexSource(device: PairedDevice, sourceId: String, body: String): Boolean =
         withContext(Dispatchers.IO) {
             runCatching {
-                request(device, "POST", "/index?source=$sourceId", body).use { it.isSuccessful }
+                request(device, "POST", IndexSourceParam.path(sourceId), body).use { it.isSuccessful }
             }.getOrDefault(false)
         }
 

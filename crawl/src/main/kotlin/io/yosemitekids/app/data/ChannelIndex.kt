@@ -201,7 +201,7 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
     // ---- query -----------------------------------------------------------
 
     /**
-     * Token match over title + channel name, restricted to [visibleSourceIds]
+     * Word match over title + channel name, restricted to [visibleSourceIds]
      * (the active kid's whitelist view + parent rulings applied by the caller).
      * The rule is the companion's [ChannelIndex.Companion.search]; this only
      * streams the stored files through it, one source in memory at a time.
@@ -776,8 +776,8 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
         }
 
         /**
-         * The one search match: every term of [query] ([SearchRank.terms]) in
-         * the row's title or channel name, any case. The phone runs it over
+         * The one search match: every term of [query] ([SearchRank.terms]) is
+         * a word of the row's title or channel name ([SearchMatcher.hits]). The phone runs it over
          * the stored files (the instance [search]); the hub over the rows
          * `HubPolicy.catalogueFor` already let through, which it holds in
          * memory. The hub had its own copy of the rule, identical until one
@@ -791,8 +791,11 @@ class ChannelIndex(private val dir: File, private val memoise: Boolean = true) {
         private fun match(terms: List<String>, rows: Sequence<IndexedVideo>): List<IndexedVideo> =
             if (terms.isEmpty()) emptyList()
             else rows.filter { v ->
-                val hay = (v.title + " " + v.channelName).lowercase()
-                terms.all { it in hay }
+                val title = SearchMatcher.words(v.title)
+                val channel by lazy(LazyThreadSafetyMode.NONE) { SearchMatcher.words(v.channelName) }
+                terms.all { t ->
+                    title.any { SearchMatcher.hits(t, it) } || channel.any { SearchMatcher.hits(t, it) }
+                }
             }.toList()
     }
 }

@@ -149,6 +149,15 @@ pipe_lines=$(grep -nE '[^|]\| *grep -[a-zA-Z]*q' "$0" | grep -vE "^[0-9]+: *#" |
 if [ -n "$pipe_lines" ]; then
   guard_fail "check.sh line(s) $pipe_lines pipe into grep -q. When it matches it exits, the writer gets EPIPE, and pipefail turns a PASSING guard into a failing gate — silently, and only on Linux. Use a here-string: grep -q pattern <<<\"\$var\", or grep -q pattern < <(command)."
 fi
+# And it must not RUN its own advice. A backtick inside double quotes is a
+# command: the message below that says not to reach for a hard reset had the
+# command in backticks, so the day that guard failed the gate would have run
+# it, on the uncommitted work it was warning about. Quote a command in a
+# message with single quotes. Code lines only; an escaped backtick is text.
+tick_lines=$(grep -nE '(^|[^\\])[`]' "$0" | grep -vE '^[0-9]+: *#' | grep -vF "'(^|[^" | cut -d: -f1 | tr "\n" " " || true)
+if [ -n "$tick_lines" ]; then
+  guard_fail "check.sh line(s) $tick_lines hold an unescaped backtick, which bash runs as a command even inside a message. Use single quotes."
+fi
 # Every text file in the working tree ends its lines with LF, and only `.bat`
 # is allowed not to.
 #
@@ -178,7 +187,7 @@ A container cannot run a CRLF script, and this gate cannot READ a CRLF file the
 way its patterns expect - a guard that greps one reports clean on a tree it
 cannot see into. Check .gitattributes says eol=lf, then renormalise the index in place:
   git add --renormalize .
-NOT `git reset --hard`: this gate runs before a commit, which is exactly when
+NOT 'git reset --hard': this gate runs before a commit, which is exactly when
 there is uncommitted work for it to destroy."
 fi
 
@@ -4662,6 +4671,20 @@ ctx113=$(grep -rnE 'getSystemService\(.*UI_MODE_SERVICE' app/src/main --include=
 [ -z "$ctx113" ] || guard_fail "UI_MODE_SERVICE asked for through a context that may be an activity:
 $ctx113
 UiModeManager keeps it for the life of the process, so every closed screen stays in memory. Use context.applicationContext."
+
+# 114. A button a remote has to reach is not inside another button.
+#     A remote's arrows look outside whatever has the focus, so the up, down
+#     and remove buttons of an Up next row could never be reached while the
+#     whole row was the play button: a television could not reorder its queue
+#     or take anything off it. In QueueList the play press sits on the picture
+#     and words alone, which share the row with the buttons by weight(1f).
+grid114=app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt
+queue114=$(awk '/^internal fun QueueList\(/ { on = 1 } on { print } on && /^}/ { exit }' "$grid114" 2>/dev/null || true)
+if ! grep -qF 'onRemove(item)' <<<"$queue114"; then
+  guard_fail "guard 114 cannot find QueueList's buttons in $grid114; it is blind."
+fi
+ok114=$(awk '/[.]weight\(1f\)/ { w = NR } /[.]clickable [{] onPlayFrom\(i\) [}]/ { n++; if (w && NR - w <= 4) good++ } END { if (n == 1 && good == 1) print "ok" }' <<<"$queue114")
+[ "$ok114" = ok ] || guard_fail "an Up next row is one big play button again. Put onPlayFrom on the picture and words (weight(1f)), beside the buttons: a remote cannot reach a button inside a focused one."
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

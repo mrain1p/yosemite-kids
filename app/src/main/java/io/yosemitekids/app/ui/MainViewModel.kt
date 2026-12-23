@@ -530,7 +530,7 @@ class MainViewModel(
             )
         }
         // The index match (ChannelIndex.search, the browser's rule too) is a
-        // bare "every term appears somewhere in the title
+        // bare "every term is a word of the title
         // or the channel name", which is the right filter and a useless order —
         // it returned the family's whole back catalogue in whatever order the
         // sources iterated. A child looking for something she loves had to
@@ -545,7 +545,7 @@ class MainViewModel(
         val f = kidFilter()
         searchMatches = io.yosemitekids.app.data.SearchRank.rank(
             hits.filterNot(f::ruledOut),
-            terms, q, signals
+            terms, signals
         ) { io.yosemitekids.app.data.SearchRank.Key(it.title, it.channelName, it.url) }
         searchWindow = 0
         searchSent = 0

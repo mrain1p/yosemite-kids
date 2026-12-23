@@ -11,6 +11,7 @@ import io.yosemitekids.app.data.BackupFile
 import io.yosemitekids.app.data.CatalogueQueue
 import io.yosemitekids.app.data.ConfigJson
 import io.yosemitekids.app.data.EnrolmentToken
+import io.yosemitekids.app.data.IndexSourceParam
 import io.yosemitekids.app.data.PairingToken
 import io.yosemitekids.app.data.RateWindow
 import io.yosemitekids.app.data.ScreeningStore
@@ -236,9 +237,6 @@ class HubServer(
      * [WatchStateWire.MAX_BODY_BYTES]. Session-gated, like every console route.
      */
     private val restoreMaxBody = maxBody + WatchStateWire.MAX_BODY_BYTES
-
-    /** Bounded and anchored: the id names a file under the data dir. Same alphabet and length as a device's /index. */
-    private val sourceId = Regex("(?:^|&)source=([A-Za-z0-9_-]{1,64})(?:&|$)")
 
     /** `/index-unscreened`'s batch size: three digits at most, clamped to a batch after. */
     private val limitParam = Regex("(?:^|&)limit=([0-9]{1,3})(?:&|$)")
@@ -496,7 +494,7 @@ class HubServer(
     private fun indexSource(ex: HttpExchange) {
         if (ex.requestMethod != "GET") return respond(ex, 405, "no")
         if (!authorised(ex)) return
-        val id = sourceId.find(ex.requestURI.rawQuery.orEmpty())?.groupValues?.get(1)
+        val id = IndexSourceParam.read(ex.requestURI.rawQuery.orEmpty())
             ?: return respond(ex, 400, "bad source")
         val json = index.exportSourceWithState(id) ?: return respond(ex, 404, "unknown source")
         respond(ex, 200, json)

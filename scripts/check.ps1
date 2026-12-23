@@ -131,7 +131,7 @@ A container cannot run a CRLF script, and the gate cannot READ a CRLF file the
 way its patterns expect - a guard that greps one reports clean on a tree it
 cannot see into. Check .gitattributes says eol=lf, then renormalise the index in place:
   git add --renormalize .
-NOT `git reset --hard`: this gate runs before a commit, which is exactly when
+NOT 'git reset --hard': this gate runs before a commit, which is exactly when
 there is uncommitted work for it to destroy."
 }
 
@@ -5048,6 +5048,26 @@ if ($read113 -eq 0) { Fail-Guard "guard 113 read no loop in the ui package; it i
 if ($raw113.Count -gt 0) { Fail-Guard "an activity sets its content directly:`n$($raw113 -join "`n")`nUse setScreenContent: a stopped activity goes on recomposing, and a page fade that cannot finish then runs for ever." }
 if ($loop113.Count -gt 0) { Fail-Guard "a loop that waits with delay() and never asks whether anyone is looking:`n$($loop113 -join "`n")`nIn a composable wait with screenTick. In a scope, call awaitInUse (the player) or AppVisibility.awaitForeground first." }
 if ($ctx113.Count -gt 0) { Fail-Guard "UI_MODE_SERVICE asked for through a context that may be an activity:`n$($ctx113 -join "`n")`nUiModeManager keeps it for the life of the process, so every closed screen stays in memory. Use context.applicationContext." }
+
+# 114. A button a remote has to reach is not inside another button.
+#     (Same paragraph as check.sh: arrows look outside whatever has the focus,
+#     so in QueueList the play press sits on the picture and words alone,
+#     beside the buttons, which share the row by weight(1f).)
+$grid114 = "app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt"
+$on114 = $false; $saw114 = $false; $w114 = -99; $n114 = 0; $good114 = 0; $no114 = 0
+if (Test-Path $grid114) {
+    foreach ($line in [System.IO.File]::ReadAllLines((Resolve-Path $grid114).Path)) {
+        $no114++
+        if ($line.StartsWith("internal fun QueueList(")) { $on114 = $true }
+        if (-not $on114) { continue }
+        if ($line.Contains("onRemove(item)")) { $saw114 = $true }
+        if ($line.Contains(".weight(1f)")) { $w114 = $no114 }
+        if ($line.Contains(".clickable { onPlayFrom(i) }")) { $n114++; if ($no114 - $w114 -le 4) { $good114++ } }
+        if ($line.StartsWith("}")) { break }
+    }
+}
+if (-not $saw114) { Fail-Guard "guard 114 cannot find QueueList's buttons in $grid114; it is blind." }
+if ($n114 -ne 1 -or $good114 -ne 1) { Fail-Guard "an Up next row is one big play button again. Put onPlayFrom on the picture and words (weight(1f)), beside the buttons: a remote cannot reach a button inside a focused one." }
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 

@@ -347,6 +347,8 @@ class PlayerActivity : ComponentActivity() {
         mutableStateOf<List<io.yosemitekids.app.data.SponsorBlock.Segment>>(emptyList())
     /** Parent's SponsorBlock switch, read off-main on first use; null = not read yet. */
     private var sponsorSkipOn: Boolean? = null
+    /** When the last promo stretch was skipped; null once [SkippedHint] has faded. */
+    private val skippedAt = mutableStateOf<Long?>(null)
 
     /** The quality ceiling in force, for the player's own picker; null = Auto. */
     private val qualityCeiling = mutableStateOf<Int?>(null)
@@ -859,8 +861,9 @@ class PlayerActivity : ComponentActivity() {
             true
         }
 
-        // Auto-skip the promo stretches SponsorBlock knows about. Deliberately
-        // silent — the jump is the whole feature, no toast. Polled at 500ms:
+        // Auto-skip the promo stretches SponsorBlock knows about. The jump is
+        // the feature; a small corner line owns up to it afterwards, because
+        // a picture that leaps for no reason reads as broken. Polled at 500ms:
         // at most half a second of a sponsor read plays before the seek, and a
         // position read this light is free next to the 5s stats tick below.
         lifecycleScope.launch {
@@ -874,7 +877,10 @@ class PlayerActivity : ComponentActivity() {
                 // on the next tick while the seek is still settling.
                 sponsorSegments.value
                     .firstOrNull { pos >= it.startMs && pos < it.endMs - 300 }
-                    ?.let { exo.seekTo(it.endMs) }
+                    ?.let {
+                        exo.seekTo(it.endMs)
+                        skippedAt.value = System.currentTimeMillis()
+                    }
             }
         }
 
@@ -1397,7 +1403,10 @@ class PlayerActivity : ComponentActivity() {
                     onPick = { video -> playExtra(video) }
                 )
             }
-            if (timeUp == null && !pip) NoticeOverlay(notice)
+            if (timeUp == null && !pip) {
+                SkippedHint(skippedAt)
+                NoticeOverlay(notice)
+            }
         }
     }
 
@@ -2731,7 +2740,7 @@ class PlayerActivity : ComponentActivity() {
                 applyCaptionsPreference()
                 notice.value = Notice(
                     if (chosen < 0) "Subtitles off"
-                    else "Subtitles: ${pb.subtitles[chosen].name}"
+                    else "Subtitles: ${pb.subtitles[chosen].label}"
                 )
             }
         }
@@ -3193,6 +3202,37 @@ private fun BoxScope.NoticeOverlay(state: MutableState<Notice?>) {
         if (n == null) return@LaunchedEffect
         delay(4_000)
         if (state.value == n) state.value = null
+    }
+}
+
+/**
+ * "Skipped ahead", small and in the corner after a promo stretch was jumped.
+ * Quieter and shorter than [NoticeOverlay]: it confirms, it does not ask to be
+ * read. No reason given, because a stretch does not say which kind it was.
+ */
+@Composable
+private fun BoxScope.SkippedHint(state: MutableState<Long?>) {
+    val at = state.value
+    androidx.compose.animation.AnimatedVisibility(
+        visible = at != null,
+        enter = androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.fadeOut(),
+        modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 28.dp)
+    ) {
+        val tokens = kidTokens
+        Text(
+            "Skipped ahead",
+            color = tokens.onArtwork,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier
+                .background(tokens.artworkScrim, shape = RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+    LaunchedEffect(at) {
+        if (at == null) return@LaunchedEffect
+        delay(2_000)
+        if (state.value == at) state.value = null
     }
 }
 
@@ -4617,7 +4657,7 @@ private fun BoxScope.TvTrackSheet(
     } else {
         listOf(Triple("Off", !captionsOn, 0)) +
             playback?.subtitles.orEmpty().mapIndexed { index, track ->
-                Triple(track.name, captionsOn && index == selectedSubtitle, index + 1)
+                Triple(track.label, captionsOn && index == selectedSubtitle, index + 1)
             }
     }
     val tokens = kidTokens

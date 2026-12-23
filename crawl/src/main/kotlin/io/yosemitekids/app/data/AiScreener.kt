@@ -314,6 +314,29 @@ object AiScreener {
         if (sent < 0 || got < 0) null else Usage(sent, got)
     }.getOrNull()
 
+    /**
+     * Models that answer 400 to `temperature`: newer Claude models dropped the
+     * sampling parameters, and some reasoning models take only their default.
+     * Learned from the refusal rather than listed, so a model released after
+     * this build works too. Per process: one wasted call per model.
+     */
+    private val refusesTemperature: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Whether this refusal is about the temperature, and worth one more ask without it. */
+    internal fun refusedTemperature(code: Int, reply: String): Boolean =
+        code == 400 && reply.contains("temperature", ignoreCase = true)
+
+    /** The body of one chat call; [temperature] false leaves the model its default. */
+    internal fun chatBody(cfg: AiConfig, system: String, user: String, temperature: Boolean): String =
+        JSONObject()
+            .put("model", cfg.model)
+            // The same verdict for the same video, where the model allows it.
+            .apply { if (temperature) put("temperature", 0) }
+            .put("messages", JSONArray()
+                .put(JSONObject().put("role", "system").put("content", systemContent(cfg, system)))
+                .put(JSONObject().put("role", "user").put("content", user)))
+            .toString()
+
     /** One chat-completions round trip; returns the assistant's text content. */
     private suspend fun chatCompletion(cfg: AiConfig, system: String, user: String): String =
         chatCompletionWithUsage(cfg, system, user).first
@@ -322,29 +345,23 @@ object AiScreener {
     private suspend fun chatCompletionWithUsage(cfg: AiConfig, system: String, user: String): Pair<String, Usage?> =
         withContext(Dispatchers.IO) {
             requireSafeEndpoint(cfg)
-            val body = JSONObject()
-                .put("model", cfg.model)
-                .put("temperature", 0)
-                .put("messages", JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", systemContent(cfg, system)))
-                    .put(JSONObject().put("role", "user").put("content", user)))
-                .toString()
-
-            val request = Request.Builder()
+            fun ask(temperature: Boolean): Pair<Int, String> = llmClient.newCall(Request.Builder()
                 .url(cfg.baseUrl.trimEnd('/') + "/chat/completions")
                 .header("X-Title", "Yosemite Kids")
                 .header("anthropic-version", ANTHROPIC_VERSION)
                 .apply { if (cfg.apiKey.isNotBlank()) header("Authorization", "Bearer ${cfg.apiKey}") }
-                .post(body.toRequestBody("application/json".toMediaType()))
+                .post(chatBody(cfg, system, user, temperature).toRequestBody("application/json".toMediaType()))
                 .build()
+            ).execute().use { it.code to it.body?.string().orEmpty() }
 
-            val reply = llmClient.newCall(request).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
-                check(resp.isSuccessful) {
-                    "HTTP ${resp.code}: ${text.take(200)}"
-                }
-                text
+            val withTemperature = cfg.model !in refusesTemperature
+            var answer = ask(withTemperature)
+            if (withTemperature && refusedTemperature(answer.first, answer.second)) {
+                refusesTemperature += cfg.model
+                answer = ask(false)
             }
+            val (code, reply) = answer
+            check(code in 200..299) { "HTTP $code: ${reply.take(200)}" }
             val content = JSONObject(reply)
                 .getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").getString("content")

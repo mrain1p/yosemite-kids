@@ -434,6 +434,9 @@ class HubServerTest {
         assertEquals(index.exportSourceWithState("UCaaa"), body)
         assertEquals(404, call("/index?source=UCzzz", token = token).first)
         assertEquals(400, call("/index?source=..%2Fetc", token = token).first)
+        // A channel added by its link keeps the link's form as its id.
+        index.addVideos("@handle", vids("@handle", "v3"), complete = true)
+        assertEquals(index.exportSourceWithState("@handle"), call("/index?source=%40handle", token = token).second)
         assertEquals(400, call("/index", token = token).first)
     }
 

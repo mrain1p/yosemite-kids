@@ -3,6 +3,7 @@ package io.yosemitekids.app.ui
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -110,5 +111,20 @@ class LanService : Service() {
             }.onFailure { Diag.e("LanService could not rebuild the LAN server", it) }.getOrNull()
         }
         return START_STICKY
+    }
+}
+
+/**
+ * Brings [LanService] back after the television restarts or the app updates
+ * itself. Both end the process, and until somebody opened the app again a
+ * parent's push went unanswered. Televisions only, as the service is, and only
+ * one a phone has been paired with: nobody else has anything to ask it.
+ */
+class LanStartReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (DeviceKind.of(context) != DeviceKind.TV) return
+        if (PairingStore(context).approvedPhones().isEmpty()) return
+        LanService.start(context)
     }
 }

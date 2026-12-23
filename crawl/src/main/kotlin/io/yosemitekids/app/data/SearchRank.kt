@@ -3,8 +3,8 @@ package io.yosemitekids.app.data
 /**
  * How good a search hit is, for a particular child.
  *
- * The index match itself ([ChannelIndex.search]) is a bare "every term appears
- * somewhere in the title or the channel name". That is the right *filter* and a
+ * The index match itself ([ChannelIndex.search]) is a bare "every term is a
+ * word of the title or the channel name" ([SearchMatcher]). That is the right *filter* and a
  * useless *order*: it returns the family's whole back catalogue in whatever
  * order the sources happened to iterate, so a child searching for something
  * they love scrolls past seventy strangers to reach it. The reported case was
@@ -55,7 +55,7 @@ object SearchRank {
      * Higher is better. Never negative, so a caller can sort descending and
      * trust that an unranked hit still sorts above nothing.
      *
-     * [terms] must already be lowercased and non-empty — the caller has split
+     * [terms] comes from [SearchRank.terms] — the caller has split
      * the query once for every candidate rather than once per candidate.
      */
     fun score(
@@ -63,27 +63,28 @@ object SearchRank {
         channelName: String,
         url: String,
         terms: List<String>,
-        query: String,
         signals: Signals = Signals()
     ): Int {
         if (terms.isEmpty()) return 0
-        val t = title.lowercase()
+        // The match's own words: compared as letters, "pi" was a phrase in
+        // "Peppa Pig" and outranked the video that is about pi.
+        val words = SearchMatcher.words(title)
         var score = 0
 
         // The strongest thing a hit can say: the words appear together, in the
         // order they were typed. "mario kart" should not be beaten by a title
         // that happens to contain "mario" and, forty words later, "kart".
-        val phrase = query.trim().lowercase()
-        if (phrase.isNotEmpty() && phrase in t) score += TITLE_PHRASE
+        // Whole words, so "pig" ranks "Three Little Pigs" above "Piglet".
+        if (words.windowed(terms.size).any { it == terms }) score += TITLE_PHRASE
 
         // The rule the app already had, kept and made explicit: a title hit
         // outranks a hit that only matched the channel's name. Without this a
         // search for a channel's name buries the video actually called that.
-        if (terms.all { it in t }) score += TITLE_ALL_TERMS
+        if (terms.all { t -> words.any { SearchMatcher.hits(t, it) } }) score += TITLE_ALL_TERMS
 
         // A child typing three letters usually means "the thing that starts
         // like this", which is a different intent from "contains".
-        if (terms.any { t.startsWith(it) }) score += TITLE_PREFIX
+        if (words.isNotEmpty() && terms.any { SearchMatcher.hits(it, words.first()) }) score += TITLE_PREFIX
 
         // Theirs. Hearted beats merely seen, because hearting was a choice and
         // watching can be an accident of autoplay.
@@ -106,13 +107,12 @@ object SearchRank {
      * whatever the caller is holding, so this works for an indexed row and for
      * a resolved video without either type leaking in here.
      */
-    fun <T> rank(items: List<T>, terms: List<String>, query: String, signals: Signals, key: (T) -> Key): List<T> =
-        items.sortedByDescending { key(it).let { k -> score(k.title, k.channelName, k.url, terms, query, signals) } }
+    fun <T> rank(items: List<T>, terms: List<String>, signals: Signals, key: (T) -> Key): List<T> =
+        items.sortedByDescending { key(it).let { k -> score(k.title, k.channelName, k.url, terms, signals) } }
 
     /** The four fields ranking needs, however the caller stores them. */
     data class Key(val title: String, val channelName: String, val url: String)
 
     /** One place to split a query, so the caller cannot split it differently. */
-    fun terms(query: String): List<String> =
-        query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    fun terms(query: String): List<String> = SearchMatcher.words(query)
 }

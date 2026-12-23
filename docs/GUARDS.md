@@ -129,3 +129,4 @@ can still fail (guard 65 requires one for every guard).
 | 111 | A manifest is read, not just declared: its caps, its empty lines, its helpers. | `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main/kotlin`, `core/src/main/kotlin/io/yosemitekids/app/ui/KidSurface.kt`, `core/src/main/kotlin/io/yosemitekids/app/data/SettingsSurface.kt`, `hub/src/main/resources/web/kid.html` | yes |
 | 112 | A KDoc sits on the declaration it describes. | `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main/kotlin` | yes |
 | 113 | A screen nobody can see does no work. | `app/src/main/java/io/yosemitekids/app/ui/OnScreen.kt`, `app/src/main`, `app/src/main/java/io/yosemitekids/app/ui` | yes |
+| 114 | A button a remote has to reach is not inside another button. | `app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt` | yes |

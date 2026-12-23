@@ -92,6 +92,10 @@ internal fun QueueList(
     }
     val firstRowFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     if (grabFocus) TvOpeningFocus(firstRowFocus, enabled = videos.isNotEmpty())
+    // Removing a row takes the focused ✕ with it and would leave a remote
+    // pointing at nothing. The ✕ that moves up into its place is given the
+    // focus once the shorter list has arrived: (row, length to wait for).
+    var refocus by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     TvSnapContainer(listState, formFactor = formFactor) { runway ->
     androidx.compose.foundation.lazy.LazyColumn(
@@ -101,12 +105,26 @@ internal fun QueueList(
     ) {
         items(videos.size, key = { videos[it].video.url }) { i ->
             val item = videos[i]
+            val removeFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            if (refocus == (i to videos.size)) {
+                LaunchedEffect(Unit) {
+                    runCatching { removeFocus.requestFocus() }
+                    refocus = null
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 // On a television a focused ▲▼✕ asks for its whole row.
-                modifier = (if (formFactor.isTv) Modifier.tvShelf() else Modifier)
+                modifier = (if (formFactor.isTv) Modifier.tvShelf() else Modifier).fillMaxWidth()
+            ) {
+            // Only the picture and words are the play button, never the whole
+            // row: a remote's arrows look outside whatever has the focus, so
+            // buttons nested inside a focused row could not be reached.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
                     .then(if (grabFocus && i == 0) Modifier.focusRequester(firstRowFocus) else Modifier)
-                    .fillMaxWidth()
                     .tvFocusHighlight()
                     .clickable { onPlayFrom(i) }
             ) {
@@ -130,6 +148,7 @@ internal fun QueueList(
                         watched = item.isFinished()
                     )
                 }
+            }
                 // Ends are no-ops (the store clamps) — buttons stay in place so
                 // the D-pad landscape doesn't shift under the kid's focus.
                 IconButton(
@@ -141,8 +160,12 @@ internal fun QueueList(
                     modifier = Modifier.tvFocusHighlight()
                 ) { Text("▼") }
                 IconButton(
-                    onClick = { onRemove(item) },
-                    modifier = Modifier.tvFocusHighlight()
+                    onClick = {
+                        val left = videos.size - 1
+                        if (formFactor.isTv && left > 0) refocus = i.coerceAtMost(left - 1) to left
+                        onRemove(item)
+                    },
+                    modifier = Modifier.focusRequester(removeFocus).tvFocusHighlight()
                 ) { Text("✕") }
             }
         }
