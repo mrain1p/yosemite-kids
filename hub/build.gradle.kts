@@ -112,6 +112,24 @@ sourceSets.main {
 }
 tasks.named("processResources") { dependsOn(generateKidTokensCss) }
 
+// The parent console's palette, the same way and for the same reason: one
+// table in :core (ParentTokens.kt) that the app's Settings binds too. Guard 116.
+val parentTokensCssDir = layout.buildDirectory.dir("generated/parentTokens")
+val parentTokensCssFile = parentTokensCssDir.map { it.file("web/parent-tokens.css") }
+val generateParentTokensCss by tasks.registering(JavaExec::class) {
+    description = "Writes the parent palette out as CSS custom properties."
+    classpath = configurations.named("runtimeClasspath").get()
+    mainClass.set("io.yosemitekids.app.ui.ParentTokensCssKt")
+    outputs.file(parentTokensCssFile)
+    argumentProviders.add(
+        CommandLineArgumentProvider { listOf(parentTokensCssFile.get().asFile.absolutePath) }
+    )
+}
+sourceSets.main {
+    resources.srcDir(parentTokensCssDir)
+}
+tasks.named("processResources") { dependsOn(generateParentTokensCss) }
+
 dependencies {
     // The merge, the stamper, the serializers — shared verbatim with the app so
     // there is one implementation of the rules rather than two that drift.

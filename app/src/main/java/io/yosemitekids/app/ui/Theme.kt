@@ -332,33 +332,34 @@ val StatusFailRed = Color(0xFFE57373)
  * than the brand teal — teal is reserved for things a parent can press, so a
  * warning in teal reads as a button and a button in amber reads as a warning.
  */
-val WarningAmber = Color(0xFFE0B77E)
-val WarningAmberSurface = Color(0xFF221D14)
-val WarningAmberBorder = Color(0xFF5A4A30)
+val WarningAmber = Color(ParentPalette.WARNING)
+val WarningAmberSurface = Color(ParentPalette.WARNING_SURFACE)
+val WarningAmberBorder = Color(ParentPalette.WARNING_BORDER)
 
 /** Text ON the amber fill — the count badge on a "waiting for you" card. */
-val WarningAmberOn = Color(0xFF231B10)
+val WarningAmberOn = Color(ParentPalette.ON_WARNING)
 
 /*
  * The parent-settings palette, for the roles Material has no slot for.
  * Everything else in the design's token table
  * (docs/design/parent-settings/README.md) lands on a [AdminDarkColors] role;
- * these five do not, and colours live in this file only.
+ * these do not. Values are [ParentPalette]'s in `:core`, which the hub's
+ * console is drawn from too (guard 116).
  */
 /** Body and feed lines — a step brighter than a label. */
-val SettingsTextSecondary = Color(0xFFA5A1AD)
+val SettingsTextSecondary = Color(ParentPalette.TEXT_SECONDARY)
 /** Labels and summaries. Same value as `onSurfaceVariant`, named where a
  *  composable needs to say which of the two greys it means. */
-val SettingsTextTertiary = Color(0xFF8B8794)
+val SettingsTextTertiary = Color(ParentPalette.TEXT_TERTIARY)
 /** The faintest tone: counts, chevrons, asides, the footer. */
-val SettingsPlaceholder = Color(0xFF6D6979)
+val SettingsPlaceholder = Color(ParentPalette.PLACEHOLDER)
 /** Buttons, chips and the **?** ring — a step above a card border. */
-val SettingsStrongBorder = Color(0xFF3A3744)
+val SettingsStrongBorder = Color(ParentPalette.STRONG_BORDER)
 /** "Everything is fine" in the parent settings — greener than [StatusOkGreen],
  *  which stays as it is for the search-index readouts. */
-val SettingsSuccess = Color(0xFF7FC8A9)
+val SettingsSuccess = Color(ParentPalette.SUCCESS)
 /** A selected chip's fill: the accent at 16% over the card. */
-val SettingsAccentTint = Color(0x298FCFBE)
+val SettingsAccentTint = Color(ParentPalette.ACCENT_TINT)
 
 /**
  * The device chips on Devices & sync: HUB, PARENT, TV, TABLET.
@@ -369,10 +370,10 @@ val SettingsAccentTint = Color(0x298FCFBE)
  * glance, as a fault. These are the design's: warm rather than alarming, and
  * each dark enough that the small capitals sit on it without vibrating.
  */
-val ChipHubSurface = Color(0xFF1E2A26)
-val ChipParentSurface = Color(0xFF2E1A1C)
-val ChipParentText = Color(0xFFE38C7E)
-val ChipNeutralSurface = Color(0xFF1C1B21)
+val ChipHubSurface = Color(ParentPalette.CHIP_HUB)
+val ChipParentSurface = Color(ParentPalette.CHIP_PARENT)
+val ChipParentText = Color(ParentPalette.DANGER)
+val ChipNeutralSurface = Color(ParentPalette.CHIP_NEUTRAL)
 
 /** "Needs a look, not an alarm": a device offline or behind on updates, the
  *  banner that counts them. Warm rather than red, because a TV that is
@@ -406,30 +407,30 @@ fun timeMultiplierColor(percent: Int): Color? = when {
  * secondary text all sat a full step lighter than the design.
  */
 val AdminDarkColors = darkColorScheme(
-    primary = Color(0xFF8FCFBE),
-    onPrimary = Color(0xFF0F2A24),
-    primaryContainer = Color(0xFF23514B),
-    onPrimaryContainer = Color(0xFFCCE8E3),
-    secondary = Color(0xFFAEBFBC),
-    onSecondary = Color(0xFF1C2A28),
-    secondaryContainer = Color(0xFF3A4B49),
-    onSecondaryContainer = Color(0xFFDCE7E5),
-    tertiary = Color(0xFF9FC6C0),
+    primary = Color(ParentPalette.ACCENT),
+    onPrimary = Color(ParentPalette.ON_ACCENT),
+    primaryContainer = Color(ParentPalette.ACCENT_CONTAINER),
+    onPrimaryContainer = Color(ParentPalette.ON_ACCENT_CONTAINER),
+    secondary = Color(ParentPalette.SECONDARY),
+    onSecondary = Color(ParentPalette.ON_SECONDARY),
+    secondaryContainer = Color(ParentPalette.SECONDARY_CONTAINER),
+    onSecondaryContainer = Color(ParentPalette.ON_SECONDARY_CONTAINER),
+    tertiary = Color(ParentPalette.TERTIARY),
     // The page, not a card: SettingsFlow's root Surface paints `surface`, and
     // every card names surfaceContainer so it sits a step above the page.
-    background = Color(0xFF101014),
-    onBackground = Color(0xFFEDEBF0),
-    surface = Color(0xFF101014),
-    onSurface = Color(0xFFEDEBF0),
-    surfaceContainerLow = Color(0xFF17161C),
-    surfaceContainer = Color(0xFF17161C),
-    surfaceContainerHigh = Color(0xFF1E1D24),
-    surfaceVariant = Color(0xFF25242C),
-    onSurfaceVariant = Color(0xFF8B8794),
+    background = Color(ParentPalette.PAGE),
+    onBackground = Color(ParentPalette.TEXT),
+    surface = Color(ParentPalette.PAGE),
+    onSurface = Color(ParentPalette.TEXT),
+    surfaceContainerLow = Color(ParentPalette.CARD),
+    surfaceContainer = Color(ParentPalette.CARD),
+    surfaceContainerHigh = Color(ParentPalette.CARD_ELEVATED),
+    surfaceVariant = Color(ParentPalette.PRESSED),
+    onSurfaceVariant = Color(ParentPalette.TEXT_TERTIARY),
     // Two greys one step apart, and which is which matters: `outline` is a
     // card or field border, `outlineVariant` the divider between two rows
     // inside one — deliberately darker, so a card reads as one block.
-    outline = Color(0xFF2E2B36),
-    outlineVariant = Color(0xFF252430),
-    error = Color(0xFFE38C7E)
+    outline = Color(ParentPalette.BORDER),
+    outlineVariant = Color(ParentPalette.DIVIDER),
+    error = Color(ParentPalette.DANGER)
 )

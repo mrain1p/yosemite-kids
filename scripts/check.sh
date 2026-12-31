@@ -709,7 +709,7 @@ shell_paths=$(sed -n "/^var SHELL/,/\]/p" "$sw" | grep -oE "$q/[A-Za-z0-9./-]*$q
 [ -n "$shell_paths" ] || guard_fail "cannot read SHELL out of $sw; guard 19 is blind."
 for p in $shell_paths; do
   case "$p" in
-    /|/manifest.webmanifest|/icon-*.png) ;;
+    /|/manifest.webmanifest|/parent-tokens.css|/icon-*.png) ;;
     *) guard_fail "the hub's service worker caches $p. SHELL is a static-asset allow-list — caching anything else puts family data in Cache Storage." ;;
   esac
 done
@@ -4730,6 +4730,48 @@ if [ "$jcode115" -lt "$acode115" ] && [ "$jname115" = "$aname115" ]; then
 fi
 [ "$jcode115" -eq "$acode115" ] ||
   echo "   version.json still offers $jname115 ($jcode115); this tree builds $aname115 ($acode115). Right until the release is published, then point it."
+
+
+# 116. The parent's palette is one table, bound by the app and generated for the console.
+#     The console had colours of its own, so one control was #8FCFBE on the
+#     phone and #5ec5b6 in the browser, and its dark look had forgotten to
+#     name a red at all. ParentTokens.kt in :core is the table; Theme.kt
+#     binds it and /parent-tokens.css is written from it on every build
+#     (guard 48(a) already refuses a checked-in stylesheet).
+ptok116=core/src/main/kotlin/io/yosemitekids/app/ui/ParentTokens.kt
+theme116=app/src/main/java/io/yosemitekids/app/ui/Theme.kt
+page116=hub/src/main/resources/web/index.html
+build116=hub/build.gradle.kts
+srv116=hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt
+[ -f "$ptok116" ] || guard_fail "$ptok116 is gone; guard 116 is blind. The one parent palette lives there."
+#     (a) The app's binding states no colour.
+admin116=$(sed -n '/^val AdminDarkColors = /,/^)/p' "$theme116")
+[ -n "$admin116" ] || guard_fail "guard 116 cannot find AdminDarkColors in $theme116; it is blind."
+lit116=$( { printf '%s\n' "$admin116"; grep -E '^val (Settings|WarningAmber|Chip)[A-Za-z]* = ' "$theme116" || true; } | grep -E 'Color\(0x' || true)
+[ -z "$lit116" ] || guard_fail "a parent colour is stated in $theme116. Name it in ParentPalette ($ptok116) and bind it, or the console will not have it. Found:
+$lit116"
+#     (b) Nor does the console. The theme-color tags cannot read a variable,
+#         so they are held to the card's colour, which the header wears.
+hex116=$(sed '/<!--/,/-->/d' "$page116" | grep -vE '<meta name="theme-color"' | grep -nE '(:|, ?|\()[[:space:]]*#[0-9a-fA-F]{3,8}[;, )]' || true)
+[ -z "$hex116" ] || guard_fail "a colour is stated in $page116. The console's palette is $ptok116, served as /parent-tokens.css. Found:
+$hex116"
+card116=$(sed -nE 's/^    val CARD = 0xFF([0-9A-F]{6}).*/\1/p' "$ptok116" | tr 'A-F' 'a-f' || true)
+[ -n "$card116" ] || guard_fail "guard 116 cannot read CARD out of $ptok116; it is blind."
+grep -qF "(prefers-color-scheme: dark)\" content=\"#$card116\"" "$page116" ||
+  guard_fail "the dark theme-color in $page116 is not #$card116, the card's colour, so the status bar no longer matches the header under it."
+#     (c) The sheet is generated, packaged, served and linked.
+for want116 in "resources.srcDir(parentTokensCssDir)" "dependsOn(generateParentTokensCss)"; do
+  grep -qF "$want116" "$build116" || guard_fail "$build116 no longer has $want116, so the console's palette is never packaged."
+done
+grep -qF '"/parent-tokens.css"' "$srv116" ||
+  guard_fail "HubServer serves no /parent-tokens.css. \"/\" would answer it with the page's own HTML and a 200, and the console would have no colours."
+grep -qF 'href="/parent-tokens.css"' "$page116" || guard_fail "$page116 no longer links /parent-tokens.css, so it has no colours."
+#     (d) Every role of the look reaches the sheet.
+fields116=$(sed -n '/^data class ParentLook(/,/^)/p' "$ptok116" | grep -cE '^    val [a-zA-Z]+: Int' || true)
+roles116=$(sed -n '/fun roles(): List<Pair<String, Int>> = listOf(/,/^    )/p' "$ptok116" | grep -cF '" to ' || true)
+if [ "$fields116" -eq 0 ] || [ "$fields116" != "$roles116" ]; then
+  guard_fail "ParentLook declares $fields116 roles and roles() names $roles116. A role not listed is not in the stylesheet."
+fi
 
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 

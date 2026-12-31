@@ -131,3 +131,4 @@ can still fail (guard 65 requires one for every guard).
 | 113 | A screen nobody can see does no work. | `app/src/main/java/io/yosemitekids/app/ui/OnScreen.kt`, `app/src/main`, `app/src/main/java/io/yosemitekids/app/ui` | yes |
 | 114 | A button a remote has to reach is not inside another button. | `app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt` | yes |
 | 115 | version.json never offers a build this tree does not make. | `app/build.gradle.kts` | yes |
+| 116 | The parent's palette is one table, bound by the app and generated for the console. | `core/src/main/kotlin/io/yosemitekids/app/ui/ParentTokens.kt`, `app/src/main/java/io/yosemitekids/app/ui/Theme.kt`, `hub/src/main/resources/web/index.html`, `hub/build.gradle.kts`, `hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt` | yes |
