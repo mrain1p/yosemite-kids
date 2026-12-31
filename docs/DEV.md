@@ -128,7 +128,7 @@ player that sat at 144p with a full buffer. Guard 61 lints that page and
 
 ```bash
 ./gradlew :hub:smokeHub -PsmokePort=18765 &     # a seeded hub, no network
-cd scripts/smoke && npm install && npx playwright install chromium
+cd scripts/smoke && npm install && npx playwright install chromium webkit
 node smoke.mjs http://127.0.0.1:18765 ada00001 otter sam0000000a [--shots ../../build/shots]
 ```
 
@@ -156,6 +156,13 @@ looking for a stream. Once, with the device token, it plays a television on
 the browser must be in what a device pulls, and a newer un-heart must win.
 `--shots <dir>` writes each screen at each width. CI runs the same three
 commands on every push.
+
+Both walks run in Chromium, or in WebKit - the iPad's engine - with
+`SMOKE_BROWSER=webkit` in the environment (`scripts/smoke/engine.mjs`); CI
+does both. Restart `smokeHub` between kid walks: the walk leaves hearts and
+Watch later behind, and a second one on the same hub fails in any engine.
+WebKit here is Safari's layout, CSS and script, not iOS: the hold gesture on
+glass, the home-screen install and the Back swipe still need a real iPad.
 
 The parents' console has a walk of its own against the same hub:
 

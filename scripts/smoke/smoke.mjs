@@ -50,9 +50,12 @@
  * stated again from the outside.
  *
  * Run: node scripts/smoke/smoke.mjs <baseUrl> <kidId> <password> <hiddenVideoId> [--shots <dir>]
+ * In WebKit, the iPad's engine: SMOKE_BROWSER=webkit before it (engine.mjs).
+ * One walk per SmokeHub: it leaves hearts and Watch later behind, so a second
+ * walk on the same hub fails in any engine. Restart the hub, which reseeds.
  */
 
-import { chromium } from "playwright";
+import { engine, engineName } from "./engine.mjs";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -448,7 +451,8 @@ async function favouritesTravel(page) {
   );
 }
 
-const browser = await chromium.launch();
+console.log(`engine: ${engineName}`);
+const browser = await engine.launch();
 try {
   await walk(browser, "phone", { width: 390, height: 844 }, true);
   await walk(browser, "tablet", { width: 1024, height: 768 }, false);
