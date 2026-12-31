@@ -1626,6 +1626,21 @@ canary 114 "$VIDEOGRID" \
   "one big play button again" \
   'sed -i "s/^                    .weight(1f)$/                    .fillMaxWidth()/" "$VIDEOGRID"'
 
+# The manifest every installed app polls, offering a build nobody has made.
+VERSIONJSON=version.json
+canary 115 "$VERSIONJSON" \
+  "version.json offering a versionCode above the build's" \
+  "is ahead of the build" \
+  'sed -i -E "s/\"versionCode\": *[0-9]+/\"versionCode\": 99999/" "$VERSIONJSON"'
+canary 115 "$VERSIONJSON" \
+  "the build's versionCode under another name in version.json" \
+  "has two names" \
+  'sed -i -E "s/\"versionName\": *\"/\"versionName\": \"0./" "$VERSIONJSON"'
+canary 115 "$VERSIONJSON" \
+  "version.json pointing at a versioned asset instead of the constant one" \
+  "points apkUrl at" \
+  'sed -i "s#releases/latest/download#releases/download/v0.0.0#" "$VERSIONJSON"'
+
 echo
 if [ "$failed" -gt 0 ]; then
   echo "${RED}$failed of $((passed + failed)) canaries did not fire.${OFF}"

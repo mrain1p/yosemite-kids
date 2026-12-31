@@ -5069,6 +5069,45 @@ if (Test-Path $grid114) {
 if (-not $saw114) { Fail-Guard "guard 114 cannot find QueueList's buttons in $grid114; it is blind." }
 if ($n114 -ne 1 -or $good114 -ne 1) { Fail-Guard "an Up next row is one big play button again. Put onPlayFrom on the picture and words (weight(1f)), beside the buttons: a remote cannot reach a button inside a focused one." }
 
+
+# 115. version.json never offers a build this tree does not make.
+#     (Same paragraph as check.sh: version.json is what every installed app
+#     polls and pointing it is a release's last, manual step, so it may be
+#     behind the build - printed on every run - but never ahead of it, never
+#     one versionCode under two names or one name on two codes, and its
+#     apkUrl is always the constant releases/latest/download asset.)
+$vjson115 = "version.json"
+$gradle115 = "app/build.gradle.kts"
+$url115 = "https://github.com/mrain1p/yosemite-kids/releases/latest/download/yosemite-kids.apk"
+$jtext115 = if (Test-Path $vjson115) { Get-Content $vjson115 -Raw } else { "" }
+$gtext115 = Get-Content $gradle115 -Raw
+$jcode115 = ([regex]::Match($jtext115, '"versionCode": *([0-9]+)')).Groups[1].Value
+$jname115 = ([regex]::Match($jtext115, '"versionName": *"([^"]+)"')).Groups[1].Value
+$jurl115 = ([regex]::Match($jtext115, '"apkUrl": *"([^"]+)"')).Groups[1].Value
+$acode115 = ([regex]::Match($gtext115, '(?m)^ *versionCode = ([0-9]+)')).Groups[1].Value
+$aname115 = ([regex]::Match($gtext115, '(?m)^ *versionName = "([^"]+)"')).Groups[1].Value
+if (-not $jcode115 -or -not $jname115 -or -not $jurl115) {
+    Fail-Guard "cannot read versionCode, versionName and apkUrl out of $vjson115; guard 115 is blind. That file is what every installed app polls for an update."
+}
+if (-not $acode115 -or -not $aname115) {
+    Fail-Guard "cannot read versionCode and versionName out of $gradle115; guard 115 is blind."
+}
+if ($jurl115 -cne $url115) {
+    Fail-Guard "$vjson115 points apkUrl at $jurl115. It is always $url115 - the constant asset name is what keeps the Downloader code and every old manifest from going stale."
+}
+if ([int]$jcode115 -gt [int]$acode115) {
+    Fail-Guard "$vjson115 is ahead of the build: it offers versionCode $jcode115 and $gradle115 builds $acode115. Every device would be offered an update no APK carries. Bump the app, or put $vjson115 back."
+}
+if ([int]$jcode115 -eq [int]$acode115 -and $jname115 -cne $aname115) {
+    Fail-Guard "versionCode $acode115 has two names: $vjson115 calls it $jname115 and $gradle115 calls it $aname115. Make them one."
+}
+if ([int]$jcode115 -lt [int]$acode115 -and $jname115 -ceq $aname115) {
+    Fail-Guard "versionName $aname115 has two codes: $vjson115 says $jcode115 and $gradle115 says $acode115. One name is one build."
+}
+if ([int]$jcode115 -ne [int]$acode115) {
+    Write-Host "   version.json still offers $jname115 ($jcode115); this tree builds $aname115 ($acode115). Right until the release is published, then point it."
+}
+
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 
 

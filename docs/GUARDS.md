@@ -130,3 +130,4 @@ can still fail (guard 65 requires one for every guard).
 | 112 | A KDoc sits on the declaration it describes. | `app/src/main`, `core/src/main`, `crawl/src/main`, `hub/src/main/kotlin` | yes |
 | 113 | A screen nobody can see does no work. | `app/src/main/java/io/yosemitekids/app/ui/OnScreen.kt`, `app/src/main`, `app/src/main/java/io/yosemitekids/app/ui` | yes |
 | 114 | A button a remote has to reach is not inside another button. | `app/src/main/java/io/yosemitekids/app/ui/VideoGrid.kt` | yes |
+| 115 | version.json never offers a build this tree does not make. | `app/build.gradle.kts` | yes |

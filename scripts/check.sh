@@ -4686,6 +4686,51 @@ fi
 ok114=$(awk '/[.]weight\(1f\)/ { w = NR } /[.]clickable [{] onPlayFrom\(i\) [}]/ { n++; if (w && NR - w <= 4) good++ } END { if (n == 1 && good == 1) print "ok" }' <<<"$queue114")
 [ "$ok114" = ok ] || guard_fail "an Up next row is one big play button again. Put onPlayFrom on the picture and words (weight(1f)), beside the buttons: a remote cannot reach a button inside a focused one."
 
+
+# 115. version.json never offers a build this tree does not make.
+#     version.json at the root of main is what every installed app polls, and
+#     pointing it at a release is the last, manual step of one: 1.15.0 was
+#     never pointed at, and nothing noticed. It cannot simply be held equal
+#     to the build, because the gate runs after the bump and before the APK
+#     is published - for that stretch the file is one release behind on
+#     purpose. So three things are held, and the lag is said out loud:
+#       - never ahead: a versionCode above the one app/build.gradle.kts
+#         builds offers every device an update no APK carries, and it is
+#         offered again on every poll;
+#       - one name per code: the same versionCode under two versionNames, or
+#         one versionName on two codes, is a manifest that lies about which
+#         build it means;
+#       - the constant asset: apkUrl is releases/latest/download, the address
+#         the Downloader code also uses, so it never goes stale.
+#     Behind is allowed and printed on every run, which is what makes a
+#     forgotten last step visible instead of silent.
+vjson115=version.json
+gradle115=app/build.gradle.kts
+url115="https://github.com/mrain1p/yosemite-kids/releases/latest/download/yosemite-kids.apk"
+jcode115=$(sed -nE 's/.*"versionCode": *([0-9]+).*/\1/p' "$vjson115" 2>/dev/null | head -1 || true)
+jname115=$(sed -nE 's/.*"versionName": *"([^"]+)".*/\1/p' "$vjson115" 2>/dev/null | head -1 || true)
+jurl115=$(sed -nE 's/.*"apkUrl": *"([^"]+)".*/\1/p' "$vjson115" 2>/dev/null | head -1 || true)
+acode115=$(sed -nE 's/^ *versionCode = ([0-9]+).*/\1/p' "$gradle115" | head -1 || true)
+aname115=$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' "$gradle115" | head -1 || true)
+if [ -z "$jcode115" ] || [ -z "$jname115" ] || [ -z "$jurl115" ]; then
+  guard_fail "cannot read versionCode, versionName and apkUrl out of $vjson115; guard 115 is blind. That file is what every installed app polls for an update."
+fi
+if [ -z "$acode115" ] || [ -z "$aname115" ]; then
+  guard_fail "cannot read versionCode and versionName out of $gradle115; guard 115 is blind."
+fi
+[ "$jurl115" = "$url115" ] ||
+  guard_fail "$vjson115 points apkUrl at $jurl115. It is always $url115 - the constant asset name is what keeps the Downloader code and every old manifest from going stale."
+[ "$jcode115" -le "$acode115" ] ||
+  guard_fail "$vjson115 is ahead of the build: it offers versionCode $jcode115 and $gradle115 builds $acode115. Every device would be offered an update no APK carries. Bump the app, or put $vjson115 back."
+if [ "$jcode115" -eq "$acode115" ] && [ "$jname115" != "$aname115" ]; then
+  guard_fail "versionCode $acode115 has two names: $vjson115 calls it $jname115 and $gradle115 calls it $aname115. Make them one."
+fi
+if [ "$jcode115" -lt "$acode115" ] && [ "$jname115" = "$aname115" ]; then
+  guard_fail "versionName $aname115 has two codes: $vjson115 says $jcode115 and $gradle115 says $acode115. One name is one build."
+fi
+[ "$jcode115" -eq "$acode115" ] ||
+  echo "   version.json still offers $jname115 ($jcode115); this tree builds $aname115 ($acode115). Right until the release is published, then point it."
+
 if [ "${1:-}" = "--guards" ]; then echo "source invariants OK"; exit 0; fi
 
 
