@@ -1632,10 +1632,13 @@ canary 115 "$VERSIONJSON" \
   "version.json offering a versionCode above the build's" \
   "is ahead of the build" \
   'sed -i -E "s/\"versionCode\": *[0-9]+/\"versionCode\": 99999/" "$VERSIONJSON"'
+# The build's own code is written in first: between a version bump and its
+# release the file is one behind, where another name is right and this case,
+# renaming alone, failed the build of every release commit.
 canary 115 "$VERSIONJSON" \
   "the build's versionCode under another name in version.json" \
   "has two names" \
-  'sed -i -E "s/\"versionName\": *\"/\"versionName\": \"0./" "$VERSIONJSON"'
+  'sed -i -E "s/\"versionCode\": *[0-9]+/\"versionCode\": $(sed -nE "s/^ *versionCode = ([0-9]+).*/\1/p" app/build.gradle.kts | head -1)/; s/\"versionName\": *\"/\"versionName\": \"0./" "$VERSIONJSON"'
 canary 115 "$VERSIONJSON" \
   "version.json pointing at a versioned asset instead of the constant one" \
   "points apkUrl at" \
