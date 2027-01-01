@@ -1512,7 +1512,7 @@
     if (sort) parts.push("sort=" + encodeURIComponent(sort));
     if (seed) parts.push("seed=" + encodeURIComponent(seed));
     if (parts.length) q += "?" + parts.join("&");
-    return get(q).then(function (p) { if (p) renderChannels(p); });
+    return getPage(q).then(function (p) { if (p) renderChannels(p); });
   }
 
   /** A seeded mix across every channel — the browser's "Surprise me". */
@@ -1547,7 +1547,7 @@
   }
 
   function loadSurprise(seed) {
-    return get("/kid/surprise" + (seed ? "?seed=" + encodeURIComponent(seed) : ""))
+    return getPage("/kid/surprise" + (seed ? "?seed=" + encodeURIComponent(seed) : ""))
       .then(function (p) { if (p) goInto(function () { renderSurprise(p); }); });
   }
 
@@ -1634,7 +1634,7 @@
   }
 
   function openPlaylists(id) {
-    get("/kid/playlists?id=" + encodeURIComponent(id)).then(function (p) {
+    getPage("/kid/playlists?id=" + encodeURIComponent(id)).then(function (p) {
       if (p) goInto(function () { renderPlaylists(p); });
     });
   }
@@ -1656,13 +1656,13 @@
   }
 
   function openPlaylist(id) {
-    get("/kid/playlist?id=" + encodeURIComponent(id)).then(function (pl) {
+    getPage("/kid/playlist?id=" + encodeURIComponent(id)).then(function (pl) {
       if (pl) goInto(function () { renderPlaylist(pl); });
     });
   }
 
   function openChannelWatched(id) {
-    get("/kid/channel?id=" + encodeURIComponent(id) + "&watched=1").then(function (channel) {
+    getPage("/kid/channel?id=" + encodeURIComponent(id) + "&watched=1").then(function (channel) {
       if (channel) goInto(function () { renderWatched(channel); });
     });
   }
@@ -1771,7 +1771,7 @@
   }
 
   function loadSearchPage() {
-    return get("/kid/search?q=").then(function (p) {
+    return getPage("/kid/search?q=").then(function (p) {
       if (p) goInto(function () { renderSearchPage(p); });
     });
   }
@@ -1868,6 +1868,7 @@
   }
 
   function play(video) {
+    pageAsked++; // a page still on its way must not draw over the player
     stopBeating();
     releaseStream();
     state.warned = false;
@@ -2187,6 +2188,26 @@
   }
 
   /**
+   * [get], for a reply that draws a whole page. Resolves null once the child
+   * has gone somewhere else, which every caller already reads as "draw
+   * nothing": each page used to draw whenever its reply arrived, so tapping
+   * Surprise and then Channels on a slow hub ended up on Surprise. A failure
+   * nobody is waiting for is dropped the same way, or its message would land
+   * on the page that did load.
+   *
+   * Only for pages. "Show more" and the clock's own refresh add to the page
+   * the child is on, and counting them here would cancel a tap.
+   */
+  var pageAsked = 0;
+  function getPage(path) {
+    var mine = ++pageAsked;
+    return get(path).then(
+      function (reply) { return mine === pageAsked ? reply : null; },
+      function (e) { if (mine === pageAsked) throw e; return null; }
+    );
+  }
+
+  /**
    * The write half of [get]. Same failure handling: a 401 is a revoked or
    * expired claim and falls back to the code box rather than to a silent
    * nothing, and anything else resolves null so a caller can shrug.
@@ -2208,20 +2229,20 @@
   }
 
   function openChannel(id) {
-    get("/kid/channel?id=" + encodeURIComponent(id)).then(function (channel) {
+    getPage("/kid/channel?id=" + encodeURIComponent(id)).then(function (channel) {
       if (channel) goInto(function () { renderChannel(channel); });
     }).catch(function (e) { showTrouble(sayOf(e)); });
   }
 
   function runSearch(q, remember) {
     if (!q) { loadSearchPage(); return; }
-    get(searchUrl(q, 0, remember)).then(function (result) {
+    getPage(searchUrl(q, 0, remember)).then(function (result) {
       if (result) goInto(function () { renderSearch(result); });
     });
   }
 
   function loadHome() {
-    return get("/kid/home").then(function (home) {
+    return getPage("/kid/home").then(function (home) {
       if (!home) return;
       state.home = home;
       applyLook(state.look || savedLook());
@@ -2559,7 +2580,7 @@
       // belongs at the top of History, and a You tab still showing the state
       // from breakfast is the app looking broken to the one person who knows
       // it is not.
-      get("/kid/you").then(function (you) { if (you) renderYou(you); });
+      getPage("/kid/you").then(function (you) { if (you) renderYou(you); });
     } else {
       loadHome();
     }
@@ -2585,6 +2606,7 @@
    * previous thing I did".
    */
   function goInto(render) {
+    pageAsked++; // whatever else was on its way is no longer wanted
     if (window.history && history.pushState) {
       history.pushState({ yk: true }, "");
     }

@@ -253,19 +253,38 @@ async function walk(browser, label, viewport, travel) {
     await shot("channels");
 
     // --- Surprise ----------------------------------------------------------
+    // First with the hub slow to answer, and the child gone back to Channels
+    // before it does. The late reply used to draw Surprise over the tab they
+    // were on; CI's WebKit met it by being quick.
+    await page.route("**/kid/surprise*", async (route) => {
+      await new Promise((r) => setTimeout(r, 1000));
+      await route.continue();
+    });
+    const late = page.waitForResponse(/\/kid\/surprise/, { timeout: 15000 });
     await page.click('#main [data-surface="surprise"]');
-    await page.waitForFunction(
-      () => document.querySelectorAll("#main .grid .card").length > 0,
-      null,
-      { timeout: 15000 }
+    await page.click("#tab-channels");
+    await (await late).finished();
+    await page.waitForTimeout(300);
+    check(
+      "a reply that arrives late does not take the page from a child who moved on",
+      (await page.locator('#main [data-surface="surprise"]').count()) === 1
     );
+    await page.unroute("**/kid/surprise*");
+
+    // Then as it is meant to go. The Channels tab draws cards in a grid too,
+    // so the page has arrived when that tab's own door has gone.
+    await page.click('#main [data-surface="surprise"]');
+    const left = () =>
+      !document.querySelector('#main [data-surface="surprise"]') &&
+      document.querySelectorAll("#main .grid .card").length > 0;
+    await page.waitForFunction(left, null, { timeout: 15000 });
     check("the Surprise card opens a grid of videos", true);
 
     // --- a channel page ----------------------------------------------------
     await page.click("#tab-channels");
     await waitForCards(page);
     await page.locator("#main .card.chan").first().click();
-    await waitForCards(page);
+    await page.waitForFunction(left, null, { timeout: 15000 });
     const onChannel = await page.locator("#main .card").count();
     check("a channel page draws its videos", onChannel > 0, `${onChannel} cards`);
 
