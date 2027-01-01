@@ -19,6 +19,24 @@ pairing, as they were first built - are in
 
 ## What changed
 
+### One palette for the parent, on the phone and in the browser (1.17.1)
+
+The hub's console had colours picked by hand, so one control was one teal on
+the phone and another in the browser, and its dark look never named a red:
+error text sat at 2.5:1 on its card. `ParentTokens.kt` in `:core` is now the
+table both draw from (guard 116). The app's dark palette won and did not
+change; the console keeps its light look, which only it has. The console's
+buttons also wear the page's font, which most of them never had.
+
+**The kid's page in a browser** drew each screen whenever its reply arrived, so
+Surprise and then Channels on a slow hub ended on Surprise. A reply nobody is
+waiting for any more is dropped (`getPage` in `kid.html`).
+
+**The checks.** Both page walks run in WebKit, the iPad's engine, as well as
+Chromium, which is what found the late reply. `version.json` can no longer get ahead of the
+build, and the gate says so when it is behind (guard 115): 1.15.0 was never
+pointed at, and nothing noticed.
+
 ### Upstream's fixes since 0.10, and a gate that ran its own warning (1.17.0)
 
 From upstream's 0.11 to 0.14 (the triage of all 87 commits is in
