@@ -66,7 +66,21 @@ function watchErrors(page, into) {
   });
 }
 
-const shot = (page, name) => page.screenshot({ path: shots + name + ".png", fullPage: true });
+// Every page photographed is also read for its fonts. A control does not
+// inherit the page's font on its own, so one rule missing from the stylesheet
+// drew the console's buttons in the browser's default: Arial in Chromium,
+// Times in WebKit, and no assertion about text could tell.
+const strayFonts = new Set();
+async function shot(page, name) {
+  const stray = await page.evaluate(() => {
+    const own = getComputedStyle(document.body).fontFamily;
+    return [...document.querySelectorAll("button, input, select, textarea")]
+      .filter((n) => getComputedStyle(n).fontFamily !== own)
+      .map((n) => n.tagName.toLowerCase() + (n.id ? "#" + n.id : n.className ? "." + n.className : ""));
+  });
+  for (const s of stray) strayFonts.add(s);
+  await page.screenshot({ path: shots + name + ".png", fullPage: true });
+}
 const shown = (page, sel) => page.$eval(sel, (n) => getComputedStyle(n).display !== "none");
 const pauseRow = '#page [data-control="rules-pause"]';
 const OPEN = "Until I turn it back on";
@@ -303,6 +317,7 @@ try {
 await reveal(browser, true);
 await reveal(browser, false);
 await browser.close();
+check("every button and field wears the page's font", strayFonts.size === 0, [...strayFonts].join(", "));
 
 if (failures.length) {
   console.error(`\n${failures.length} console check(s) failed: ${failures.join(", ")}`);
