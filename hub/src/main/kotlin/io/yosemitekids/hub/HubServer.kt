@@ -261,7 +261,9 @@ class HubServer(
         // by :hub:generateKidTokensCss from the same :core table the Android
         // app themes itself from. Carries no family data, so it sits with the
         // rest of the shell rather than behind the session.
-        "/kid-tokens.css" to "text/css; charset=utf-8"
+        "/kid-tokens.css" to "text/css; charset=utf-8",
+        // The console's own palette, from the table the app's Settings binds.
+        "/parent-tokens.css" to "text/css; charset=utf-8"
     )
 
     fun start(): Int {

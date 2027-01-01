@@ -115,10 +115,15 @@ jobs:
         working-directory: scripts/smoke
         run: |
           npm install --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
 
+      # Twice: Chromium, and WebKit because the browser this face exists for
+      # is an iPad's (scripts/smoke/engine.mjs). A fresh hub each time - the
+      # kid walk leaves hearts behind, and SmokeHub reseeds when it starts.
       - name: Page smoke tests (the kid page, then the console)
         run: |
+          for engine in chromium webkit; do
+          export SMOKE_BROWSER=$engine
           ./gradlew :hub:smokeHub -PsmokePort=18765 > "$RUNNER_TEMP/smoke-hub.log" 2>&1 &
           for i in $(seq 1 60); do
             if curl -sf --max-time 2 http://127.0.0.1:18765/health > /dev/null; then break; fi
@@ -132,6 +137,12 @@ jobs:
           # its two widths, an open-ended pause surviving a rename, a handle
           # drag, and the recovery token's Copy and Download.
           node scripts/smoke/console.mjs http://127.0.0.1:18765 smoke-admin-token
+          pkill -f io.yosemitekids.hub.SmokeHub || true
+          for i in $(seq 1 30); do
+            curl -s --max-time 2 http://127.0.0.1:18765/health > /dev/null || break
+            sleep 1
+          done
+          done
 
       - name: The smoke hub's log, when the walk failed
         if: failure()

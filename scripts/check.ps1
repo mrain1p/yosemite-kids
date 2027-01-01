@@ -764,7 +764,7 @@ $shellBlock = [regex]::Match($swSrc, '(?s)var SHELL = \[(.*?)\]').Groups[1].Valu
 $shellPaths = @([regex]::Matches($shellBlock, '"(/[A-Za-z0-9./-]*)"') | ForEach-Object { $_.Groups[1].Value })
 if ($shellPaths.Count -eq 0) { Fail-Guard "cannot read SHELL out of sw.js; guard 19 is blind." }
 foreach ($p in $shellPaths) {
-    if ($p -ne "/" -and $p -ne "/manifest.webmanifest" -and $p -notmatch '^/icon-[A-Za-z0-9-]+\.png$') {
+    if ($p -ne "/" -and $p -ne "/manifest.webmanifest" -and $p -ne "/parent-tokens.css" -and $p -notmatch '^/icon-[A-Za-z0-9-]+\.png$') {
         Fail-Guard "the hub's service worker caches $p. SHELL is a static-asset allow-list — caching anything else puts family data in Cache Storage."
     }
 }
@@ -5068,6 +5068,94 @@ if (Test-Path $grid114) {
 }
 if (-not $saw114) { Fail-Guard "guard 114 cannot find QueueList's buttons in $grid114; it is blind." }
 if ($n114 -ne 1 -or $good114 -ne 1) { Fail-Guard "an Up next row is one big play button again. Put onPlayFrom on the picture and words (weight(1f)), beside the buttons: a remote cannot reach a button inside a focused one." }
+
+
+# 115. version.json never offers a build this tree does not make.
+#     (Same paragraph as check.sh: version.json is what every installed app
+#     polls and pointing it is a release's last, manual step, so it may be
+#     behind the build - printed on every run - but never ahead of it, never
+#     one versionCode under two names or one name on two codes, and its
+#     apkUrl is always the constant releases/latest/download asset.)
+$vjson115 = "version.json"
+$gradle115 = "app/build.gradle.kts"
+$url115 = "https://github.com/mrain1p/yosemite-kids/releases/latest/download/yosemite-kids.apk"
+$jtext115 = if (Test-Path $vjson115) { Get-Content $vjson115 -Raw } else { "" }
+$gtext115 = Get-Content $gradle115 -Raw
+$jcode115 = ([regex]::Match($jtext115, '"versionCode": *([0-9]+)')).Groups[1].Value
+$jname115 = ([regex]::Match($jtext115, '"versionName": *"([^"]+)"')).Groups[1].Value
+$jurl115 = ([regex]::Match($jtext115, '"apkUrl": *"([^"]+)"')).Groups[1].Value
+$acode115 = ([regex]::Match($gtext115, '(?m)^ *versionCode = ([0-9]+)')).Groups[1].Value
+$aname115 = ([regex]::Match($gtext115, '(?m)^ *versionName = "([^"]+)"')).Groups[1].Value
+if (-not $jcode115 -or -not $jname115 -or -not $jurl115) {
+    Fail-Guard "cannot read versionCode, versionName and apkUrl out of $vjson115; guard 115 is blind. That file is what every installed app polls for an update."
+}
+if (-not $acode115 -or -not $aname115) {
+    Fail-Guard "cannot read versionCode and versionName out of $gradle115; guard 115 is blind."
+}
+if ($jurl115 -cne $url115) {
+    Fail-Guard "$vjson115 points apkUrl at $jurl115. It is always $url115 - the constant asset name is what keeps the Downloader code and every old manifest from going stale."
+}
+if ([int]$jcode115 -gt [int]$acode115) {
+    Fail-Guard "$vjson115 is ahead of the build: it offers versionCode $jcode115 and $gradle115 builds $acode115. Every device would be offered an update no APK carries. Bump the app, or put $vjson115 back."
+}
+if ([int]$jcode115 -eq [int]$acode115 -and $jname115 -cne $aname115) {
+    Fail-Guard "versionCode $acode115 has two names: $vjson115 calls it $jname115 and $gradle115 calls it $aname115. Make them one."
+}
+if ([int]$jcode115 -lt [int]$acode115 -and $jname115 -ceq $aname115) {
+    Fail-Guard "versionName $aname115 has two codes: $vjson115 says $jcode115 and $gradle115 says $acode115. One name is one build."
+}
+if ([int]$jcode115 -ne [int]$acode115) {
+    Write-Host "   version.json still offers $jname115 ($jcode115); this tree builds $aname115 ($acode115). Right until the release is published, then point it."
+}
+
+
+# 116. The parent's palette is one table, bound by the app and generated for the console.
+#     (Same paragraph as check.sh: ParentTokens.kt in :core is the table,
+#     Theme.kt binds it, and /parent-tokens.css is written from it.)
+$ptok116 = "core/src/main/kotlin/io/yosemitekids/app/ui/ParentTokens.kt"
+$theme116 = "app/src/main/java/io/yosemitekids/app/ui/Theme.kt"
+$page116 = "hub/src/main/resources/web/index.html"
+if (-not (Test-Path $ptok116)) { Fail-Guard "$ptok116 is gone; guard 116 is blind. The one parent palette lives there." }
+$ptext116 = Get-Content $ptok116 -Raw -Encoding UTF8
+$ttext116 = Get-Content $theme116 -Raw -Encoding UTF8
+$htext116 = Get-Content $page116 -Raw -Encoding UTF8
+$btext116 = Get-Content "hub/build.gradle.kts" -Raw
+$stext116 = Get-Content "hub/src/main/kotlin/io/yosemitekids/hub/HubServer.kt" -Raw
+#     (a) The app's binding states no colour.
+$admin116 = [regex]::Match($ttext116, '(?m)^val AdminDarkColors = [\s\S]*?^\)').Value
+if (-not $admin116) { Fail-Guard "guard 116 cannot find AdminDarkColors in $theme116; it is blind." }
+$lit116 = @(($admin116 -split "`n") + @([regex]::Matches($ttext116, '(?m)^val (Settings|WarningAmber|Chip)[A-Za-z]* = .*$') | ForEach-Object { $_.Value }) |
+    Where-Object { $_ -match 'Color\(0x' })
+if ($lit116.Count -gt 0) {
+    Fail-Guard "a parent colour is stated in $theme116. Name it in ParentPalette ($ptok116) and bind it, or the console will not have it. Found: $($lit116 -join '; ')"
+}
+#     (b) Nor does the console, the theme-color tags aside.
+$hex116 = @(($htext116 -replace '(?s)<!--.*?-->', '') -split "`n" |
+    Where-Object { $_ -notmatch '<meta name="theme-color"' -and $_ -match '(:|, ?|\()\s*#[0-9a-fA-F]{3,8}[;, )]' })
+if ($hex116.Count -gt 0) {
+    Fail-Guard "a colour is stated in $page116. The console's palette is $ptok116, served as /parent-tokens.css. Found: $($hex116 -join '; ')"
+}
+$card116 = ([regex]::Match($ptext116, '(?m)^    val CARD = 0xFF([0-9A-F]{6})')).Groups[1].Value.ToLowerInvariant()
+if (-not $card116) { Fail-Guard "guard 116 cannot read CARD out of $ptok116; it is blind." }
+if (-not $htext116.Contains("(prefers-color-scheme: dark)`" content=`"#$card116`"")) {
+    Fail-Guard "the dark theme-color in $page116 is not #$card116, the card's colour, so the status bar no longer matches the header under it."
+}
+#     (c) The sheet is generated, packaged, served and linked.
+foreach ($want116 in @("resources.srcDir(parentTokensCssDir)", "dependsOn(generateParentTokensCss)")) {
+    if (-not $btext116.Contains($want116)) { Fail-Guard "hub/build.gradle.kts no longer has $want116, so the console's palette is never packaged." }
+}
+if (-not $stext116.Contains('"/parent-tokens.css"')) {
+    Fail-Guard "HubServer serves no /parent-tokens.css. `"/`" would answer it with the page's own HTML and a 200, and the console would have no colours."
+}
+if (-not $htext116.Contains('href="/parent-tokens.css"')) { Fail-Guard "$page116 no longer links /parent-tokens.css, so it has no colours." }
+#     (d) Every role of the look reaches the sheet.
+$look116 = [regex]::Match($ptext116, '(?m)^data class ParentLook\([\s\S]*?^\)').Value
+$fields116 = ([regex]::Matches($look116, '(?m)^    val [a-zA-Z]+: Int')).Count
+$rlist116 = [regex]::Match($ptext116, '(?m)^    fun roles\(\): List<Pair<String, Int>> = listOf\([\s\S]*?^    \)').Value
+$roles116 = ([regex]::Matches($rlist116, '" to ')).Count
+if ($fields116 -eq 0 -or $fields116 -ne $roles116) {
+    Fail-Guard "ParentLook declares $fields116 roles and roles() names $roles116. A role not listed is not in the stylesheet."
+}
 
 if ($Guards) { Write-Host "source invariants OK" -ForegroundColor Green; exit 0 }
 

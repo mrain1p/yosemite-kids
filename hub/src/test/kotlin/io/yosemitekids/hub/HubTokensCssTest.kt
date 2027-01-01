@@ -2,6 +2,7 @@ package io.yosemitekids.hub
 
 import io.yosemitekids.app.data.ChannelIndex
 import io.yosemitekids.app.ui.KID_DARK
+import io.yosemitekids.app.ui.PARENT_DARK
 import io.yosemitekids.app.ui.Argb
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -66,6 +67,16 @@ class HubTokensCssTest {
             "--yk-background: ${Argb.css(KID_DARK.background)};" in body
         )
         assertTrue("no light look in the stylesheet", "[data-yk-theme=\"light\"]" in body)
+    }
+
+    @Test
+    fun `the console's palette arrives as CSS too, before anyone signs in`() {
+        val c = URL("http://127.0.0.1:$port/parent-tokens.css").openConnection() as HttpURLConnection
+        assertEquals(200, c.responseCode)
+        assertEquals("text/css; charset=utf-8", c.getHeaderField("Content-Type"))
+        val body = c.inputStream.bufferedReader().readText()
+        c.disconnect()
+        assertTrue("--brand is not the app's accent", "--brand: ${Argb.css(PARENT_DARK.brand)};" in body)
     }
 
     @Test

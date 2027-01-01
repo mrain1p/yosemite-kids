@@ -22,7 +22,7 @@
 // are mysteriously never available offline. Guard 40 in scripts/check.* holds
 // the eviction below to this prefix.
 var PREFIX = "yk-hub-shell-";
-var CACHE = PREFIX + "v1";
+var CACHE = PREFIX + "v2";
 // "/" is the admin page, and only because HubServer registers "/" last and
 // answers it with index.html. The second app has now joined this origin: the
 // kid player is served under /kid, and it deliberately has NO worker of its
@@ -32,6 +32,7 @@ var CACHE = PREFIX + "v1";
 // the kid's cookie.
 var SHELL = [
   "/",
+  "/parent-tokens.css",
   "/manifest.webmanifest",
   "/icon-192.png",
   "/icon-512.png"

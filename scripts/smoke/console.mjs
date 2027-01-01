@@ -26,10 +26,11 @@
  * pause, the row order.
  *
  * Run: node scripts/smoke/console.mjs <baseUrl> <adminToken>
+ * In WebKit, the iPad's engine: SMOKE_BROWSER=webkit before it (engine.mjs).
  * (SmokeHub's admin token is smoke-admin-token.) Shots land in build/shots.
  */
 
-import { chromium } from "playwright";
+import { engine, engineName } from "./engine.mjs";
 import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -65,7 +66,21 @@ function watchErrors(page, into) {
   });
 }
 
-const shot = (page, name) => page.screenshot({ path: shots + name + ".png", fullPage: true });
+// Every page photographed is also read for its fonts. A control does not
+// inherit the page's font on its own, so one rule missing from the stylesheet
+// drew the console's buttons in the browser's default: Arial in Chromium,
+// Times in WebKit, and no assertion about text could tell.
+const strayFonts = new Set();
+async function shot(page, name) {
+  const stray = await page.evaluate(() => {
+    const own = getComputedStyle(document.body).fontFamily;
+    return [...document.querySelectorAll("button, input, select, textarea")]
+      .filter((n) => getComputedStyle(n).fontFamily !== own)
+      .map((n) => n.tagName.toLowerCase() + (n.id ? "#" + n.id : n.className ? "." + n.className : ""));
+  });
+  for (const s of stray) strayFonts.add(s);
+  await page.screenshot({ path: shots + name + ".png", fullPage: true });
+}
 const shown = (page, sel) => page.$eval(sel, (n) => getComputedStyle(n).display !== "none");
 const pauseRow = '#page [data-control="rules-pause"]';
 const OPEN = "Until I turn it back on";
@@ -98,8 +113,17 @@ const rowNames = (page) =>
  */
 async function reveal(browser, secure) {
   const token = "rk-smoke-" + (secure ? "secure" : "plain") + "-0123456789";
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
-  if (secure) await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseUrl });
+  // No service worker here. In WebKit, requests from a page it controls go
+  // past page.route, so the canned replies below were never used: the real
+  // hub was asked to set a password and refused. The walk above keeps it.
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, acceptDownloads: true, serviceWorkers: "block"
+  });
+  // Only Chromium has clipboard permissions to grant; asking WebKit for them
+  // throws before the page is ever opened. There the Copy still has to say
+  // what it did, and the read-back is skipped out loud, not passed quietly.
+  const canReadClipboard = engineName === "chromium";
+  if (secure && canReadClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseUrl });
   if (!secure) {
     await context.addInitScript(() => {
       Object.defineProperty(window, "isSecureContext", { get: () => false });
@@ -131,8 +155,12 @@ async function reveal(browser, secure) {
     const said = await page.textContent("#revealSaid");
     if (secure) {
       check("Copy on a secure origin says Copied.", said === "Copied.", said);
-      const pasted = await page.evaluate(() => navigator.clipboard.readText()).catch((e) => String(e));
-      check("and the clipboard holds the token", pasted === token, pasted);
+      if (canReadClipboard) {
+        const pasted = await page.evaluate(() => navigator.clipboard.readText()).catch((e) => String(e));
+        check("and the clipboard holds the token", pasted === token, pasted);
+      } else {
+        console.log(`  skip and the clipboard holds the token (${engineName} cannot be granted a clipboard to read)`);
+      }
     } else {
       check("Copy without the clipboard API says what it did", /^(Copied\.|Selected — press Ctrl\+C)/.test(said), said);
     }
@@ -156,7 +184,8 @@ async function reveal(browser, secure) {
   }
 }
 
-const browser = await chromium.launch();
+console.log(`engine: ${engineName}`);
+const browser = await engine.launch();
 const pageErrors = [];
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
 watchErrors(page, pageErrors);
@@ -288,6 +317,7 @@ try {
 await reveal(browser, true);
 await reveal(browser, false);
 await browser.close();
+check("every button and field wears the page's font", strayFonts.size === 0, [...strayFonts].join(", "));
 
 if (failures.length) {
   console.error(`\n${failures.length} console check(s) failed: ${failures.join(", ")}`);
